@@ -1,0 +1,17 @@
+# TEMPLATE MANAGED
+# Copier writes this file.
+_commit: v0.2.3
+_src_path: https://github.com/ciuzhienki/template.git
+contributing: true
+deploy: false
+description: Syndic coordinates volunteer agents and test runners across GitHub projects.
+dioxus: none
+github: true
+languages:
+- rust
+license: mit
+pandoc: false
+project_name: Syndic
+project_slug: syndic
+rust_kind: bin
+web: false

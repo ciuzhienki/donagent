@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# TEMPLATE MANAGED
+# Releases in two commands, as the tag publishes and so waits for CI on the commit that it marks, and `mise run ci` runs once for each commit: on GitHub, or here only where the project has no CI on GitHub. The version is the next one that `convco` computes from the conventional commits since the last v<version> tag: a fix raises the patch, a feature the minor, and a breaking change the major; before 1.0.0, as Cargo reads a version, a feature or a fix raises the patch and a breaking change the minor. Other types release nothing.
+#
+# `bump` sets that version with each scripts/version/<module>, without running ci, and puts the change into the last commit, with its own message, so that a fix and its release are one commit, which CI on GitHub then checks with the version; when a remote has that commit already, the push that follows replaces it with --force-with-lease. It tags nothing, and says what to run next. check:version allows the version, the next one that the commits since the last tag call for, until the tag. The first release only tags the initial commit, because main has no other commit before it, so the manifests there must already have the version, which check:version checks, and there is nothing to set, as in a repository of packages, or after a fix of a failed CI, whose manifests have the version already.
+#
+# Without an argument, it releases: it tags the commit, once CI has passed on it on GitHub, which publishes it, and sets nothing: it refuses a manifest that has not the version yet (hint: bump). It asks `gh`, and fails at once where no CI has run, or has failed, on the commit, or where `gh` cannot answer; where CI still runs, or has not yet started on a commit that a remote has, it waits, up to RELEASE_WAIT seconds, 3600 by default, 0 for no wait, asking every RELEASE_POLL seconds, 10 by default, so that `git push && mise run release` does it all. It runs ci itself only in a project without .github/workflows/ci.yml, where nothing else runs it, and there not when the last ci that passed on a clean working tree had the same files. If CI fails, commit the fix, push it, and run it again, which tags the fix with the same version. No tag waits on this machine, where a push that takes the tags along, such as the Sync of VS Code, would publish it.
+#
+# A repository of packages, with an upstream.env, tags instead v<version>-<release> from UPSTREAM_REF and PACKAGE_RELEASE; it sets no manifest, so bump does nothing.
+#
+# usage: release [bump]
+#   bump  set the version in the manifests and commit it, instead of tagging the commit
+set -euo pipefail
+
+ROOT=$(git rev-parse --show-toplevel)
+# The scripts beside this one, found before any cd.
+DIR=$(cd "$(dirname "$0")" && pwd)
+LOG=$DIR/log
+log() { "$LOG" "$1" "${mode:-release}" "$2"; }
+cd "$ROOT"
+
+fail() {
+  log E "$1"
+  exit 1
+}
+
+mode=release
+case ${1:-} in
+"") ;;
+bump) mode=bump ;;
+*) fail "usage: release [bump]" ;;
+esac
+(($# <= 1)) || fail "usage: release [bump]"
+start=${EPOCHREALTIME:-$(date +%s)}
+sha=$(git rev-parse --verify HEAD)
+check_head() {
+  [[ $(git symbolic-ref -q --short HEAD || true) == main ]] || fail "not on main (hint: git switch main)"
+  [[ $(git rev-parse HEAD) == "$sha" ]] || fail "HEAD changed during release (hint: run it again)"
+  local changes
+  changes=$(git status --porcelain) || fail "cannot check the working tree"
+  [[ -z $changes ]] || fail "uncommitted or untracked files (hint: commit or remove them first)"
+}
+check_head
+released=0
+git describe --tags --abbrev=0 --match 'v[0-9]*' >/dev/null 2>&1 && released=1
+if [[ -f upstream.env ]]; then
+  # It sets the UPSTREAM_ variables alone.
+  # shellcheck source=/dev/null
+  . ./upstream.env
+  [[ $UPSTREAM_REF =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] ||
+    fail "UPSTREAM_REF is $UPSTREAM_REF, not a release tag (hint: mise run update:upstream)"
+  version=${BASH_REMATCH[1]}
+  [[ ${PACKAGE_RELEASE:-} =~ ^[1-9][0-9]*$ ]] || fail "PACKAGE_RELEASE is missing or invalid in upstream.env"
+  tag=v$version-$PACKAGE_RELEASE
+  # The packages have no manifest to set.
+  released=0
+else
+  # Before any tag, 0.1.0.
+  version=$(convco version --bump) || fail "convco cannot compute the next version"
+  tag=v$version
+fi
+if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+  log I "nothing to release since $tag"
+  exit 0
+fi
+if [[ $mode == bump ]]; then
+  next="git push, then mise run release, which waits for CI on $(git rev-parse --short HEAD) and tags it"
+  if ((released)); then
+    shopt -s nullglob
+    # A module that fails leaves the others set, so the tracked files go back on any failure.
+    trap 'git reset -q --hard HEAD' EXIT
+    for module in scripts/version/*; do
+      "$module" "$version"
+    done
+  fi
+  if [[ -z $(git status --porcelain --untracked-files=no) ]]; then
+    trap - EXIT
+    log I "$tag: nothing sets a version (hint: $next)"
+    exit 0
+  fi
+  git add -u
+  # The version goes into the last commit, even one that a remote has, which the push then replaces: a commit that only sets a version says nothing that the tag does not.
+  push="git push"
+  [[ -z $(git for-each-ref --contains "$sha" refs/remotes) ]] || push="git push --force-with-lease, as a remote has the commit that it replaces,"
+  git commit -q --amend --no-edit
+  trap - EXIT
+  log I "$tag: committed in \"$(git log -1 --format=%s)\" ($("$DIR/log" elapsed "$start" $$)) (hint: $push, then mise run release, which waits for CI on $(git rev-parse --short HEAD) and tags it)"
+  exit 0
+fi
+
+# A manifest that has not the version would publish the old one under the new tag.
+if ((released)); then
+  shopt -s nullglob
+  for module in scripts/version/*; do
+    current=$("$module")
+    [[ -z $current || $current == "$version" ]] || fail "${module#scripts/version/} is at $current, not $version (hint: mise run bump)"
+  done
+fi
+
+# What CI made of the commit on GitHub, in the runs of ci.yml for a push to main; a run for a tag already publishes. Prints none, running, success, or failure; fails where GitHub cannot be asked.
+ci_state() {
+  gh run list --commit "$sha" --workflow ci.yml --json event,headBranch,status,conclusion --jq '
+      [.[] | select(.event == "push" and .headBranch == "main")]
+      | if length == 0 then "none"
+        elif any(.status != "completed") then "running"
+        elif all(.conclusion == "success") then "success"
+        else "failure" end' 2>/dev/null
+}
+commit=$(git rev-parse --short "$sha")
+if [[ ! -f .github/workflows/ci.yml ]]; then
+  # Without CI on GitHub, the one run of ci for the files is this one, or the last that passed on them, which leaves their tree in .git/ci-passed.
+  if [[ $(cat "$(git rev-parse --git-path ci-passed)" 2>/dev/null) == "$(git rev-parse "$sha^{tree}")" ]]; then
+    log I "the files of $commit passed ci already, checking the history"
+    mise run verify:history || fail "the history of $commit fails its checks"
+  else
+    mise run ci || fail "mise run ci fails (hint: fix the checks, then commit and run it again)"
+  fi
+else
+  # CI on GitHub ran ci on the commit, so it does not run here, also where GitHub cannot say how it went.
+  command -v gh >/dev/null || fail "gh not found, which asks GitHub whether CI passed on $commit (hint: mise use -g gh)"
+  state=$(ci_state) || fail "cannot ask GitHub whether CI passed on $commit (hint: gh auth status)"
+  limit=${RELEASE_WAIT:-3600}
+  begin=$SECONDS
+  told=0
+  while :; do
+    pending=0
+    case $state in
+    running) pending=1 ;;
+    # A run starts a few seconds after the push, so give one a minute where a remote has the commit.
+    none) [[ -n $(git for-each-ref --contains "$sha" refs/remotes) ]] && ((SECONDS - begin < 60)) && pending=1 ;;
+    esac
+    ((pending && SECONDS - begin < limit)) || break
+    ((told)) || log I "waiting for CI on $commit, which is $state (hint: RELEASE_WAIT=0 does not wait)"
+    told=1
+    sleep "${RELEASE_POLL:-10}"
+    state=$(ci_state) || fail "cannot ask GitHub again whether CI passed on $commit"
+  done
+  case $state in
+  success) ;;
+  none) fail "CI has not run on $commit (hint: git push, then mise run release)" ;;
+  running) fail "CI still runs on $commit (hint: mise run release again once it passes)" ;;
+  *) fail "CI fails on $commit (hint: fix it, push, and mise run release again)" ;;
+  esac
+  log I "CI passed on $commit on GitHub, which runs the same mise run ci, so it does not run here"
+fi
+check_head
+git tag -a "$tag" "$sha" -m "$tag"
+# The description of the repository on GitHub, as README.md says it, which scripts/description reads; a remote elsewhere, or a gh that cannot change it, leaves it as it is.
+if [[ $(git remote get-url origin 2>/dev/null) == *github.com[:/]* ]] && command -v gh >/dev/null &&
+  about=$("$DIR/description" --print 2>/dev/null) && [[ -n $about ]] &&
+  [[ $(gh repo view --json description --jq .description 2>/dev/null) != "$about" ]]; then
+  if gh repo edit --description "$about" >/dev/null 2>&1; then
+    log I "$tag: set the description of the repository on GitHub to that of README.md"
+  else
+    log W "cannot set the description of the repository on GitHub (hint: gh repo edit --description, with what scripts/description --print prints)"
+  fi
+fi
+log I "$tag: completed ($("$DIR/log" elapsed "$start" $$)) (hint: git push origin $tag)"

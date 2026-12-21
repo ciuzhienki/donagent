@@ -1,0 +1,86 @@
+# Repository and owner numbers are fictitious. Register each real owner out of band.
+lease_seconds = 900
+invitation_seconds = 90
+max_attempts = 3
+
+[projects."example/docs"]
+repository_id = 1001
+branch = "main"
+daily_claims = 40
+suite = "docs"
+community_tests = true
+members = ["atlas", "birch", "sage", "guest", "ci", "osaka", "colab", "modal"]
+trusted = ["atlas", "birch", "sage", "ci"]
+managers = ["atlas", "birch"]
+# The merge settings in `docs/operations.md` are optional.
+
+[projects."example/tools"]
+repository_id = 1002
+branch = "main"
+daily_claims = 10
+suite = "docs"
+community_tests = true
+members = ["atlas", "sage", "guest", "ci", "osaka", "modal"]
+trusted = ["atlas", "sage", "osaka"]
+managers = ["atlas"]
+
+[workers.atlas]
+provider = "agent"
+token_env = "ATLAS_TOKEN"
+owner_id = 11
+level = 3
+daily_claims = 25
+
+[workers.birch]
+provider = "agent"
+token_env = "BIRCH_TOKEN"
+owner_id = 12
+level = 3
+daily_claims = 20
+
+[workers.sage]
+provider = "agent"
+token_env = "SAGE_TOKEN"
+owner_id = 13
+level = 2
+daily_claims = 15
+
+[workers.guest]
+provider = "agent"
+model_hint = "self-reported"
+token_env = "GUEST_TOKEN"
+owner_id = 14
+level = 1
+daily_claims = 5
+
+[workers.ci]
+provider = "github-actions"
+token_env = "CI_TOKEN"
+owner_id = 21
+level = 1
+daily_claims = 10
+suites = ["docs"]
+
+[workers.osaka]
+provider = "osaka"
+token_env = "OSAKA_TOKEN"
+owner_id = 22
+level = 1
+daily_claims = 5
+suites = ["docs"]
+
+[workers.colab]
+provider = "colab"
+token_env = "COLAB_TOKEN"
+owner_id = 23
+level = 1
+daily_claims = 0
+suites = ["docs"]
+
+[workers.modal]
+provider = "modal"
+token_env = "MODAL_TOKEN"
+owner_id = 24
+level = 1
+daily_claims = 3
+suites = ["docs"]

@@ -1,0 +1,58 @@
+[package]
+name = "syndic"
+version.workspace = true
+edition = "2024"
+license = "MIT"
+readme = "README.md"
+description = "Syndic coordinates volunteer agents and test runners across GitHub projects."
+
+[dependencies]
+syndic-check = { path = "crates/check" }
+anyhow = "1.0.105"
+axum = "0.8.9"
+chrono = { version = "0.4.46", default-features = false, features = [
+  "clock",
+  "std",
+] }
+clap = { version = "4.6.10", features = ["derive"] }
+hex = "0.4.3"
+reqwest = { version = "0.13.5", default-features = false, features = [
+  "rustls",
+  "json",
+] }
+ring = "0.17.14"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = [
+  "macros",
+  "rt-multi-thread",
+  "net",
+  "time",
+  "signal",
+  "process",
+  "io-util",
+] }
+toml = "1.2.3"
+
+[lints]
+workspace = true
+
+[workspace]
+members = ["crates/check"]
+
+[workspace.package]
+version = "0.1.0"
+
+# A panic stops the program where a message could say what went wrong; .clippy.toml lets tests panic.
+[workspace.lints.clippy]
+expect_used = "deny"
+indexing_slicing = "deny"
+let_underscore_must_use = "deny"
+panic = "deny"
+string_slice = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_used = "deny"

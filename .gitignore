@@ -1,0 +1,30 @@
+# region TEMPLATE MANAGED
+# Only what the scripts of the project generate, local tool overrides, private project notes, and secrets. The files of the system, an IDE, or a tool for large language models, such as .claude/, go in .git/info/exclude.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+mise.local.toml
+mise.*.local.toml
+/.rumdl_cache/
+/.agent-memory/
+
+/build/
+/checkpoints/
+/dist/
+/logs/
+/.cargo/config.toml
+/target/
+*.snap.new
+*.pending-snap
+*.profraw
+*.profdata
+# endregion
+
+/.syndic/
+*.sqlite3
+*.sqlite3-*
+*.lease.json

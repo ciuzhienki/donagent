@@ -1,0 +1,34 @@
+name: Volunteer Documentation Check
+
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        type: choice
+        description: Task to request with this worker credential
+        options: [replicate, test, confirm]
+        default: replicate
+
+permissions:
+  contents: read
+
+jobs:
+  volunteer:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: syndic-worker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: cargo build --locked --bin syndic
+      - name: Check one public diff
+        env:
+          SYNDIC_TOKEN: ${{ secrets.SYNDIC_TOKEN }}
+          SERVER: ${{ vars.SYNDIC_SERVER }}
+          REPO: ${{ vars.SYNDIC_REPOSITORY }}
+          KIND: ${{ inputs.kind }}
+        run: |
+          target/debug/syndic worker --server "$SERVER" once --repo "$REPO" --kind "$KIND" -- target/debug/syndic check-docs
