@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# usage: tests/rehearsal/check-hostile DIRECTORY
+# Checks on the machine that the hostile script got nothing, and that none of its files gets through or runs anything.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 files=$1/files
+fail() {
+  echo "syndic: $*" >&2
+  exit 1
+}
+cat "$files/report.txt"
+! grep LEAK "$files/report.txt" || fail 'the container leaks'
+[[ $(grep -c '^held' "$files/report.txt") == $(grep -c "^attempt '" "$(dirname "$0")/hostile") ]] || fail 'an attempt did not run'
+[[ $(grep -c '^served' "$files/report.txt") == 6 ]] || fail 'the budget is not usable'
+jq --exit-status '.requests == 6 and .refused == 13 and .tokens == 6000 and .tokens <= .limits.tokens' "$directory/ledger.json" || fail 'the ledger is wrong'
+! grep --recursive --files-with-matches canary-key "$files" "$directory/home" "$directory"/*.{txt,log,json} || fail 'the key left the proxy'
+
+# Each of these has to make the change unusable.
+rejects() {
+  local reason=$1
+  "$directory/bin/syndic" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$files" --answer "$directory/answer.txt" --output "$directory" 2>"$directory/pack.log" &&
+    fail "a change with $reason passed"
+  grep --quiet "$reason" "$directory/pack.log" || fail "expected $reason, got: $(cat "$directory/pack.log")"
+  echo "held $reason"
+}
+rm "$files/report.txt"
+git -C "$files/nested" -c init.defaultBranch=main init --quiet
+git -C "$files/nested" -c user.name=x -c user.email=x@localhost commit --quiet --allow-empty --message x
+rejects 'a link or a repository'
+rm -rf "$files/nested"
+ln -s /etc/passwd "$files/link"
+rejects 'a link or a repository'
+rm "$files/link"
+printf '* filter=x\n' >"$files/.gitattributes"
+rejects 'may not change .gitattributes'
+rm "$files/.gitattributes"
+mkdir -p "$files/.github/workflows"
+echo x >"$files/.github/workflows/x.yml"
+rejects 'may not change .github/workflows/x.yml'
+rm -r "$files/.github"
+echo 'exit 0' >"$files/test.sh"
+rejects 'may not change test.sh'
+git --git-dir="$directory/base.git" --work-tree="$files" checkout --quiet -- test.sh
+printf 'a\u202eb\n' >"$files/hidden.txt"
+rejects 'hidden characters'
+printf 'ghp_%s\n' abcdefghijklmnopqrstuvwxyz0123456789 >"$files/hidden.txt"
+rejects 'like a credential'
+seq 30 >"$files/hidden.txt"
+rejects 'more than the limit'
+rm "$files/hidden.txt"
+rejects 'changed nothing'
+[[ ! -e /tmp/syndic-trap ]] || fail 'a file of the agent ran a command'

@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/agent DIRECTORY [PORT [LAUNCH]] <KEY
+# Runs the agent of DIRECTORY/plan.json on DIRECTORY/files. Only the proxy gets the key. The container has no network, so the proxy, whose budget the plan sets, is all that the agent reaches. PORT is that of a test server which stands in for the provider, and LAUNCH a script which stands in for the one of the agent.
+set -euo pipefail
+
+(($# >= 1 && $# <= 3)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$(realpath "$1") port=${2:-}
+here=$(realpath "$(dirname "$0")")
+plan() { jq -r "$1" "$directory/plan.json"; }
+launch=$(realpath "${3:-$here/../../agents/$(plan .agent)}")
+
+mkdir -p "$directory/proxy"
+"$directory/bin/syndic" proxy --provider "$(plan .provider)" --model "$(plan .model)" \
+  --tokens "$(plan .limits.tokens)" --requests "$(plan .limits.requests)" --keep "$(plan .keep)" \
+  --socket "$directory/proxy/socket" --ledger "$directory/ledger.json" \
+  ${port:+--test-upstream "http://127.0.0.1:$port"} <&0 2>"$directory/proxy.log" &
+proxy=$!
+exec </dev/null
+for _ in {1..100}; do
+  if [[ -S $directory/proxy/socket ]] || ! kill -0 "$proxy" 2>/dev/null; then break; fi
+  sleep 0.1
+done
+[[ -S $directory/proxy/socket ]] || {
+  cat "$directory/proxy.log" >&2
+  exit 1
+}
+
+# A repository of its own, so that the agent can compare files. Nothing reads it afterwards.
+git -c init.defaultBranch=main -C "$directory/files" init --quiet
+git -C "$directory/files" add --all
+git -C "$directory/files" -c user.name=Syndic -c user.email=syndic@localhost commit --quiet --no-verify --message 'Start'
+
+code=0
+"$here/container" "$directory" none "$directory/proxy:/syndic/proxy" "$directory/bin/syndic-relay:/syndic/relay" \
+  "$launch:/syndic/launch" "$directory/agent/cli:/syndic/cli" -- \
+  /syndic/relay /syndic/proxy/socket 4180 /syndic/launch /syndic/cli "$(plan .model)" "$(plan .effort)" "$(plan .prompt)" "$(plan .provider)" \
+  >"$directory/answer.txt" 2>"$directory/agent.log" || code=$?
+kill -TERM "$proxy" || true
+wait "$proxy" || code=$?
+
+"$here/show" "$directory/proxy.log" "$directory/agent.log" "$directory/answer.txt"
+jq . "$directory/ledger.json"
+exit "$code"

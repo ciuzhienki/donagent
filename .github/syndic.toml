@@ -1,0 +1,59 @@
+# What Syndic accepts from agents here. Workflows read this file from the default branch, so a pull request cannot change its own rules.
+
+# Whether agents may start on issues that carry the label.
+open = true
+label = "syndic"
+
+# The least evidence that a pull request needs: reported lets every pull request pass and only shows what is known, recorded asks for a run of the workflow in this repository, and attested for a signature of GitHub on an approved commit of the workflow.
+evidence = "reported"
+# The approved commits of the workflow. Without one, a signature counts as reported, since anyone could have changed the workflow that asked for it.
+workflows = []
+
+# The models that may work here, all if empty.
+models = []
+
+# Agents may not change these, nor .github/. They hold the key, judge the evidence, or instruct other agents.
+deny = [
+  ".agents/",
+  ".claude/",
+  ".codex/",
+  ".config/",
+  "/agents/",
+  "/crates/relay/",
+  "/scripts/",
+  "AGENTS.md",
+  "CLAUDE.md",
+  "Cargo.lock",
+  "LICENSE.txt",
+  "mise.toml",
+  "src/change.rs",
+  "src/content.rs",
+  "src/gate",
+  "src/gate.rs",
+  "src/ledger.rs",
+  "src/meter.rs",
+  "src/pack.rs",
+  "src/policy.rs",
+  "src/provider.rs",
+  "src/proxy.rs",
+  "src/quota.rs",
+  "src/record.rs",
+  "src/text.rs",
+  "src/verify",
+  "src/verify.rs",
+]
+
+[limits]
+files = 10
+lines = 400
+minutes = 30
+
+[environment]
+image = "rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f"
+# With network access, before the agent has changed anything.
+setup = "cargo fetch --locked"
+# Without network access, for the agent and for the final test.
+test = "cargo test --workspace --locked --offline"
+
+[environment.variables]
+CARGO_HOME = "/home/agent/.cargo"

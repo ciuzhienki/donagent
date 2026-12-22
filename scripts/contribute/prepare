@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/prepare DIRECTORY
+# Gets the files in DIRECTORY/files ready for a command without network access: the repository moves out of reach to DIRECTORY/base.git, and the setup of the policy runs. Nothing from an agent is there yet.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1
+mv "$directory/files/.git" "$directory/base.git"
+docker pull --quiet "$(jq -r .policy.environment.image "$directory/plan.json")"
+setup=$(jq -r .policy.environment.setup "$directory/plan.json")
+[[ -z $setup ]] || "$(dirname "$0")/container" "$directory" bridge -- bash -c "$setup"

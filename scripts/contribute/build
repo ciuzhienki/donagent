@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/build DIRECTORY [--stand-in]
+# Builds syndic and syndic-relay from this checkout into DIRECTORY, and with --stand-in the test server that rehearsals use as the provider. The relay is one static file, as it runs in the image of any project.
+set -euo pipefail
+
+[[ $# == 1 || ($# == 2 && $2 == --stand-in) ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+mkdir -p "$1"
+output=$(realpath "$1")
+cd "$(dirname "$0")/../.."
+target=$(uname -m)-unknown-linux-musl
+rustup target add "$target"
+# Every contribution waits for this build. Without optimization it takes half the time, and the checks for overflow stay in.
+export CARGO_PROFILE_DEV_DEBUG=0
+cargo build --locked --package syndic-relay --target "$target"
+cargo build --locked --package syndic --bins ${2:+--example upstream}
+install -m 755 "target/$target/debug/syndic-relay" target/debug/syndic "$output"
+[[ $# == 1 ]] || install -m 755 target/debug/examples/upstream "$output"

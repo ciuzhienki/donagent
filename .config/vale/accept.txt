@@ -7,3 +7,4 @@ Flatpak
 Forgejo
 Sigstore
 # endregion
+arbitre

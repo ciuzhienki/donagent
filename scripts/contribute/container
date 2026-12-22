@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/container DIRECTORY NETWORK [SOURCE:TARGET]... -- COMMAND [ARGUMENT]...
+# Runs a command in the image of the policy as a user without privileges, for at most the minutes of the policy. It sees DIRECTORY/files at /work and DIRECTORY/home at /home/agent. The other mounts are read-only. NETWORK is none or bridge.
+set -euo pipefail
+
+(($# >= 4)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$(realpath "$1") network=$2
+shift 2
+options=()
+while [[ $1 != -- ]]; do
+  options+=(--mount "type=bind,source=${1%%:*},target=${1#*:},readonly")
+  shift
+done
+shift
+
+image=$(jq -r .policy.environment.image "$directory/plan.json")
+minutes=$(jq -r .policy.limits.minutes "$directory/plan.json")
+while IFS= read -r variable; do
+  options+=(--env "$variable")
+done < <(jq -r '.policy.environment.variables | to_entries[] | "\(.key)=\(.value)"' "$directory/plan.json")
+
+# Some programs fail when their user has no name.
+printf 'root:x:0:0::/root:/bin/sh\nagent:x:%s:%s::/home/agent:/bin/bash\n' "$(id -u)" "$(id -g)" >"$directory/passwd"
+mkdir -p "$directory/home"
+memory=$(awk '/^MemTotal/ { print int($2 * 0.8) "k" }' /proc/meminfo)
+name=syndic-$$-$RANDOM
+trap 'docker rm --force "$name" >/dev/null 2>&1 || true' EXIT
+
+timeout --kill-after=30 "${minutes}m" docker run --rm --init --name "$name" --network "$network" \
+  --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+  --read-only --tmpfs /tmp:rw,exec,nosuid,nodev \
+  --pids-limit 2048 --memory "$memory" --memory-swap "$memory" \
+  --mount "type=bind,source=$directory/files,target=/work" --mount "type=bind,source=$directory/home,target=/home/agent" \
+  --mount "type=bind,source=$directory/passwd,target=/etc/passwd,readonly" --workdir /work \
+  --env HOME=/home/agent --env SHELL=/bin/bash --env LANG=C.UTF-8 --env TERM=dumb "${options[@]}" "$image" "$@"

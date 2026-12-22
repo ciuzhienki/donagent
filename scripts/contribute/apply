@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/apply DIRECTORY
+# Applies DIRECTORY/change.patch to DIRECTORY/files, and checks that the result is the change of DIRECTORY/change.json.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$(realpath "$1")
+tree=$(jq -r .tree "$directory/change.json")
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=$directory/base.git GIT_WORK_TREE=$directory/files
+cd "$directory/files"
+git -c core.hooksPath=/dev/null apply --index "$directory/change.patch"
+[[ $(git write-tree) == "$tree" ]] || {
+  echo 'syndic: the patch gives other files than the record says' >&2
+  exit 1
+}

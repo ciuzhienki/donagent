@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/plan DIRECTORY
+# Plans a run in DIRECTORY/plan.json. It reads the work and the policy from the project, which is the parent of this repository if this one is a fork. WORK has the numbers of issues and pull requests, the most wanted first. Without one, searches find what the contributor may do. WORK, AGENT, PROVIDER, MODEL, EFFORT, TOKENS, DAILY_TOKENS, KEEP, and REHEARSE come from the environment, as people type them into a form.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1
+queries=$(dirname "$0")/../../queries
+stop() {
+  echo "syndic: $*" >&2
+  exit 1
+}
+[[ $WORK =~ ^[[:space:]]*$ || $WORK =~ ^[#,[:space:]]*[0-9][#0-9,[:space:]]*$ ]] || stop 'name the issues and pull requests by their numbers, as in 12 34'
+read -ra wanted <<<"${WORK//[^0-9]/ }"
+((${#wanted[@]} <= 20)) || stop 'name 20 issues and pull requests at most'
+
+facts=$(gh api "repos/$GITHUB_REPOSITORY" --jq '"\(.full_name) \(.default_branch) \(.parent.full_name // .full_name) \(.parent.id // .id)"')
+read -r own branch project id <<<"$facts"
+base=$GITHUB_SHA reference=$GITHUB_SHA
+if [[ $project != "$own" ]]; then
+  # The newest commit of the project that the fork has, since the token of a run cannot push newer workflows.
+  reference=$(gh api "repos/$project" --jq .default_branch)
+  base=$(gh api "repos/$project/compare/$reference...${own%/*}:${own#*/}:$branch" --jq .merge_base_commit.sha)
+elif [[ $REHEARSE != true && $GITHUB_REF_NAME != "$branch" ]]; then
+  stop "start the run from the branch $branch"
+fi
+gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/syndic.toml?ref=$reference" >"$directory/syndic.toml"
+
+# The issues and pull requests to choose from. GitHub answers with an error and with null if a number does not exist.
+ask() { gh api graphql -F "query=@$queries/work.graphql" "$@"; }
+if ((${#wanted[@]})); then
+  for number in "${wanted[@]}"; do
+    { ask -f operationName=Named -f "owner=${project%/*}" -f "name=${project#*/}" -F "number=$number" || true; } |
+      jq 'if .data.repository then [.data.repository.issueOrPullRequest] else error("GitHub did not answer") end'
+  done
+else
+  open="repo:$project is:open sort:created-asc"
+  offer="is:issue label:\"$("$directory/bin/syndic" label "$directory/syndic.toml")\""
+  for search in "is:pr author:$GITHUB_ACTOR" "$offer author:$GITHUB_ACTOR" "$offer assignee:$GITHUB_ACTOR" "$offer no:assignee -linked:pr" "$offer no:assignee linked:pr"; do
+    ask -f operationName=Found -f "search=$open $search" | jq .data.search.nodes
+  done
+fi | jq --slurp 'add // []' >"$directory/work.json"
+gh api --paginate "repos/$own/git/matching-refs/heads/syndic/" --jq '.[] | "\(.object.sha) \(.ref | ltrimstr("refs/heads/"))"' >"$directory/branches.txt"
+
+# What the other runs of the day used, and the tasks of those that did not succeed, by the names of their artifacts. A run that starts again, which GitHub allows for 30 days, keeps the date of its creation.
+: >"$directory/artifacts.txt"
+if [[ $REHEARSE != true ]]; then
+  [[ $GITHUB_EVENT_NAME == workflow_dispatch ]] || stop 'start the run by hand, since the limit of the day counts no others'
+  since=$(date --utc --date yesterday +%Y-%m-%d) first=$(date --utc --date '32 days ago' +%Y-%m-%d)
+  gh api --paginate "repos/$own/actions/runs?event=workflow_dispatch&created=%3E%3D$first&per_page=100" --jq ".workflow_runs[] | select(.run_started_at >= \"$since\" or .conclusion != \"success\") | .id" |
+    while read -r run; do
+      gh api "repos/$own/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[].name'
+    done >"$directory/artifacts.txt"
+fi
+
+options=("${wanted[@]/#/--wanted=}")
+[[ $REHEARSE != true ]] || options+=(--rehearse)
+[[ -z $PROVIDER ]] || options+=(--provider "$PROVIDER")
+"$directory/bin/syndic" plan --policy "$directory/syndic.toml" --repository "$project" --repository-id "$id" \
+  --work "$directory/work.json" --actor-id "$GITHUB_ACTOR_ID" --own-id "$GITHUB_REPOSITORY_ID" --branches "$directory/branches.txt" \
+  --base "$base" --agent "$AGENT" --model "$MODEL" --effort "$EFFORT" --tokens "$TOKENS" --daily-tokens "$DAILY_TOKENS" --keep "$KEEP" \
+  --artifacts "$directory/artifacts.txt" --day "$(date --utc +%Y%m%d)" --output "$directory" "${options[@]}"

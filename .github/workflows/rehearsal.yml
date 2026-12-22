@@ -1,0 +1,63 @@
+# Runs each agent, and a hostile script in the place of one, on a small project without a key. It shows that the container and the proxy hold before anyone lends a key.
+name: Rehearsal
+
+on:
+  pull_request:
+    paths: [".github/workflows/contribute.yml", ".github/workflows/rehearsal.yml", agents/**, crates/**, scripts/contribute/**, scripts/rehearse, src/**, tests/rehearsal/**, Cargo.*]
+  workflow_dispatch:
+    inputs:
+      work:
+        description: The number of an issue or a pull request; without one, Syndic looks for work of yours
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/rehearse run hostile
+      - run: scripts/rehearse run agy
+        if: "!cancelled()"
+      - run: scripts/rehearse run claude
+        if: "!cancelled()"
+      - run: scripts/rehearse run claude claude-subscription
+        if: "!cancelled()"
+      - run: scripts/rehearse run codex
+        if: "!cancelled()"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure()
+        with:
+          name: rehearsal
+          path: |
+            run/*/*.log
+            run/*/*.txt
+            run/*/*.json
+
+  # The workflow itself, which goes on with the pull request. A fork cannot grant these permissions to a pull request.
+  workflow:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: read
+      actions: read
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/contribute.yml
+    with:
+      work: ${{ format('{0}', github.event.pull_request.number || inputs.work) }}
+      agent: codex
+      model: gpt-5.5-codex
+      effort: low
+      tokens: 300000
+      rehearse: true

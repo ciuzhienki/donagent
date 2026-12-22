@@ -1,0 +1,281 @@
+//! Lists the people whose agents helped, from the comments with evidence on pull requests. GitHub keeps those, while it deletes statuses and runs after some months.
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, HashSet},
+    fmt::Write as _,
+    path::Path,
+};
+
+use anyhow::Result;
+use serde::Deserialize;
+
+use crate::{
+    policy::Evidence,
+    record::{MARK, Source, Summary, read, sources},
+    verify::cell,
+};
+
+/// The most pull requests in the second table.
+const LATEST: usize = 30;
+
+#[derive(Deserialize)]
+struct Page {
+    data: Data,
+}
+
+#[derive(Deserialize)]
+struct Data {
+    repository: Repository,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Repository {
+    default_branch_ref: Branch,
+    pull_requests: Nodes<Pull>,
+}
+
+#[derive(Deserialize)]
+struct Branch {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct Nodes<T> {
+    nodes: Vec<T>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Pull {
+    base_ref_name: String,
+    number: u64,
+    title: String,
+    url: String,
+    state: String,
+    author: Option<Actor>,
+    comments: Nodes<Comment>,
+}
+
+#[derive(Deserialize)]
+struct Actor {
+    login: String,
+    #[serde(rename = "__typename", default)]
+    kind: String,
+}
+
+#[derive(Deserialize)]
+struct Comment {
+    body: String,
+    author: Option<Actor>,
+    editor: Option<Actor>,
+}
+
+#[derive(Default)]
+struct Person {
+    merged: u64,
+    open: u64,
+    tokens: u64,
+    models: Vec<String>,
+    /// The runs that GitHub signed, and all runs.
+    signed: u64,
+    runs: u64,
+}
+
+/// Reads the comment that a workflow of the repository left, unless a person wrote or changed it.
+fn evidence(pull: &Pull) -> Option<(Summary, Vec<Source>)> {
+    let program = |actor: &Actor| actor.kind == "Bot" && actor.login == "github-actions";
+    let text = pull.comments.nodes.iter().find_map(|comment| {
+        let own = comment.author.as_ref().is_some_and(program)
+            && comment.editor.as_ref().is_none_or(program);
+        comment.body.strip_prefix(MARK).filter(|_| own)
+    })?;
+    Some((text.lines().next()?.parse().ok()?, sources(text)))
+}
+
+pub fn board(pages: &Path) -> Result<String> {
+    let pages: Vec<Page> = read(pages)?;
+    let mut people = BTreeMap::<String, Person>::new();
+    let mut counted = HashSet::new();
+    let mut latest = String::new();
+    let pulls = pages.iter().flat_map(|page| {
+        let repository = &page.data.repository;
+        // Work for another branch counts once a pull request brings it to this one.
+        let main = |pull: &&Pull| pull.base_ref_name == repository.default_branch_ref.name;
+        repository.pull_requests.nodes.iter().filter(main)
+    });
+    let known = pulls.filter_map(|pull| Some((pull, evidence(pull)?, pull.author.as_ref()?)));
+    for (index, (pull, (summary, sources), author)) in known.enumerate() {
+        let person = people.entry(author.login.clone()).or_default();
+        person.merged += u64::from(pull.state == "MERGED");
+        person.open += u64::from(pull.state == "OPEN");
+        // A second pull request can have the same runs, if the first one was closed.
+        let new = sources
+            .iter()
+            .filter(|source| counted.insert((source.run, source.attempt)));
+        for source in new {
+            person.runs += 1;
+            person.signed += u64::from(source.evidence == Evidence::Attested);
+            person.tokens = person.tokens.saturating_add(source.tokens);
+        }
+        for model in &summary.models {
+            if !person.models.contains(model) {
+                person.models.push(model.clone());
+            }
+        }
+        if index < LATEST {
+            let share = summary
+                .share
+                .map(|(known, total)| format!(", {known} of {total} commits"));
+            writeln!(
+                latest,
+                "| [#{}]({}) {} | {} | {} | {} | {} | {}{} |",
+                pull.number,
+                pull.url,
+                cell(&pull.title),
+                author.login,
+                pull.state.to_lowercase(),
+                cell(&summary.models.join(" + ")),
+                summary.tokens,
+                summary.evidence.name(),
+                share.unwrap_or_default(),
+            )?;
+        }
+    }
+    if people.is_empty() {
+        return Ok("## Contributors\n\nNo recorded work yet.\n".into());
+    }
+    let mut people: Vec<_> = people.into_iter().collect();
+    // Merged work counts first, so that spending tokens alone leads nowhere.
+    people.sort_by_key(|(_, person)| Reverse((person.merged, person.signed)));
+    let mut text = String::from(
+        "## Contributors\n\n| Contributor | Merged | Open | Signed runs | Models | Tokens |\n| --- | --- | --- | --- | --- | --- |\n",
+    );
+    for (login, person) in people {
+        writeln!(
+            text,
+            "| [{login}](https://github.com/{login}) | {} | {} | {} of {} | {} | {} |",
+            person.merged,
+            person.open,
+            person.signed,
+            person.runs,
+            cell(&person.models.join(", ")),
+            person.tokens,
+        )?;
+    }
+    write!(
+        text,
+        "\n## Latest work\n\n| Pull request | Contributor | State | Model | Tokens | Evidence |\n| --- | --- | --- | --- | --- | --- |\n{latest}"
+    )?;
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::record::RUNS;
+
+    /// A pull request with one comment, whose author and editor are programs or people.
+    fn pull(number: u64, author: &str, state: &str, comment: Value) -> Value {
+        json!({
+            "baseRefName": "main", "number": number, "title": "Fix | it `now`", "url": format!("https://github.com/e/s/pull/{number}"), "state": state,
+            "author": {"login": author}, "comments": {"nodes": [
+                {"body": "Hello", "author": null, "editor": null}, comment,
+            ]},
+        })
+    }
+
+    /// The comment about runs, each with its number and attempt, its evidence, and its tokens.
+    fn comment(text: &str, runs: &[([u64; 2], Evidence, u64)]) -> Value {
+        let program = json!({"__typename": "Bot", "login": "github-actions"});
+        let runs: Vec<_> = runs
+            .iter()
+            .map(|&([run, attempt], evidence, tokens)| Source {
+                run,
+                attempt,
+                evidence,
+                tokens,
+            })
+            .collect();
+        let body = format!("{MARK}{text}\n{RUNS}{} -->\n\n| Commit |", json!(runs));
+        json!({"body": body, "author": program, "editor": null})
+    }
+
+    #[test]
+    fn merged_work_ranks_above_spent_tokens() {
+        let text = "attested: m-1, 100 tokens, tests passed";
+        let signed = comment(text, &[([40, 1], Evidence::Attested, 100)]);
+        let person = json!({"__typename": "User", "login": "github-actions"});
+        let (mut forged, mut edited, mut quoted) = (signed.clone(), signed.clone(), signed.clone());
+        forged["author"] = person.clone();
+        edited["editor"] = person;
+        quoted["body"] = json!(format!("> {MARK}{text}"));
+        let mut updated = signed.clone();
+        updated["editor"] = signed["author"].clone();
+        let large = comment(
+            "attested: m-1, 9000000 tokens, tests passed",
+            &[([50, 1], Evidence::Attested, 9_000_000)],
+        );
+        let part = comment(
+            "recorded for 1 of 2 commits: m-2, 50 tokens, tests passed",
+            &[([30, 1], Evidence::Recorded, 50)],
+        );
+        // This one goes on with the run of another, which was closed, in a second attempt.
+        let again = comment(
+            "attested: m-1, 107 tokens, tests passed",
+            &[
+                ([40, 1], Evidence::Attested, 100),
+                ([40, 2], Evidence::Attested, 7),
+            ],
+        );
+        let failed = comment(
+            "Not accepted: the tests failed",
+            &[([70, 1], Evidence::Attested, 9)],
+        );
+        let mut inner = pull(8, "helper", "MERGED", again.clone());
+        inner["baseRefName"] = json!("topic");
+        let pages: Vec<Value> = [
+            vec![
+                pull(9, "helper", "MERGED", again),
+                inner,
+                pull(5, "spender", "OPEN", large),
+                pull(4, "helper", "CLOSED", updated),
+                pull(3, "helper", "CLOSED", part),
+            ],
+            vec![
+                pull(2, "forger", "MERGED", forged),
+                pull(1, "editor", "MERGED", edited),
+                pull(6, "quoter", "MERGED", quoted),
+                pull(7, "failed", "OPEN", failed),
+            ],
+        ]
+        .into_iter()
+        .map(|nodes| {
+            json!({"data": {"repository": {"defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": nodes}}}})
+        })
+        .collect();
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("pulls.json");
+        std::fs::write(&path, Value::from(pages).to_string()).unwrap();
+        let text = board(&path).unwrap();
+        let rows: Vec<_> = text
+            .lines()
+            .filter(|line| line.starts_with("| ["))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "| [helper](https://github.com/helper) | 1 | 0 | 2 of 3 | `m-1, m-2` | 157 |",
+                "| [spender](https://github.com/spender) | 0 | 1 | 1 of 1 | `m-1` | 9000000 |",
+                "| [#9](https://github.com/e/s/pull/9) `Fix \\| it  now ` | helper | merged | `m-1` | 107 | attested |",
+                "| [#5](https://github.com/e/s/pull/5) `Fix \\| it  now ` | spender | open | `m-1` | 9000000 | attested |",
+                "| [#4](https://github.com/e/s/pull/4) `Fix \\| it  now ` | helper | closed | `m-1` | 100 | attested |",
+                "| [#3](https://github.com/e/s/pull/3) `Fix \\| it  now ` | helper | closed | `m-2` | 50 | recorded, 1 of 2 commits |",
+            ]
+        );
+        std::fs::write(&path, "[]").unwrap();
+        assert!(board(&path).unwrap().contains("No recorded work yet"));
+    }
+}

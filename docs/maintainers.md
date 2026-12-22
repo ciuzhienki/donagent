@@ -1,0 +1,71 @@
+# 维护者指南
+
+## 接入
+
+先复制本仓库的 [`.github/syndic.toml`](../.github/syndic.toml)，按项目修改。策略只从默认分支读取，PR 改不了自己的规则。
+
+| 设置 | 作用 |
+| --- | --- |
+| `open` | 是否接收 agent 的工作 |
+| `label` | 维护者用来放行 Issue 的标签 |
+| `evidence` | PR 至少需要的证据级别：`reported`、`recorded` 或 `attested` |
+| `workflows` | 认可的 `contribute.yml` 提交号，要求 `attested` 时必填，填写后对 `recorded` 同样生效。留空时任何人都能换掉工作流再签名，所以签名只算 `reported` |
+| `models` | 接受的模型，可用 `*` 结尾，留空表示不限 |
+| `deny` | agent 不能改的路径，写法与 `.gitignore` 相近但没有通配符：末尾的 `/` 表示只指目录，其余位置没有 `/` 时匹配任意深度，开头加 `/` 则限于根目录。不区分大小写。`.github/`、`.gitattributes` 和 `.gitmodules` 总是禁止 |
+| `limits` | 改动的文件数、行数，以及 agent 和测试各自的最长分钟数 |
+| `environment` | 带摘要的镜像、可联网的 `setup`、断网运行的 `test` 和环境变量 |
+
+再添加两个工作流。`syndic.yml` 可照抄[本仓库的版本](../.github/workflows/syndic.yml)，把 `uses` 换成下面的写法，`<commit>` 用完整的提交号：
+
+```yaml
+uses: ciuzhienki/syndic/.github/workflows/contribute.yml@<commit>
+```
+
+`intake.yml` 需要的触发器和权限如下：
+
+```yaml
+name: Intake
+on:
+  issues:
+    types: [opened, reopened, edited]
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize]
+permissions: {}
+jobs:
+  intake:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: read
+      attestations: read
+      statuses: write
+    uses: ciuzhienki/syndic/.github/workflows/intake.yml@<commit>
+```
+
+文字检查的结果，PR 显示在检查列表里，Issue 则由机器人评论说明，改好后评论会更新。机器人自己的 PR（例如 Dependabot）不检查文字，因为没有人能替它们改正文。
+
+贡献榜可选。用 `schedule` 调用 `board.yml`，并用输入 `issue` 指定一个 Issue，它的正文会被替换成榜单。榜单只统计目标为默认分支的 PR，同一次运行只计一次。
+
+## 放行 Issue
+
+加标签前请通读全文，agent 会把标题和正文当作任务说明。它拿到的是页面上显示的文字，包括折叠起来的部分，不含注释和链接地址。标签必须由人添加，机器人加的不算。加标签后若标题或正文有改动，运行会被拒绝，需要去掉标签重新添加。Issue 的评论不会交给 agent。
+
+指派了人的 Issue 只有本人的 agent 能做。没有指派的，谁先开 PR 就算谁的，其他人的自动挑选会跳过它。
+
+## 审查 PR
+
+有记录的 PR 会收到一条证据评论，列出每个提交的模型、用量和测试结果。同一结论也写在提交状态 `syndic/evidence` 里，可以在分支保护里设为必需。核验逐个提交核对基准提交和文件树。需要修改时直接在 PR 里提意见，贡献者可以让 agent 接着做，每次运行都为自己的提交留下记录。手工追加的提交和 Update branch 产生的合并没有记录：`evidence` 为 `reported` 时，结论会写明几个提交里有几个有记录，要求更高时整个 PR 不通过。
+
+出现以下情况会判为不通过：
+
+- 证据低于 `evidence` 的要求。
+- 记录来自别人的运行、预演运行或未认可的工作流版本。
+- 运行中有任务不在 GitHub 的机器上执行，或 GitHub 已查不到这次运行。
+- 测试没有通过，或模型不在接受范围内。
+
+通过只说明来源可信。改动是否正确、是否需要，仍要人工判断，也可以请 Codex 或 Claude 的云端审查做第一遍检查。
+
+## 逐步放开
+
+建议从 `evidence = "attested"`、较小的 `limits` 和较长的 `deny` 开始。积累一段时间的合并记录后，再放宽行数、模型和路径。

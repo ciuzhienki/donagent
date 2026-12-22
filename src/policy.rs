@@ -1,0 +1,235 @@
+//! What the owner of a repository accepts, as `.github/syndic.toml` on its default branch says.
+use std::{collections::BTreeMap, path::Path};
+
+use anyhow::{Context as _, Result, ensure};
+use serde::{Deserialize, Serialize};
+
+/// Paths that decide what runs or what reviewers see. No policy can open them to agents.
+const PROTECTED: [&str; 4] = [".github/", ".gitattributes", ".gitmodules", ".git/"];
+
+/// How well the origin of a change is known, from least to most.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Evidence {
+    /// Nothing but the word of the author.
+    #[default]
+    Reported,
+    /// A run of the workflow in this repository left the record, which people who can write here could forge.
+    Recorded,
+    /// GitHub signed the record for a run of an approved workflow.
+    Attested,
+}
+
+impl Evidence {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Reported => "reported",
+            Self::Recorded => "recorded",
+            Self::Attested => "attested",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Policy {
+    /// Whether agents may work on issues.
+    pub open: bool,
+    /// The label with which a maintainer offers an issue to agents.
+    pub label: String,
+    /// The least evidence that a pull request needs to pass.
+    #[serde(default)]
+    pub evidence: Evidence,
+    /// Commits of the workflow whose signed records count.
+    #[serde(default)]
+    pub workflows: Vec<String>,
+    /// Models that may work here, all if empty. A final `*` stands for any ending.
+    #[serde(default)]
+    pub models: Vec<String>,
+    /// Paths that agents may not change, besides the protected ones.
+    #[serde(default)]
+    pub deny: Vec<String>,
+    pub limits: Limits,
+    pub environment: Environment,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    pub files: usize,
+    pub lines: u64,
+    /// The longest time for the agent, and for the tests.
+    pub minutes: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Environment {
+    /// The container image, with its digest.
+    pub image: String,
+    /// Prepares the files with network access before an agent has touched them.
+    #[serde(default)]
+    pub setup: String,
+    /// Tests the change without network access.
+    pub test: String,
+    #[serde(default)]
+    pub variables: BTreeMap<String, String>,
+}
+
+impl Policy {
+    pub fn read(path: &Path) -> Result<Self> {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("cannot read {}", path.display()))?;
+        let policy: Self = toml::from_str(&text)?;
+        policy.validate()?;
+        Ok(policy)
+    }
+
+    fn validate(&self) -> Result<()> {
+        ensure!(!self.label.trim().is_empty(), "`label` is empty");
+        let digest = self.environment.image.split_once("@sha256:");
+        ensure!(
+            digest.is_some_and(|(name, digest)| !name.is_empty() && hex(digest, 64)),
+            "`environment.image` needs a digest, as in name@sha256:..."
+        );
+        ensure!(
+            self.workflows.iter().all(|commit| hex(commit, 40)),
+            "`workflows` takes full commit hashes"
+        );
+        ensure!(
+            self.evidence < Evidence::Attested || !self.workflows.is_empty(),
+            "`evidence` is attested, so `workflows` needs the commits to accept"
+        );
+        let Limits {
+            files,
+            lines,
+            minutes,
+        } = self.limits;
+        ensure!(
+            files > 0 && lines > 0 && (1..=300).contains(&minutes),
+            "`limits` must be positive, and at most 300 minutes"
+        );
+        ensure!(
+            self.environment.variables.keys().all(|name| {
+                name.chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+            }),
+            "`environment.variables` takes names in upper case"
+        );
+        Ok(())
+    }
+
+    pub fn allows_model(&self, model: &str) -> bool {
+        self.models.is_empty()
+            || self.models.iter().any(|known| {
+                known
+                    .strip_suffix('*')
+                    .map_or(known == model, |start| model.starts_with(start))
+            })
+    }
+}
+
+/// Whether a path is closed to agents. As in a `.gitignore`, a pattern covers all that is in a directory, a slash at its end means only a directory, and one with no other slash matches at any depth. Case does not matter, as it does not on many machines.
+pub fn denied(deny: &[String], path: &str) -> bool {
+    let path = path.to_lowercase();
+    let known = PROTECTED.into_iter().chain(deny.iter().map(String::as_str));
+    known.map(str::to_lowercase).any(|pattern| {
+        let name = pattern.trim_end_matches('/');
+        let covers = |start: &str| {
+            let rest = start.strip_prefix(name.trim_start_matches('/'));
+            rest.is_some_and(|rest| rest.starts_with('/') || (rest.is_empty() && name == pattern))
+        };
+        let depths = path
+            .match_indices('/')
+            .filter_map(|(at, _)| path.get(at + 1..));
+        covers(&path) || (!name.contains('/') && depths.into_iter().any(covers))
+    })
+}
+
+/// Whether the text is a hash of this many lower-case hexadecimal digits.
+pub fn hex(text: &str, length: usize) -> bool {
+    text.len() == length && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    pub fn policy() -> Policy {
+        toml::from_str(&format!(
+            "open = true\nlabel = \"syndic\"\ndeny = [\"scripts/\", \"AGENTS.md\", \"src/main.rs\"]\nmodels = [\"gemini-4-*\", \"gpt-5.5-codex\"]\n[limits]\nfiles = 3\nlines = 50\nminutes = 20\n[environment]\nimage = \"rust@sha256:{}\"\nsetup = \"cargo fetch\"\ntest = \"cargo test\"\n",
+            "a".repeat(64)
+        )).unwrap()
+    }
+
+    #[test]
+    fn mistakes_in_a_policy_are_found() {
+        policy().validate().unwrap();
+        type Case = (fn(&mut Policy), &'static str);
+        let cases: [Case; 7] = [
+            (|p| p.label = " ".into(), "label"),
+            (|p| p.environment.image = "rust:latest".into(), "digest"),
+            (|p| p.workflows = vec!["main".into()], "commit"),
+            (|p| p.evidence = Evidence::Attested, "attested"),
+            (|p| p.limits.minutes = 301, "limits"),
+            (|p| p.limits.files = 0, "limits"),
+            (
+                |p| {
+                    p.environment.variables = [("a b".to_owned(), String::new())].into();
+                },
+                "variables",
+            ),
+        ];
+        for (change, part) in cases {
+            let mut policy = policy();
+            change(&mut policy);
+            let error = policy.validate().unwrap_err().to_string();
+            assert!(error.contains(part), "{error}");
+        }
+    }
+
+    #[test]
+    fn unknown_settings_are_errors() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("syndic.toml");
+        let text = toml::to_string(&policy()).unwrap();
+        std::fs::write(&path, &text).unwrap();
+        assert_eq!(Policy::read(&path).unwrap().limits.files, 3);
+        std::fs::write(&path, format!("evidense = \"attested\"\n{text}")).unwrap();
+        assert!(Policy::read(&path).is_err());
+        assert!(Policy::read(home.path()).is_err());
+    }
+
+    #[test]
+    fn paths_and_models_match_their_patterns() {
+        let policy = policy();
+        for (path, expected) in [
+            (".github/workflows/ci.yml", true),
+            ("docs/.gitattributes", true),
+            ("scripts/build", true),
+            ("sub/AGENTS.md", true),
+            ("src/main.rs", true),
+            ("src/lib.rs", false),
+            ("sub/scripts/build", true),
+            ("sub/scripts", false),
+            ("AGENTS.md/x", true),
+            ("agents.MD", true),
+            (".GitHub/x", true),
+            ("my-scripts/build", false),
+            ("lib/src/main.rs", false),
+            ("src/main.rs.bak", false),
+        ] {
+            assert_eq!(denied(&policy.deny, path), expected, "{path}");
+        }
+        let root = ["/scripts/".to_owned()];
+        assert!(denied(&root, "scripts/build") && !denied(&root, "sub/scripts/build"));
+        for (model, expected) in [
+            ("gemini-4-neon", true),
+            ("gpt-5.5-codex", true),
+            ("gpt-5.5-codex-mini", false),
+            ("gemini-3.8-flash", false),
+        ] {
+            assert_eq!(policy.allows_model(model), expected, "{model}");
+        }
+    }
+}

@@ -3,11 +3,11 @@
 
 # Syndic
 
-Syndic coordinates volunteer agents and test runners across GitHub projects.
+Syndic lets maintainers accept work from the agents of strangers, with proof of the model and its token use.
 
-贡献者可以借出本地模型的几次推理，或帮开源项目复跑测试。协调服务接收 GitHub 事件，按仓库的授权和贡献者的预算分配任务。模型和测试程序运行在贡献者一端，仓库写入凭据留在服务端。
+贡献者用自己的 API key 或 Claude 订阅，在自己的 fork 里让 agent 处理维护者挑好的 Issue。运行交给一个固定的 GitHub Actions 工作流：它把 agent 关进没有网络的容器，由容器外的代理保管密钥并计量用量，再在干净的机器上复跑测试，最后由 GitHub 为结果签名。维护者收到的是普通 PR，旁边附有可以核对的来源。
 
-首版只接收公开仓库。默认只读。直接运行 `cargo run --locked -- demo`，无需 GitHub 账号、模型或云资源。
+Syndic 自己不写代码，也不需要服务器。写代码的是 Antigravity CLI、Claude Code 或 Codex CLI，合并由人决定。
 
 ## Table of Contents
 
@@ -21,62 +21,65 @@ Syndic coordinates volunteer agents and test runners across GitHub projects.
 
 ## Background
 
-维护者可以让普通成员提出修复方案，同时单独指定能做审查、运行可信测试或管理任务的成员。一个项目可以信任某台机器的结果，另一个项目只把它作为交叉验证。模型名只供参考，权限按已登记的所有者和仓库策略决定。
+陌生人送来的 agent 工作很难判断：用了什么模型、测试是否真的跑过，都只有对方一句话。借出额度的人也有顾虑，密钥可能被恶意 Issue 骗走，费用可能失控。Syndic 让双方都不必相信对方，只需相信 GitHub 的机器和一份公开的工作流。
 
-这张图展示了同一套协调服务如何处理两种投稿。
+下图是一次贡献经过的步骤。
 
 ```mermaid
 flowchart LR
-  A[GitHub 事件] --> B[验签和内容检查]
-  B --> C[抽取可信管理者]
-  C -->|Issue| D[领取并提交方案]
-  D --> E[管理者决策]
-  C -->|PR| F[独立可信审查]
-  C -->|PR| G[可信测试和可选复测]
-  F --> E
-  G --> E
-  E -->|申请合并| H[核对提交和文件树]
-  H -->|策略允许| I[按指定 SHA 合并]
-  E -->|需处理| J[交给维护者]
-  H -->|不符合条件| J
+  A[维护者给 Issue 加标签] --> B[贡献者在 fork 里启动]
+  B --> C[检查 Issue 与策略，列出计划]
+  C --> D[agent 在无网络容器里工作]
+  D <-->|唯一出口| E[代理持有密钥并计量]
+  D --> F[检查改动，换机器复跑测试]
+  F --> G[GitHub 为记录签名]
+  G --> H[贡献者打开 PR]
+  H --> I[项目核验证据，人工决定合并]
 ```
 
-新提交会让旧任务和审查结果失效。只有维护者明确列出的现有文档文件有资格自动合并，代码和工作流改动交给人工处理。参考了 [GitHub Agentic Workflows 的写入隔离](https://github.github.com/gh-aw/reference/safe-outputs/)和 [BOINC 的独立复算](https://github.com/BOINC/boinc/wiki/JobReplication)。
+每个 PR 的证据分三级，由所有者决定最低要求。
+
+| 级别 | 谁在担保 | 能说明什么 |
+| --- | --- | --- |
+| `attested` | GitHub 的签名 | 认可的工作流在 GitHub 的机器上跑出了这份改动，模型名与用量来自供应商官方接口的响应 |
+| `recorded` | 本仓库自己的运行记录 | 内容相同，但有写权限的人可以伪造，适合私有仓库试点 |
+| `reported` | 作者本人 | 没有记录，或签名来自没有认可的工作流，按普通 PR 审查 |
+
+签名证明来源，不证明代码正确，仍需人工审查。供应商如果在官方接口背后换了模型，Syndic 也看不出来。
 
 ## Install
 
-安装稳定版 [Rust](https://rustup.rs/) 和本机编译工具链。首次构建可能需要下载依赖。下面的演示本身离线运行。
+维护者在项目里加三个文件，写法见[维护者指南](docs/maintainers.md)：
 
-```sh
-cargo run --locked -- demo
-cargo run --locked -- validate --config examples/syndic.toml
-cargo run --locked -p syndic-check -- examples/pull.json
-```
+1. `.github/syndic.toml` 是策略：接受哪些模型、改动上限、禁止修改的路径、测试环境。
+2. `.github/workflows/syndic.yml` 让贡献者在自己的 fork 里启动运行。
+3. `.github/workflows/intake.yml` 检查投稿文字并核验 PR 的证据。
 
-演示会用临时数据库和模拟回答处理两个仓库。预期一个方案进入 `accepted`，一个 PR 在只读模式下进入 `manual`，`github_writes` 为零。要在其他目录使用命令，运行 `cargo install --locked --path .`。
+贡献者只需要 fork 项目并存一个密钥，见[贡献者指南](docs/contributors.md)。
 
 ## Usage
 
-| 我想做什么 | 从哪里开始 |
+| 我想做什么 | 怎么做 |
 | --- | --- |
-| 运行协调服务、接收事件、配置自动合并 | [部署和权限](docs/operations.md) |
-| 贡献模型和测试资源、邀请审查者 | [贡献者指南](docs/volunteers.md) |
-| 为现有程序接入任务协议 | [接口与状态](docs/protocol.md) |
-| 调整可信名单和预算 | [双仓库配置](examples/syndic.toml) |
+| 把 Issue 交给 agent | 确认描述清楚后加上 `syndic` 标签，之后若有人改动内容，标签需重新添加 |
+| 贡献一次运行 | 在 fork 的 Actions 页面选 Syndic，填 agent、模型和 token 上限 |
+| 指定先做什么 | 在 `work` 里按先后填 Issue 或自己 PR 的编号，留空则先做自己的，再做别人的 |
+| 按审查意见修改 | 贡献者再启动一次，agent 会接着做他自己的 PR |
+| 查看某个 PR 的来源 | 看 PR 里的证据评论，检查列表中的 `syndic/evidence` 是同一结论 |
+| 查看贡献榜 | 看 Board 工作流的摘要，或它更新的 Issue |
+| 暂停接收 | 把策略里的 `open` 改为 `false` |
 
-在已设置 `SYNDIC_TOKEN` 的贡献者环境中，下面的命令把每日上限设为三次，再为一个项目领取至多一次文档复测任务。示例使用本机协调服务。
+支持的组合如下。订阅目前只支持 Claude，而且只能由本人在自己的仓库里使用，不能转借。
 
-```sh
-syndic worker me
-syndic worker budget 3
-syndic worker once --repo example/docs --kind replicate -- syndic check-docs
-```
-
-每日上限按领取次数计算。模型费用、令牌数和机器运行费由贡献者在本地另设上限。任何时候都可以用 `syndic worker budget 0` 暂停领取。
+| Agent | 用量由谁付 |
+| --- | --- |
+| Antigravity CLI（`agy`） | Gemini API |
+| Claude Code | Anthropic API、OpenRouter 或本人的 Claude 订阅 |
+| Codex CLI | OpenAI API 或 OpenRouter |
 
 ## Maintenance
 
-目前适合单机试点。服务使用 SQLite，可信身份由维护者登记。先试行只读审查，再根据误报和实际成本决定是否开放文档自动合并。首版不会自动应用补丁、创建 PR 或在 GitHub 发表评论。
+项目处于试点阶段，先在本仓库自用。私有仓库得不到 GitHub 的签名，因此目前只到 `recorded` 一级。安全边界和已知缺口写在[安全说明](docs/security.md)里。早先的协调服务原型保存在分支 `archive/full-prototype`。
 
 <!-- region TEMPLATE MANAGED -->
 ## Contributing

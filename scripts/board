@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# usage: scripts/board DIRECTORY [ISSUE]
+# Prints the board of GITHUB_REPOSITORY, and makes it the description of ISSUE, if given. DIRECTORY/bin has the programs.
+set -euo pipefail
+
+(($# == 1 || $# == 2)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 project=$GITHUB_REPOSITORY
+gh api graphql --paginate --slurp -F "query=@$(dirname "$0")/../queries/board.graphql" -f "owner=${project%/*}" -f "name=${project#*/}" >"$directory/pulls.json"
+"$directory/bin/syndic" board "$directory/pulls.json" | tee "$directory/board.md"
+[[ -z ${2:-} ]] || gh issue edit "$2" --repo "$project" --body-file "$directory/board.md" >&2

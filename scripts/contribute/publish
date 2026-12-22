@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/publish DIRECTORY
+# Pushes the change in DIRECTORY/files to a new branch of this repository, and prints a link with which the contributor opens a pull request. That one is for the project if the run worked on an issue, and for the branch of the contributor if it went on with their pull request.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$(realpath "$1")
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=$directory/base.git
+plan() { jq -r "$1" "$directory/plan.json"; }
+encode() { jq -rn --arg text "$1" '$text | @uri'; }
+
+title=$(plan .title) kind=$(plan .task.kind) number=$(plan .task.number) project=$(plan .repository.name)
+agent="$(plan .agent) $(plan .release.version) with $(plan .model)"
+run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+branch=syndic/$kind-$number-$GITHUB_RUN_ID
+head=$branch
+if [[ $kind == issue ]]; then
+  work="issue $number" place=$project base=$(gh api "repos/$project" --jq .default_branch)
+  [[ $project == "$GITHUB_REPOSITORY" ]] || head=${GITHUB_REPOSITORY%/*}:${GITHUB_REPOSITORY#*/}:$branch
+  end="Closes #$number" then="."
+else
+  work="pull request $number" place=$GITHUB_REPOSITORY base=$(plan .branch)
+  title="Answer the feedback on $work"
+  end="This adds to $work of $project." then=" and merge it. That adds the change to $work. Then delete the new branch, and resolve the threads that the change answers."
+fi
+
+export GIT_AUTHOR_NAME=$GITHUB_ACTOR GIT_AUTHOR_EMAIL=$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com
+export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
+commit=$(git commit-tree "$(jq -r .tree "$directory/change.json")" -p "$(plan .base)" -m "$title" -m "$agent worked on $work in $run")
+git -c credential.helper= -c credential.helper='!gh auth git-credential' push --quiet "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$commit:refs/heads/$branch"
+
+body="## Summary
+
+$(jq --raw-output . "$directory/answer.json")
+
+## Tests
+
+\`$(plan .policy.environment.test)\` passed in [the run]($run) of $agent.
+
+$end"
+base=$(encode "$base")
+echo "## Next step
+
+Read [the change]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$commit), then [open the pull request]($GITHUB_SERVER_URL/$place/compare/${base//%2F//}...$head?quick_pull=1&title=$(encode "$title")&body=$(encode "$body"))$then"

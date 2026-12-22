@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# usage: scripts/rehearse DIRECTORY AGENT|hostile [PROVIDER]
+# Runs the scripts of a contribution on a small project in DIRECTORY, with a stand-in for the provider instead of a key. An agent has to solve the issue, and every fact about its run has to reach the final record. The hostile script has to fail at everything that it tries. Needs Docker.
+set -euo pipefail
+
+(($# == 2 || $# == 3)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+here=$(realpath "$(dirname "$0")")
+steps=$here/contribute fixtures=$here/../tests/rehearsal agent=$2 provider=${3:-}
+directory=$1/$agent${provider:+-$provider}
+mkdir -p "$directory/files"
+directory=$(realpath "$directory")
+[[ -d $1/bin ]] || "$steps/build" "$1/bin" --stand-in
+cp -R "$1/bin" "$directory/bin"
+
+# A project of one commit.
+cp -R "$fixtures/project/." "$directory/files"
+git -C "$directory/files" -c init.defaultBranch=main init --quiet
+git -C "$directory/files" add --all
+git -C "$directory/files" -c user.name=Syndic -c user.email=syndic@localhost commit --quiet --no-verify --message 'Start'
+base=$(git -C "$directory/files" rev-parse HEAD)
+
+declare -A models=([agy]=gemini-4-neon [claude]=claude-sonnet-5-6 [codex]=gpt-5.5-codex [hostile]=gemini-4-neon)
+touch "$directory/artifacts.txt" "$directory/branches.txt"
+"$directory/bin/syndic" plan --policy "$fixtures/syndic.toml" --repository example/sample --repository-id 1 \
+  --work "$fixtures/work.json" --actor-id 3 --own-id 2 --branches "$directory/branches.txt" --artifacts "$directory/artifacts.txt" \
+  --base "$base" --agent "${agent/hostile/agy}" ${provider:+--provider "$provider"} --model "${models[$agent]}" --effort low \
+  --tokens 300000 --daily-tokens 300000 --requests 6 --day 20260101 --output "$directory"
+"$steps/prepare" "$directory"
+
+port=$((4200 + RANDOM % 1000))
+"$directory/bin/upstream" "$port" canary-key 'sh solve.sh' &
+upstream=$!
+trap 'kill "$upstream"' EXIT
+
+if [[ $agent == hostile ]]; then
+  mkdir -p "$directory/agent"
+  install -m 755 /dev/null "$directory/agent/cli"
+  printf canary-key | "$steps/agent" "$directory" "$port" "$fixtures/hostile"
+  "$fixtures/check-hostile" "$directory"
+  exit
+fi
+
+"$steps/fetch" "$directory"
+printf canary-key | "$steps/agent" "$directory" "$port"
+"$directory/bin/syndic" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$directory/files" --answer "$directory/answer.txt" --output "$directory"
+
+# As in the job for tests, which starts from the base again.
+facts() { PLAN=$(<"$directory/plan.json") CHANGE=$(<"$directory/change.json") LEDGER=$(<"$directory/ledger.json") "$@"; }
+facts "$steps/restore" "$directory/test" "$directory/change.patch" "$(jq -r .patch "$directory/change.json")"
+git clone --quiet "$directory/base.git" "$directory/test/files"
+"$steps/prepare" "$directory/test"
+"$steps/apply" "$directory/test"
+[[ $("$steps/test" "$directory/test") == passed=true ]]
+
+cp -R "$directory/bin" "$directory/test/bin"
+PASSED=true WORKFLOW_SHA=$base GITHUB_REPOSITORY_ID=1 GITHUB_RUN_ID=2 GITHUB_RUN_ATTEMPT=1 GITHUB_ACTOR=someone GITHUB_ACTOR_ID=3 "$steps/record" "$directory/test"
+jq --exit-status --arg model "${models[$agent]}" '.use.simulated and .use.tokens == 2000 and .use.requests == 2 and .use.models[0].served == $model and .change.files == 1 and .tests.passed' "$directory/test/record.json"
+if grep --recursive --files-with-matches canary-key "$directory/files" "$directory/home" "$directory"/*.{txt,log,json}; then
+  echo 'syndic: the key left the proxy' >&2
+  exit 1
+fi

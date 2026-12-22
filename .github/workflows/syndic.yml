@@ -1,0 +1,64 @@
+# Lets contributors run their agent on an issue or on a pull request of theirs. A project adds this file, with ciuzhienki/syndic/.github/workflows/contribute.yml@<commit> as the workflow, and each fork gets it from there. Contributors start it in their fork, with their own key.
+name: Syndic
+
+on:
+  workflow_dispatch:
+    inputs:
+      work:
+        description: "Issues with the label syndic or pull requests of yours, the most wanted first, as in 12 34; empty: your own first, then others"
+        type: string
+      agent:
+        type: choice
+        options: [agy, claude, codex]
+      model:
+        description: The name of the model at the provider, such as gemini-4-neon
+        type: string
+        required: true
+      effort:
+        type: choice
+        options: [low, medium, high]
+        default: medium
+      provider:
+        description: usual is the API of the maker of the agent
+        type: choice
+        options: [usual, openrouter, claude-subscription]
+      tokens:
+        description: The most tokens for this run
+        type: number
+        default: 1000000
+      daily-tokens:
+        description: The most tokens for all runs of a day
+        type: number
+        default: 3000000
+      keep:
+        description: "claude-subscription: the percent of each limit of your plan to leave unused"
+        type: number
+        default: 20
+
+permissions: {}
+
+jobs:
+  contribute:
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: read
+      actions: read
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/contribute.yml
+    with:
+      work: ${{ inputs.work }}
+      agent: ${{ inputs.agent }}
+      provider: ${{ inputs.provider != 'usual' && inputs.provider || '' }}
+      model: ${{ inputs.model }}
+      effort: ${{ inputs.effort }}
+      tokens: ${{ inputs.tokens }}
+      daily-tokens: ${{ inputs.daily-tokens }}
+      keep: ${{ inputs.keep }}
+    secrets:
+      gemini: ${{ secrets.SYNDIC_GEMINI_KEY }}
+      anthropic: ${{ secrets.SYNDIC_ANTHROPIC_KEY }}
+      claude-subscription: ${{ secrets.SYNDIC_CLAUDE_TOKEN }}
+      openai: ${{ secrets.SYNDIC_OPENAI_KEY }}
+      openrouter: ${{ secrets.SYNDIC_OPENROUTER_KEY }}

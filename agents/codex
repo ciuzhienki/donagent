@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# usage: agents/codex BINARY MODEL EFFORT PROMPT PROVIDER
+# Runs Codex CLI on the current directory, through the proxy at port 4180. The key here is a placeholder, which the proxy replaces.
+set -euo pipefail
+
+export SYNDIC_KEY=placeholder CODEX_HOME=$HOME/.codex
+mkdir -p "$CODEX_HOME"
+cat >"$CODEX_HOME/config.toml" <<'TOML'
+check_for_update_on_startup = false
+model_provider = "syndic"
+web_search = "disabled"
+
+[analytics]
+enabled = false
+
+[model_providers.syndic]
+name = "syndic"
+base_url = "http://127.0.0.1:4180/v1"
+env_key = "SYNDIC_KEY"
+wire_api = "responses"
+supports_websockets = false
+TOML
+exec "$1" exec --ephemeral --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox --model "$2" --config "model_reasoning_effort=\"$3\"" "$4"

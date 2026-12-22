@@ -1,0 +1,14 @@
+# The policy of the sample project.
+open = true
+label = "syndic"
+deny = ["test.sh"]
+
+[limits]
+files = 3
+lines = 20
+minutes = 5
+
+[environment]
+image = "debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979"
+setup = "touch \"$HOME/ready\""
+test = "test -f \"$HOME/ready\" && sh test.sh"

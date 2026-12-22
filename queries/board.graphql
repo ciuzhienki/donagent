@@ -1,0 +1,19 @@
+query ($owner: String!, $name: String!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
+    pullRequests(first: 100, after: $endCursor, orderBy: {field: CREATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        baseRefName
+        number
+        title
+        url
+        state
+        author { login }
+        comments(first: 50) {
+          nodes { body author { __typename login } editor { __typename login } }
+        }
+      }
+    }
+  }
+}
