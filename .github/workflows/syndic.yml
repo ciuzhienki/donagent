@@ -53,9 +53,10 @@ jobs:
       provider: ${{ inputs.provider != 'usual' && inputs.provider || '' }}
       model: ${{ inputs.model }}
       effort: ${{ inputs.effort }}
-      tokens: ${{ inputs.tokens }}
-      daily-tokens: ${{ inputs.daily-tokens }}
-      keep: ${{ inputs.keep }}
+      # The form gives numbers as text, which the workflow does not take for one.
+      tokens: ${{ fromJSON(inputs.tokens) }}
+      daily-tokens: ${{ fromJSON(inputs.daily-tokens) }}
+      keep: ${{ fromJSON(inputs.keep) }}
     secrets:
       gemini: ${{ secrets.SYNDIC_GEMINI_KEY }}
       anthropic: ${{ secrets.SYNDIC_ANTHROPIC_KEY }}
