@@ -3,25 +3,34 @@
 # Whether agents may start on issues that carry the label.
 open = true
 label = "donagent"
+# Whether to check the text of all issues and pull requests, also those that people write without an agent.
+text = true
+# Whether pull requests without a record may pass.
+ordinary = true
 
-# The least evidence that a pull request needs: reported lets every pull request pass and only shows what is known, recorded asks for a run of the workflow in this repository, and attested for a signature of GitHub on an approved commit of the workflow.
+# The least evidence that the pull request of an agent needs: reported lets each one pass and only shows what is known, recorded asks for a run of the workflow in this repository, and attested for a signature of GitHub on an approved commit of the workflow.
 evidence = "reported"
-# The approved commits of the workflow. Without one, a signature counts as reported, since anyone could have changed the workflow that asked for it.
-workflows = ["ea21b20519d0b2e03b73f1d4b0a82839b7eddd13"]
+# The approved commits of the workflow, besides the one of Intake, which runs from the default branch here.
+workflows = ["ffaebf8f1c368bf4d97d50baeead0f2963d8177c"]
 
-# The models that may do any work here, all if empty: those that reach 50 or more in the Coding Agent Index of Artificial Analysis, as of 2026-12-23. The API of OpenRouter lists its values at https://openrouter.ai/api/v1/models.
+# The models that may do any work here, all if empty: those that reach 50 or more in the Coding Agent Index of Artificial Analysis, as of 2026-12-24. The API of OpenRouter lists its values at https://openrouter.ai/api/v1/models.
 models = [
+  "claude-fable-5-1",
   "claude-fable-5-2",
   "claude-opus-5-5",
   "claude-opus-5-6",
+  "claude-sonnet-5-5",
   "claude-sonnet-5-6",
   "gemini-4-carbon",
   "gemini-4-hydrogen",
   "gemini-4-neon",
+  "gemini-helium",
+  "gpt-6-astra",
   "gpt-6.1-sol",
   "gpt-6.2-astra",
   "gpt-6.2-sol",
   "gpt-6.3-astra",
+  "subquadratic/subq-savant-1.5",
 ]
 
 # The issue whose description lists the contributors.

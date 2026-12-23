@@ -1,10 +1,13 @@
-# Lets contributors run their agent on an issue or on a pull request of theirs. A project adds this file, with `ciuzhienki/donagent/.github/workflows/contribute.yml@<commit>` as the workflow, and each fork gets it from there. Contributors start it in their fork, with their own key.
+# Lets contributors run their agent on an issue or on a pull request of theirs, with their own key. A fork of Donagent has this file and serves any project that they name. A project can also add it, with `ciuzhienki/donagent/.github/workflows/contribute.yml@<commit>` as the workflow, and then each fork of the project has it too.
 name: Donagent
-run-name: ${{ inputs.agent }} with ${{ inputs.model }}${{ inputs.work && format(' on {0}', inputs.work) || '' }}
+run-name: ${{ inputs.agent }} with ${{ inputs.model }}${{ inputs.work && format(' on {0}', inputs.work) || '' }}${{ inputs.project && format(' of {0}', inputs.project) || '' }}
 
 on:
   workflow_dispatch:
     inputs:
+      project:
+        description: "The project to help, as in owner/name, or your fork of it if that has another name; empty: the project that this repository is a fork of"
+        type: string
       work:
         description: "Issues with the label donagent or pull requests of yours, the most wanted first, as in 12 34; empty: your own first, then others"
         type: string
@@ -48,8 +51,9 @@ jobs:
       id-token: write
       attestations: write
     # With a path instead, GitHub would name the fork as the signer, whose signature does not count. The policy lists the same commit.
-    uses: ciuzhienki/donagent/.github/workflows/contribute.yml@ea21b20519d0b2e03b73f1d4b0a82839b7eddd13
+    uses: ciuzhienki/donagent/.github/workflows/contribute.yml@ffaebf8f1c368bf4d97d50baeead0f2963d8177c
     with:
+      project: ${{ inputs.project }}
       work: ${{ inputs.work }}
       agent: ${{ inputs.agent }}
       provider: ${{ inputs.provider != 'usual' && inputs.provider || '' }}
@@ -65,3 +69,4 @@ jobs:
       claude-subscription: ${{ secrets.DONAGENT_CLAUDE_TOKEN }}
       openai: ${{ secrets.DONAGENT_OPENAI_KEY }}
       openrouter: ${{ secrets.DONAGENT_OPENROUTER_KEY }}
+      fork-token: ${{ secrets.DONAGENT_FORK_TOKEN }}
