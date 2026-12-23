@@ -2,6 +2,7 @@
 #![allow(clippy::indexing_slicing, clippy::unwrap_used)]
 
 use std::{
+    os::unix::fs::PermissionsExt as _,
     path::Path,
     process::{Command, Output},
 };
@@ -278,4 +279,47 @@ fn text_and_boards_are_checked_from_files() {
     std::fs::write(home.join("pulls.json"), json!([page]).to_string()).unwrap();
     let board = works(home, &["board", "--policy", &policy, "pulls.json"]);
     assert!(board.contains("No recorded work yet") && board.contains("example/sample/issues"));
+}
+
+#[test]
+fn blocked_people_are_shut_out() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    // This stands in for the program of GitHub, and writes down what it is asked for.
+    let program = home.join("gh");
+    std::fs::write(&program, "#!/bin/sh\necho \"$*\" >>calls.txt\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", home.display(), std::env::var("PATH").unwrap());
+    let person = json!({"number": 12, "user": {"id": 345, "login": "Some-One"}});
+    let (pull, issue) = (json!({"pull_request": person}), json!({"issue": person}));
+    for (event, blocked, found) in [
+        (&pull, "other, @some-one", true),
+        (&issue, "345", true),
+        (&pull, "", false),
+        (&pull, "some 34 3456 some-one-else 12", false),
+        (&json!({}), "some-one 0", false),
+    ] {
+        std::fs::write(home.join("calls.txt"), "").unwrap();
+        std::fs::write(home.join("event.json"), event.to_string()).unwrap();
+        let output = Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/block"))
+            .envs([
+                ("PATH", path.as_str()),
+                ("BLOCKED", blocked),
+                ("GITHUB_EVENT_PATH", "event.json"),
+                ("GITHUB_REPOSITORY", "example/sample"),
+            ])
+            .current_dir(home)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{blocked}");
+        let said = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(said, format!("blocked={found}\n"), "{blocked}");
+        let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
+        assert_eq!(
+            calls.contains("issues/12 -f state=closed"),
+            found,
+            "{calls}"
+        );
+        assert_eq!(calls.contains("issues/12/lock"), found, "{calls}");
+    }
 }

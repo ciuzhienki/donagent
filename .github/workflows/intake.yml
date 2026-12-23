@@ -41,26 +41,35 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: tool
           persist-credentials: false
-      - run: tool/scripts/contribute/build run/bin
-      - run: |
+      # A variable takes effect at once and only shows to those who can write here, unlike a list in the policy.
+      - id: block
+        if: github.event.action != 'closed'
+        run: tool/scripts/block >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLOCKED: ${{ vars.DONAGENT_BLOCKED }}
+      - if: steps.block.outputs.blocked != 'true'
+        run: tool/scripts/contribute/build run/bin
+      - if: steps.block.outputs.blocked != 'true'
+        run: |
           gh api --header 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/donagent.toml" >run/donagent.toml
         env:
           GH_TOKEN: ${{ github.token }}
-      - if: github.event.action && github.event.action != 'closed'
+      - if: github.event.action && github.event.action != 'closed' && steps.block.outputs.blocked != 'true'
         run: run/bin/donagent check --policy run/donagent.toml "$GITHUB_EVENT_PATH"
-      - if: always() && github.event.issue
+      - if: always() && github.event.issue && steps.block.outputs.blocked != 'true'
         run: tool/scripts/remind run "$NUMBER"
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.issue.number }}
       # Edits count too, as they can change the base, and as this run ends one that was about to grade the last push. The grade of merged work stays, since GitHub deletes the runs behind it after some months.
-      - if: always() && github.event.pull_request.state == 'open'
+      - if: always() && github.event.pull_request.state == 'open' && steps.block.outputs.blocked != 'true'
         run: tool/scripts/intake run "$NUMBER" >>"$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
-      - if: always() && !github.event.issue
+      - if: always() && !github.event.issue && steps.block.outputs.blocked != 'true'
         run: tool/scripts/board run >>"$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}

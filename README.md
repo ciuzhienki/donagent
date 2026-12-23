@@ -69,6 +69,7 @@ flowchart LR
 | 查看某个 PR 的来源 | 看 PR 里的证据评论，检查列表中的 `donagent/evidence` 是同一结论 |
 | 查看贡献排名和用量 | 看策略里 `board` 指定的 Issue，它随 PR 的核验与合并自动更新 |
 | 查看可用的 agent 和正在进行的运行 | 看同一个 Issue，用法见[维护者指南](docs/maintainers.md#贡献榜) |
+| 屏蔽某人 | 在 GitHub 上屏蔽，或把登录名写进仓库变量 `DONAGENT_BLOCKED`，见[维护者指南](docs/maintainers.md#防止滥用) |
 | 只接收有记录的 PR | 把策略里的 `ordinary` 改为 `false` |
 | 暂停接收 | 把策略里的 `open` 改为 `false` |
 

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# usage: scripts/block
+# Closes and locks the issue or pull request of the event if BLOCKED names its author, and prints blocked=true or blocked=false for later steps. BLOCKED has logins, and numbers of accounts, which stay the same when people change their login. It needs no other program of Donagent, so that a flood costs little, and leaves no comment, which would only tell the author what to change.
+set -euo pipefail
+
+(($# == 0)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+read -r number id login < <(jq -r '(.issue // .pull_request // {}) | "\(.number // 0) \(.user.id // 0) \(.user.login // "")"' "$GITHUB_EVENT_PATH")
+read -rd '' -a names <<<"${BLOCKED//[,@]/ }" || true
+found=false
+for name in "${names[@]}"; do
+  [[ $number == 0 || (${name,,} != "${login,,}" && $name != "$id") ]] || found=true
+done
+# Later steps have to know it even if GitHub refuses one of these requests.
+echo "blocked=$found"
+if [[ $found == true ]]; then
+  # The author could still comment on what is only closed, and ask a cloud reviewer for work.
+  gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -f state=closed --silent
+  gh api --method PUT "repos/$GITHUB_REPOSITORY/issues/$number/lock" -f lock_reason=spam --silent
+  echo "donagent: closed and locked $number, whose author is blocked here" >&2
+fi
