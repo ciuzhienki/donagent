@@ -190,9 +190,27 @@ fn local(wire: Wire, tool: &Value) -> bool {
         Wire::Responses => match kind {
             Some("function" | "custom") => true,
             Some("tool_search") => tool.get("execution").and_then(Value::as_str) == Some("client"),
+            // A group of tools under one name.
+            Some("namespace") => tool.as_object().is_some_and(|group| {
+                unknown(group, &["description", "name", "tools", "type"]).is_none()
+                    && tools(wire, group.get("tools")).is_ok()
+            }),
             _ => false,
         },
     }
+}
+
+/// Refuses a list of tools unless the agent runs all of them itself.
+pub fn tools(wire: Wire, tools: Option<&Value>) -> Result<(), String> {
+    let tools = tools.and_then(Value::as_array);
+    if !tools
+        .ok_or("`tools` is not a list")?
+        .iter()
+        .all(|tool| local(wire, tool))
+    {
+        return Err("only tools that the agent runs itself are allowed".into());
+    }
+    Ok(())
 }
 
 /// Refuses a request that a key should not pay for, and says why. Returns the tokens that images may add to the size of the request.
@@ -200,11 +218,8 @@ pub fn admit(wire: Wire, body: &Map<String, Value>) -> Result<u64, String> {
     if let Some(field) = unknown(body, fields(wire)) {
         return Err(format!("the field `{field}` is not allowed"));
     }
-    if let Some(tools) = body.get("tools") {
-        let tools = tools.as_array().ok_or("`tools` is not a list")?;
-        if !tools.iter().all(|tool| local(wire, tool)) {
-            return Err("only tools that the agent runs itself are allowed".into());
-        }
+    if body.contains_key("tools") {
+        tools(wire, body.get("tools"))?;
     }
     if let Some(config) = body.get("generationConfig") {
         let config = config
@@ -446,6 +461,14 @@ mod tests {
             (
                 Wire::Responses,
                 json!({"tools": [{"type": "mcp", "server_url": "https://example.org"}]}),
+            ),
+            (
+                Wire::Responses,
+                json!({"tools": [{"type": "namespace", "name": "n", "tools": [{"type": "function"}, {"type": "web_search"}]}]}),
+            ),
+            (
+                Wire::Responses,
+                json!({"tools": [{"type": "namespace", "name": "n", "tools": [], "server_url": "https://example.org"}]}),
             ),
             (Wire::Responses, json!({"plugins": [{"id": "web"}]})),
         ] {

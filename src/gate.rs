@@ -43,6 +43,15 @@ pub enum Effort {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Release {
     pub version: String,
+    #[serde(flatten)]
+    pub program: Download,
+    /// Other programs that it starts, by the names that it looks for beside itself.
+    #[serde(default)]
+    pub helpers: BTreeMap<String, Download>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Download {
     pub url: String,
     pub sha256: String,
     /// The program inside an archive.

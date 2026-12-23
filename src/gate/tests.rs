@@ -194,7 +194,9 @@ fn every_agent_has_a_release_and_a_provider() {
     ] {
         assert_eq!(agent.provider(wanted).unwrap(), provider);
         let release = agent.release().unwrap();
-        assert!(release.url.starts_with("https://") && hex(&release.sha256, 64));
+        for download in std::iter::once(&release.program).chain(release.helpers.values()) {
+            assert!(download.url.starts_with("https://") && hex(&download.sha256, 64));
+        }
     }
     assert!(Agent::Codex.provider(Some(Provider::Subscription)).is_err());
 }
