@@ -74,6 +74,8 @@ pub struct Task {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Plan {
     pub repository: Repository,
+    /// The repository that gets the branch, which has the base too.
+    pub fork: String,
     pub base: String,
     pub task: Task,
     pub title: String,
@@ -103,6 +105,9 @@ pub struct Options {
     /// The number of the project on GitHub
     #[arg(long)]
     repository_id: u64,
+    /// The name of the repository that gets the branch
+    #[arg(long)]
+    fork: String,
     /// The list of issues and pull requests to choose from, as queries/work.graphql asks for them, with null for each one that does not exist
     #[arg(long)]
     work: PathBuf,
@@ -314,6 +319,7 @@ pub fn run(options: &Options) -> Result<()> {
             name: options.repository.clone(),
             id: options.repository_id,
         },
+        fork: options.fork.clone(),
         base,
         task: Task {
             kind,

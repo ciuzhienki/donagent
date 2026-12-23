@@ -5,6 +5,7 @@ use super::*;
 use crate::{policy::tests::policy, record::sources};
 
 mod models;
+mod ordinary;
 
 const COMMIT: &str = "cccccccccccccccccccccccccccccccccccccccc";
 const WORKFLOW_COMMIT: &str = "dddddddddddddddddddddddddddddddddddddddd";
@@ -59,7 +60,7 @@ fn artifact(number: u64) -> String {
 fn pull() -> Value {
     json!({"data": {"repository": {
         "databaseId": 1, "defaultBranchRef": {"name": "main"},
-        "pullRequest": {"headRefOid": COMMIT, "author": {"databaseId": 3}, "commits": {
+        "pullRequest": {"headRefOid": COMMIT, "headRefName": "topic", "labels": {"nodes": []}, "author": {"databaseId": 3}, "commits": {
             "totalCount": 1, "nodes": [{"commit": {"oid": COMMIT, "tree": {"oid": "t"}, "parents": {"nodes": [{"oid": "b", "tree": {"oid": "s"}}]}}}],
         }},
     }}})
@@ -140,6 +141,7 @@ fn signed_and_kept_records_are_graded() {
         attempt: 1,
         evidence,
         tokens: 1200,
+        place: Some("someone/sample".into()),
     };
     assert_eq!(sources(&summary), [run(Evidence::Attested)]);
 
@@ -184,38 +186,6 @@ fn signed_and_kept_records_are_graded() {
             "failure",
             "Not accepted: this repository asks for attested evidence"
         )
-    );
-}
-
-#[test]
-fn the_commit_that_grades_is_approved_too() {
-    let mut case = Case::new();
-    case.policy.evidence = Evidence::Attested;
-    case.write(&format!("{COMMIT}.attested.json"), &attested(&record()));
-    assert_eq!(case.grade().0, "failure");
-    case.workflow = Some(WORKFLOW_COMMIT.into());
-    let (state, description, _) = case.grade();
-    assert_eq!(state, "success", "{description}");
-    assert!(description.starts_with("attested: "), "{description}");
-    // An older commit counts only if the policy lists it.
-    case.workflow = Some(COMMIT.into());
-    let (state, description, _) = case.grade();
-    assert_eq!(state, "failure");
-    assert!(description.contains("is not approved"), "{description}");
-    case.policy.workflows = vec![WORKFLOW_COMMIT.into()];
-    assert_eq!(case.grade().0, "success");
-}
-
-#[test]
-fn a_pull_request_without_records_is_like_any_other() {
-    let mut case = Case::new();
-    let (state, description, _) = case.grade();
-    assert_eq!(state, "success");
-    assert!(description.contains("like any other"));
-    case.policy.evidence = Evidence::Recorded;
-    assert_eq!(
-        case.grade().1,
-        "Not accepted: this repository asks for recorded evidence"
     );
 }
 

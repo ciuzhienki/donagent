@@ -4,6 +4,10 @@ name: Contribute
 on:
   workflow_call:
     inputs:
+      project:
+        description: The project, as in owner/name, or your fork of it if that has another name; without one, the parent of this repository, or this repository itself if it is no fork
+        type: string
+        default: ""
       work:
         description: The numbers of issues and of pull requests of the contributor, the most wanted first; without one, Donagent looks for work of the contributor and then for other work
         type: string
@@ -51,6 +55,9 @@ on:
         required: false
       openrouter:
         required: false
+      fork-token:
+        description: A fine-grained token that can write the contents of your forks, for projects other than that of this repository
+        required: false
 
 permissions: {}
 
@@ -94,6 +101,8 @@ jobs:
           cat run/summary.md >>"$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          PROJECT: ${{ inputs.project }}
           WORK: ${{ inputs.work }}
           AGENT: ${{ inputs.agent }}
           PROVIDER: ${{ inputs.provider }}
@@ -140,9 +149,14 @@ jobs:
         env:
           HASH: ${{ needs.plan.outputs.programs }}
           PLAN: ${{ needs.plan.outputs.plan }}
+      - if: fromJSON(needs.plan.outputs.plan).fork != github.repository
+        run: tool/scripts/contribute/reach run
+        env:
+          TOKEN: ${{ secrets.fork-token }}
       - &base
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: ${{ fromJSON(needs.plan.outputs.plan).fork }}
           ref: ${{ fromJSON(needs.plan.outputs.plan).base }}
           path: run/files
           persist-credentials: false
@@ -262,6 +276,8 @@ jobs:
     if: needs.test.outputs.passed == 'true' && !inputs.rehearse
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Only the token for another repository needs the environment, and then a person can read the change before they approve.
+    environment: ${{ fromJSON(needs.plan.outputs.plan).fork != github.repository && 'donagent' || '' }}
     permissions:
       contents: write
     steps:
@@ -272,5 +288,5 @@ jobs:
       - run: mv run/files/.git run/base.git && tool/scripts/contribute/apply run
       - run: tool/scripts/contribute/publish run >>"$GITHUB_STEP_SUMMARY"
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ fromJSON(needs.plan.outputs.plan).fork != github.repository && secrets.fork-token || github.token }}
           PROOF: ${{ needs.record.outputs.proof }}

@@ -29,7 +29,7 @@ pub struct Contributor {
     /// The number of the person who starts the run
     #[arg(long)]
     pub actor_id: u64,
-    /// The number of the repository of the run, the only one that it can push to
+    /// The number of the repository that gets the branch: the fork of the contributor, or the project itself
     #[arg(long)]
     pub own_id: u64,
     /// The branches of earlier runs there, each on a line as its last commit and its name
@@ -324,10 +324,7 @@ impl Contributor {
     fn pull(&self, pull: &Pull) -> Result<Work> {
         ensure!(pull.state == "OPEN", "the pull request is not open");
         let place = pull.head_repository.as_ref().map(|place| place.database_id);
-        ensure!(
-            place == Some(self.own_id),
-            "its branch is not in the repository of this run"
-        );
+        ensure!(place == Some(self.own_id), "its branch is not in your fork");
         let remarks = pull.remarks();
         if !self.rehearse {
             ensure!(

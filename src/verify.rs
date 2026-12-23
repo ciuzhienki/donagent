@@ -365,13 +365,10 @@ pub fn run(options: &Options) -> Result<()> {
     let mut table = String::from(
         "| Commit | Evidence | Agent | Model | Input | Cached | Output | Tests |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n",
     );
-    let mut runs = BTreeMap::new();
+    let (mut runs, mut places) = (BTreeMap::new(), HashMap::new());
     let (mut known, mut total) = (0, 0);
     let mut evidence = Evidence::Attested;
     let mut reasons = Vec::new();
-    if pull.commits.total_count != pull.commits.nodes.len() {
-        reasons.push("the pull request has too many commits to check".to_owned());
-    }
     let commits = pull.commits.nodes.iter().map(|node| &node.commit);
     for commit in commits.filter(|commit| !joins(pull, commit)) {
         total += 1;
@@ -408,6 +405,10 @@ pub fn run(options: &Options) -> Result<()> {
         }
         reasons.extend(objections(&policy, pull, &record));
         let run = (record.run.run_id, record.run.attempt);
+        let place = proof.link.strip_prefix("https://github.com/");
+        if let Some((place, _)) = place.and_then(|place| place.split_once("/actions/")) {
+            places.insert(run, place.to_owned());
+        }
         runs.insert(run, (proof.evidence, record));
     }
 
@@ -431,6 +432,7 @@ pub fn run(options: &Options) -> Result<()> {
             attempt,
             evidence: *evidence,
             tokens: record.usage.tokens,
+            place: places.remove(&(run, attempt)),
         })
         .collect();
     let tokens = sources.iter().map(|source| source.tokens);
@@ -442,13 +444,27 @@ pub fn run(options: &Options) -> Result<()> {
         passed: runs.values().all(|(_, record)| record.tests.passed),
     };
     let claimed = known > 0 || !reasons.is_empty();
+    // Runs name their branches, and maintainers and Intake give the label.
+    let agents = claimed
+        || pull.head_ref_name.starts_with("donagent/")
+        || pull
+            .labels
+            .nodes
+            .iter()
+            .any(|label| label.name == policy.label);
+    if agents && pull.commits.total_count != pull.commits.nodes.len() {
+        reasons.push("the pull request has too many commits to check".into());
+    }
     if known < total && claimed && policy.evidence > Evidence::Reported {
         reasons.push("not every commit has a record".into());
-    } else if evidence < policy.evidence {
+    } else if agents && evidence < policy.evidence {
         reasons.push(format!(
             "this repository asks for {} evidence",
             policy.evidence.name()
         ));
+    }
+    if known == 0 && !policy.ordinary {
+        reasons.push("this repository only takes work with a record of Donagent".into());
     }
     let description = match reasons.first() {
         Some(reason) => format!("Not accepted: {reason}"),

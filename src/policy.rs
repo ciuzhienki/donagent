@@ -34,7 +34,7 @@ impl Evidence {
 #[serde(deny_unknown_fields)]
 pub struct Policy {
     /// Whether agents may work on issues.
-    #[serde(default = "open")]
+    #[serde(default = "yes")]
     pub open: bool,
     /// The label with which a maintainer offers an issue to agents.
     #[serde(default = "label")]
@@ -45,6 +45,9 @@ pub struct Policy {
     /// The least evidence that a pull request needs to pass.
     #[serde(default)]
     pub evidence: Evidence,
+    /// Whether a pull request without any sign of an agent passes. The least evidence is only for the others.
+    #[serde(default = "yes")]
+    pub ordinary: bool,
     /// Commits of the workflow whose signed records count, besides the one that Intake itself runs from.
     #[serde(default)]
     pub workflows: Vec<String>,
@@ -97,7 +100,7 @@ impl Default for Limits {
     }
 }
 
-fn open() -> bool {
+fn yes() -> bool {
     true
 }
 
@@ -297,7 +300,7 @@ pub mod tests {
         );
         let policy: Policy = toml::from_str(&text).unwrap();
         policy.validate().unwrap();
-        assert!(policy.open && !policy.text && policy.label == "donagent");
+        assert!(policy.open && policy.ordinary && !policy.text && policy.label == "donagent");
         let part: Policy = toml::from_str(&format!("[limits]\nfiles = 3\n{text}")).unwrap();
         assert_eq!((part.limits.files, part.limits.lines), (3, 400));
         assert!(toml::from_str::<Policy>("open = true").is_err());

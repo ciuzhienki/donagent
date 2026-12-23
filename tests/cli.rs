@@ -90,6 +90,7 @@ fn a_change_goes_from_the_issue_to_the_graded_pull_request() {
             &work,
             "--actor-id=3",
             "--own-id=2",
+            "--fork=someone/sample",
             "--branches=branches.txt",
             "--artifacts",
             "artifacts.txt",
@@ -167,7 +168,7 @@ fn a_change_goes_from_the_issue_to_the_graded_pull_request() {
     let commit = "c".repeat(40);
     let tree = read(&home.join("change.json"))["tree"].clone();
     let pull = json!({"data": {"repository": {"databaseId": 1, "defaultBranchRef": {"name": "main"}, "pullRequest": {
-        "headRefOid": commit, "author": {"databaseId": 3},
+        "headRefOid": commit, "headRefName": "topic", "labels": {"nodes": []}, "author": {"databaseId": 3},
         "commits": {"totalCount": 1, "nodes": [{"commit": {"oid": commit, "tree": {"oid": tree}, "parents": {"nodes": [{"oid": base, "tree": {"oid": "s"}}]}}}]},
     }}}});
     std::fs::write(home.join("pull.json"), pull.to_string()).unwrap();

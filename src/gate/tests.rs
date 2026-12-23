@@ -15,6 +15,7 @@ fn options(home: &std::path::Path) -> Options {
         policy: write("donagent.toml", toml::to_string(&policy()).unwrap()),
         repository: "example/sample".into(),
         repository_id: 1,
+        fork: "someone/sample".into(),
         work: write("work.json", work.to_string()),
         contributor: Contributor {
             wanted: vec![8, 7],
@@ -63,6 +64,7 @@ fn a_plan_has_all_that_later_steps_need() {
         (made.task.kind, made.task.number, made.branch),
         (Kind::Issue, 7, None)
     );
+    assert_eq!(made.fork, "someone/sample");
     let text = "The test needs a file answer.txt, which solve.sh writes.";
     let title = "Write the answer to a file";
     assert_eq!(made.task.sha256, sha256(format!("{title}\n\n{text}")));
