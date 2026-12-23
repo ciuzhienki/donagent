@@ -62,6 +62,8 @@ else
     ask -f operationName=Found -f "search=$open $search" | jq .data.search.nodes
   done
 fi | jq --slurp 'add // []' >"$directory/work.json"
+# Runs name their branches, so this finds their work in a project without Intake too.
+waiting=$(ask --paginate -f operationName=Waiting -f "search=repo:$project is:pr is:open author:$GITHUB_ACTOR" --jq '.data.search.nodes[].headRefName | select(startswith("donagent/issue-"))' | wc --lines)
 gh api --paginate "repos/$own/git/matching-refs/heads/donagent/" --jq '.[] | "\(.object.sha) \(.ref | ltrimstr("refs/heads/"))"' >"$directory/branches.txt"
 
 # What the other runs of the day used, and the tasks of those that did not succeed, by the names of their artifacts. A run that starts again, which GitHub allows for 30 days, keeps the date of its creation.
@@ -79,6 +81,6 @@ options=("${wanted[@]/#/--wanted=}" "${guest[@]}")
 [[ $REHEARSE != true ]] || options+=(--rehearse)
 [[ -z $PROVIDER ]] || options+=(--provider "$PROVIDER")
 "$directory/bin/donagent" plan --policy "$directory/donagent.toml" --repository "$project" --repository-id "$id" \
-  --work "$directory/work.json" --actor-id "$GITHUB_ACTOR_ID" --own-id "$GITHUB_REPOSITORY_ID" --branches "$directory/branches.txt" \
+  --work "$directory/work.json" --actor-id "$GITHUB_ACTOR_ID" --own-id "$GITHUB_REPOSITORY_ID" --branches "$directory/branches.txt" --waiting "$waiting" \
   --base "$base" --agent "$AGENT" --model "$MODEL" --effort "$EFFORT" --tokens "$TOKENS" --daily-tokens "$DAILY_TOKENS" --keep "$KEEP" \
   --artifacts "$directory/artifacts.txt" --day "$(date --utc +%Y%m%d)" --output "$directory" "${options[@]}"

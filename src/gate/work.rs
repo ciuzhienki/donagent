@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 
-use crate::{change::sha256, text};
+use crate::{change::sha256, policy::Policy, text};
 
 mod feedback;
 
@@ -35,6 +35,9 @@ pub struct Contributor {
     /// The branches of earlier runs there, each on a line as its last commit and its name
     #[arg(long)]
     pub branches: PathBuf,
+    /// How many pull requests that earlier runs made for issues are open in the project
+    #[arg(long, default_value_t = 0)]
+    pub waiting: usize,
     /// Take work that belongs to others or is done, as a rehearsal changes nothing
     #[arg(long)]
     pub rehearse: bool,
@@ -251,6 +254,17 @@ impl Contributor {
         Ok(())
     }
 
+    /// Says why no run may start on another issue, if the reviewers have enough to read from this contributor.
+    fn full(&self, policy: &Policy) -> Option<String> {
+        let most = policy.limits.pulls?;
+        (self.waiting >= most && !self.rehearse).then(|| {
+            format!(
+                "you have {} open pull requests from agents here, and new issues wait while there are {most} or more, so go on with one of those or wait for a review",
+                self.waiting
+            )
+        })
+    }
+
     fn issue(&self, issue: &Issue, label: &str) -> Result<Work> {
         ensure!(issue.state == "OPEN", "the issue is not open");
         let wrote = issue.author.as_ref().is_some_and(|actor| self.is(actor));
@@ -345,13 +359,15 @@ impl Contributor {
     pub fn choose(
         &self,
         items: &[Item],
-        label: &str,
+        policy: &Policy,
         tried: impl Fn(&str) -> bool,
     ) -> Result<(Work, Vec<(u64, String)>)> {
+        let full = self.full(policy);
         let mut order = self.wanted.clone();
         if order.is_empty() {
             let mut ranked: Vec<_> = items
                 .iter()
+                .filter(|item| full.is_none() || matches!(item, Item::PullRequest(_)))
                 .map(|item| (self.rank(item), item.number()))
                 .collect();
             ranked.sort_unstable();
@@ -361,7 +377,10 @@ impl Contributor {
         let mut skipped = Vec::new();
         for number in order {
             let work = match items.iter().find(|item| item.number() == number) {
-                Some(Item::Issue(issue)) => self.issue(issue, label),
+                Some(Item::Issue(issue)) => match &full {
+                    Some(reason) => Err(anyhow!("{reason}")),
+                    None => self.issue(issue, &policy.label),
+                },
                 Some(Item::PullRequest(pull)) => self.pull(pull),
                 None => Err(anyhow!("GitHub shows no such issue or pull request")),
             };
@@ -376,7 +395,11 @@ impl Contributor {
         }
         let reasons = skipped
             .iter()
-            .map(|(number, reason)| format!("\n- {number}: {reason}"));
+            .map(|(number, reason)| format!("\n- {number}: {reason}"))
+            .chain(
+                full.filter(|_| self.wanted.is_empty())
+                    .map(|reason| format!("\n- issues: {reason}")),
+            );
         bail!(
             "no work is ready for a run{}",
             reasons.collect::<Vec<_>>().concat()

@@ -63,6 +63,9 @@ pub struct Limits {
     pub lines: u64,
     /// The longest time for the agent, and for the tests.
     pub minutes: u64,
+    /// How many open pull requests from agents one contributor may have before a run starts on another issue, any number if absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pulls: Option<usize>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -107,9 +110,10 @@ impl Policy {
             files,
             lines,
             minutes,
+            pulls,
         } = self.limits;
         ensure!(
-            files > 0 && lines > 0 && (1..=300).contains(&minutes),
+            files > 0 && lines > 0 && pulls != Some(0) && (1..=300).contains(&minutes),
             "`limits` must be positive, and at most 300 minutes"
         );
         ensure!(
@@ -169,13 +173,14 @@ pub mod tests {
     fn mistakes_in_a_policy_are_found() {
         policy().validate().unwrap();
         type Case = (fn(&mut Policy), &'static str);
-        let cases: [Case; 7] = [
+        let cases: [Case; 8] = [
             (|p| p.label = " ".into(), "label"),
             (|p| p.environment.image = "rust:latest".into(), "digest"),
             (|p| p.workflows = vec!["main".into()], "commit"),
             (|p| p.evidence = Evidence::Attested, "attested"),
             (|p| p.limits.minutes = 301, "limits"),
             (|p| p.limits.files = 0, "limits"),
+            (|p| p.limits.pulls = Some(0), "limits"),
             (
                 |p| {
                     p.environment.variables = [("a b".to_owned(), String::new())].into();

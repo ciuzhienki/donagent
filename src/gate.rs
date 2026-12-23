@@ -250,7 +250,7 @@ pub fn run(options: &Options) -> Result<()> {
     let items: Vec<_> = items.into_iter().flatten().collect();
     let artifacts = std::fs::read_to_string(&options.artifacts)?;
     let tried = |task: &str| ledger::tried(artifacts.lines(), task);
-    let (work, skipped) = options.contributor.choose(&items, &policy.label, tried)?;
+    let (work, skipped) = options.contributor.choose(&items, &policy, tried)?;
     let hash = work.sha256();
     let Work {
         kind,
