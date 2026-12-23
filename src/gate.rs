@@ -120,7 +120,7 @@ pub struct Options {
     #[arg(long, default_value_t = 300)]
     requests: u64,
     /// The percent of each limit of a subscription that the run leaves unused
-    #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u8).range(..100))]
+    #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u8).range(..100))]
     keep: u8,
     /// The day in UTC, as in 20261231
     #[arg(long)]

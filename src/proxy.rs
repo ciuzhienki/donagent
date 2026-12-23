@@ -60,7 +60,7 @@ pub struct Options {
     #[arg(long)]
     requests: u64,
     /// The percent of each limit of a subscription that the run leaves unused
-    #[arg(long, default_value_t = 20)]
+    #[arg(long, default_value_t = 5)]
     keep: u8,
     /// A test server on this machine, instead of the provider; the ledger marks its use as simulated
     #[arg(long, value_parser = test_server)]

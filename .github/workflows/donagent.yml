@@ -34,7 +34,7 @@ on:
       keep:
         description: "claude-subscription: the percent of each limit of your plan to leave unused"
         type: number
-        default: 20
+        default: 5
 
 permissions: {}
 
