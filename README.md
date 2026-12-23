@@ -53,9 +53,9 @@ flowchart LR
 
 1. `.github/syndic.toml` 是策略：接受哪些模型、改动上限、禁止修改的路径、测试环境。
 2. `.github/workflows/syndic.yml` 让贡献者在自己的 fork 里启动运行。
-3. `.github/workflows/intake.yml` 检查投稿文字并核验 PR 的证据。
+3. `.github/workflows/intake.yml` 检查投稿文字，核验 PR 的证据，并更新贡献榜。
 
-贡献者只需要 fork 项目并存一个密钥，见[贡献者指南](docs/contributors.md)。
+贡献者只需要 fork 项目并存一个密钥，见[贡献者指南](docs/contributors.md)。双方都不用安装命令行程序，全部操作在 GitHub 页面上完成。唯一的例外是用 Claude 订阅的人，要在自己的电脑上运行一次 `claude setup-token`。
 
 ## Usage
 
@@ -66,7 +66,8 @@ flowchart LR
 | 指定先做什么 | 在 `work` 里按先后填 Issue 或自己 PR 的编号，留空则先做自己的，再做别人的 |
 | 按审查意见修改 | 贡献者再启动一次，agent 会接着做他自己的 PR |
 | 查看某个 PR 的来源 | 看 PR 里的证据评论，检查列表中的 `syndic/evidence` 是同一结论 |
-| 查看贡献榜 | 看 Board 工作流的摘要，或它更新的 Issue |
+| 查看贡献排名和用量 | 看策略里 `board` 指定的 Issue，它随 PR 的核验与合并自动更新 |
+| 查看可用的 agent 和正在进行的运行 | 看同一个 Issue 的末尾，运行数链接到各位贡献者的运行页面 |
 | 暂停接收 | 把策略里的 `open` 改为 `false` |
 
 支持的组合如下。订阅目前只支持 Claude，而且只能由本人在自己的仓库里使用，不能转借。

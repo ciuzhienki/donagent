@@ -12,6 +12,7 @@
 | `workflows` | 认可的 `contribute.yml` 提交号，要求 `attested` 时必填，填写后对 `recorded` 同样生效。留空时任何人都能换掉工作流再签名，所以签名只算 `reported` |
 | `models` | 接受的模型，可用 `*` 结尾，留空表示不限 |
 | `deny` | agent 不能改的路径，写法与 `.gitignore` 相近但没有通配符：末尾的 `/` 表示只指目录，其余位置没有 `/` 时匹配任意深度，开头加 `/` 则限于根目录。不区分大小写。`.github/`、`.gitattributes` 和 `.gitmodules` 总是禁止 |
+| `board` | 用作贡献榜的 Issue 编号，可不填 |
 | `limits` | 改动的文件数、行数，以及 agent 和测试各自的最长分钟数 |
 | `environment` | 带摘要的镜像、可联网的 `setup`、断网运行的 `test` 和环境变量 |
 
@@ -29,7 +30,8 @@ on:
   issues:
     types: [opened, reopened, edited]
   pull_request_target:
-    types: [opened, reopened, edited, synchronize]
+    types: [opened, reopened, edited, synchronize, closed]
+  workflow_dispatch:
 permissions: {}
 jobs:
   intake:
@@ -45,7 +47,13 @@ jobs:
 
 文字检查的结果，PR 显示在检查列表里，Issue 则由机器人评论说明，改好后评论会更新。机器人自己的 PR（例如 Dependabot）不检查文字，因为没有人能替它们改正文。
 
-贡献榜可选。用 `schedule` 调用 `board.yml`，并用输入 `issue` 指定一个 Issue，它的正文会被替换成榜单。榜单只统计目标为默认分支的 PR，同一次运行只计一次。
+## 贡献榜
+
+新建一个 Issue 并置顶，把编号写进策略的 `board`，它的正文就会成为榜单，之后不要手工编辑。每次核验 PR，以及 PR 合并或关闭后，`intake.yml` 都会刷新榜单，通常一两分钟内完成，也可以在 Actions 里手动运行 Intake。不设 `board` 时，榜单只出现在运行摘要里。
+
+榜单列出每位贡献者合并的 PR、经过签名的运行、用过的模型和 token，按合并数排序，再列出最近的 PR，以及这里可用的 agent、模型和机器。运行数链接到贡献者的运行页面，正在进行的运行可以在那里看到。
+
+有记录的 PR 会自动加上 `label` 设定的标签，榜单靠它查找，去掉标签的 PR 不再列入。只统计目标为默认分支的 PR，同一次运行只计一次。
 
 ## 放行 Issue
 

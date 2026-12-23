@@ -1,5 +1,6 @@
 # Lets contributors run their agent on an issue or on a pull request of theirs. A project adds this file, with ciuzhienki/syndic/.github/workflows/contribute.yml@<commit> as the workflow, and each fork gets it from there. Contributors start it in their fork, with their own key.
 name: Syndic
+run-name: ${{ inputs.agent }} with ${{ inputs.model }}${{ inputs.work && format(' on {0}', inputs.work) || '' }}
 
 on:
   workflow_dispatch:

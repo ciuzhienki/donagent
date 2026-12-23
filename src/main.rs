@@ -26,8 +26,8 @@ use clap::Parser;
 enum Command {
     /// Check the text of the issue or pull request in a GitHub event
     Check { event: PathBuf },
-    /// Print the label with which a maintainer offers an issue to agents
-    Label { policy: PathBuf },
+    /// Check the policy of a repository, and print it as JSON
+    Policy { file: PathBuf },
     /// Choose the work for an agent, and plan the run
     Plan(Box<gate::Options>),
     /// Hold an API key, read from standard input, and forward the requests of an agent within a budget
@@ -42,16 +42,16 @@ enum Command {
     Subjects(verify::Subjects),
     /// Grade the evidence behind a pull request
     Verify(verify::Options),
-    /// Print the people whose agents helped, from the answers of GitHub to queries/board.graphql
-    Board { pages: PathBuf },
+    /// Print who helped with which agents, from the answers of GitHub to queries/board.graphql
+    Board(board::Options),
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let result = match Command::parse() {
         Command::Check { event } => text::check(&event),
-        Command::Label { policy } => {
-            policy::Policy::read(&policy).map(|policy| println!("{}", policy.label))
+        Command::Policy { file } => {
+            policy::Policy::read(&file).map(|policy| println!("{}", serde_json::json!(policy)))
         }
         Command::Plan(options) => gate::run(&options),
         Command::Proxy(options) => proxy::run(options).await,
@@ -63,7 +63,7 @@ async fn main() -> ExitCode {
         Command::Record(options) => record::run(options),
         Command::Subjects(options) => verify::subjects(&options),
         Command::Verify(options) => verify::run(&options),
-        Command::Board { pages } => board::board(&pages).map(|text| print!("{text}")),
+        Command::Board(options) => board::run(&options),
     };
     if let Err(error) = result {
         eprintln!("syndic: {error:#}");

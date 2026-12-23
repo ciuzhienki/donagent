@@ -49,6 +49,9 @@ pub struct Policy {
     /// Paths that agents may not change, besides the protected ones.
     #[serde(default)]
     pub deny: Vec<String>,
+    /// The issue whose description lists the contributors, if any.
+    #[serde(default)]
+    pub board: Option<u64>,
     pub limits: Limits,
     pub environment: Environment,
 }

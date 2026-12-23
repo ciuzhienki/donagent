@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/intake DIRECTORY NUMBER
-# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status syndic/evidence of the last commit and in a comment, and prints the comment. It reads everything through GitHub and runs nothing from the pull request. DIRECTORY/bin has the programs.
+# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status syndic/evidence of the last commit and in a comment, and prints the comment. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. DIRECTORY/bin has the programs.
 set -euo pipefail
 
 [[ $# == 2 ]] || {
@@ -51,6 +51,10 @@ jq --arg link "$link" '.status + {target_url: $link}' "$directory/status.json" |
 
 # GitHub deletes the status after some months, but not the comment, so the board reads that. Work without a record gets none.
 new=()
-[[ $(jq .claimed "$directory/status.json") == false ]] || new=(--new)
+if [[ $(jq .claimed "$directory/status.json") != false ]]; then
+  new=(--new)
+  label=$("$directory/bin/syndic" policy "$directory/syndic.toml" | jq -r .label)
+  gh api --method POST "repos/$project/issues/$number/labels" -f "labels[]=$label" --silent
+fi
 "$(dirname "$0")/comment" "$number" "$directory/comment.md" "${new[@]}"
 cat "$directory/comment.md"

@@ -12,6 +12,9 @@ workflows = []
 # The models that may work here, all if empty.
 models = []
 
+# The issue whose description lists the contributors.
+board = 6
+
 # Agents may not change these, nor .github/. They hold the key, judge the evidence, or instruct other agents.
 deny = [
   ".agents/",

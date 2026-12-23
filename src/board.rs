@@ -3,20 +3,30 @@ use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashSet},
     fmt::Write as _,
-    path::Path,
+    path::PathBuf,
 };
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
+use reqwest::Url;
 use serde::Deserialize;
 
 use crate::{
-    policy::Evidence,
+    gate,
+    policy::{Evidence, Policy},
     record::{MARK, Source, Summary, read, sources},
     verify::cell,
 };
 
 /// The most pull requests in the second table.
 const LATEST: usize = 30;
+
+#[derive(clap::Args)]
+pub struct Options {
+    #[arg(long)]
+    policy: PathBuf,
+    /// The answers of GitHub to queries/board.graphql
+    pages: PathBuf,
+}
 
 #[derive(Deserialize)]
 struct Page {
@@ -31,6 +41,7 @@ struct Data {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Repository {
+    name_with_owner: String,
     default_branch_ref: Branch,
     pull_requests: Nodes<Pull>,
 }
@@ -54,7 +65,14 @@ struct Pull {
     url: String,
     state: String,
     author: Option<Actor>,
+    head_repository: Option<Place>,
     comments: Nodes<Comment>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Place {
+    name_with_owner: String,
 }
 
 #[derive(Deserialize)]
@@ -80,6 +98,8 @@ struct Person {
     /// The runs that GitHub signed, and all runs.
     signed: u64,
     runs: u64,
+    /// The repository of the latest runs.
+    place: Option<String>,
 }
 
 /// Reads the comment that a workflow of the repository left, unless a person wrote or changed it.
@@ -93,8 +113,39 @@ fn evidence(pull: &Pull) -> Option<(Summary, Vec<Source>)> {
     Some((text.lines().next()?.parse().ok()?, sources(text)))
 }
 
-pub fn board(pages: &Path) -> Result<String> {
-    let pages: Vec<Page> = read(pages)?;
+/// Tells what contributors can use here, and where work waits for them.
+fn offer(repository: &Repository, policy: &Policy) -> Result<String> {
+    let releases = gate::releases()?.into_iter();
+    let agents = releases.map(|(agent, release)| format!("{agent:?} {}", release.version));
+    let mut models: Vec<_> = policy.models.iter().map(|model| cell(model)).collect();
+    if models.is_empty() {
+        models.push("any".into());
+    }
+    let issues = format!("https://github.com/{}/issues", repository.name_with_owner);
+    let search = format!("is:issue is:open label:\"{}\"", policy.label);
+    let link = Url::parse_with_params(&issues, [("q", search)])?;
+    let work = if policy.open {
+        format!("[the open issues for agents]({link}), and pull requests of their own")
+    } else {
+        "none for now".into()
+    };
+    Ok(format!(
+        "\n## What can help here\n\n- Agents: {}, each with a key or a subscription of the contributor\n- Models: {}\n- Machines: those of GitHub, in the account of the contributor\n- Work: {work}\n",
+        agents.collect::<Vec<_>>().join(", "),
+        models.join(", "),
+    ))
+}
+
+pub fn run(options: &Options) -> Result<()> {
+    let policy = Policy::read(&options.policy)?;
+    let pages: Vec<Page> = read(&options.pages)?;
+    let first = pages.first().context("GitHub did not answer")?;
+    let offer = offer(&first.data.repository, &policy)?;
+    print!("{}{offer}", board(&pages)?);
+    Ok(())
+}
+
+fn board(pages: &[Page]) -> Result<String> {
     let mut people = BTreeMap::<String, Person>::new();
     let mut counted = HashSet::new();
     let mut latest = String::new();
@@ -109,6 +160,11 @@ pub fn board(pages: &Path) -> Result<String> {
         let person = people.entry(author.login.clone()).or_default();
         person.merged += u64::from(pull.state == "MERGED");
         person.open += u64::from(pull.state == "OPEN");
+        let place = pull.head_repository.as_ref();
+        person.place = person
+            .place
+            .take()
+            .or_else(|| place.map(|place| place.name_with_owner.clone()));
         // A second pull request can have the same runs, if the first one was closed.
         let new = sources
             .iter()
@@ -152,20 +208,22 @@ pub fn board(pages: &Path) -> Result<String> {
         "## Contributors\n\n| Contributor | Merged | Open | Signed runs | Models | Tokens |\n| --- | --- | --- | --- | --- | --- |\n",
     );
     for (login, person) in people {
+        let mut runs = format!("{} of {}", person.signed, person.runs);
+        if let Some(place) = person.place {
+            runs = format!("[{runs}](https://github.com/{place}/actions/workflows/syndic.yml)");
+        }
         writeln!(
             text,
-            "| [{login}](https://github.com/{login}) | {} | {} | {} of {} | {} | {} |",
+            "| [{login}](https://github.com/{login}) | {} | {} | {runs} | {} | {} |",
             person.merged,
             person.open,
-            person.signed,
-            person.runs,
             cell(&person.models.join(", ")),
             person.tokens,
         )?;
     }
     write!(
         text,
-        "\n## Latest work\n\n| Pull request | Contributor | State | Model | Tokens | Evidence |\n| --- | --- | --- | --- | --- | --- |\n{latest}"
+        "\nThe signed runs lead to the page of all runs of a contributor, which also shows those at work now.\n\n## Latest work\n\n| Pull request | Contributor | State | Model | Tokens | Evidence |\n| --- | --- | --- | --- | --- | --- |\n{latest}"
     )?;
     Ok(text)
 }
@@ -175,13 +233,13 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::record::RUNS;
+    use crate::{policy::tests::policy, record::RUNS};
 
     /// A pull request with one comment, whose author and editor are programs or people.
     fn pull(number: u64, author: &str, state: &str, comment: Value) -> Value {
         json!({
             "baseRefName": "main", "number": number, "title": "Fix | it `now`", "url": format!("https://github.com/e/s/pull/{number}"), "state": state,
-            "author": {"login": author}, "comments": {"nodes": [
+            "author": {"login": author}, "headRepository": {"nameWithOwner": format!("{author}/s")}, "comments": {"nodes": [
                 {"body": "Hello", "author": null, "editor": null}, comment,
             ]},
         })
@@ -201,6 +259,31 @@ mod tests {
             .collect();
         let body = format!("{MARK}{text}\n{RUNS}{} -->\n\n| Commit |", json!(runs));
         json!({"body": body, "author": program, "editor": null})
+    }
+
+    fn page(nodes: &[Value]) -> Page {
+        let page = json!({"data": {"repository": {
+            "nameWithOwner": "e/s", "defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": nodes},
+        }}});
+        serde_json::from_value(page).unwrap()
+    }
+
+    #[test]
+    fn people_see_what_can_help() {
+        let repository = page(&[]).data.repository;
+        let mut policy = policy();
+        policy.label = "for agents".into();
+        let text = offer(&repository, &policy).unwrap();
+        for part in [
+            "Claude 2.",
+            "`gemini-4-*`, `gpt-5.5-codex`",
+            "](https://github.com/e/s/issues?q=is%3Aissue+is%3Aopen+label%3A%22for+agents%22)",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+        (policy.open, policy.models) = (false, Vec::new());
+        let text = offer(&repository, &policy).unwrap();
+        assert!(text.contains("Models: any\n") && text.contains("Work: none"));
     }
 
     #[test]
@@ -236,30 +319,24 @@ mod tests {
         );
         let mut inner = pull(8, "helper", "MERGED", again.clone());
         inner["baseRefName"] = json!("topic");
-        let pages: Vec<Value> = [
-            vec![
+        let mut alone = pull(5, "spender", "OPEN", large);
+        alone["headRepository"] = Value::Null;
+        let pages = [
+            page(&[
                 pull(9, "helper", "MERGED", again),
                 inner,
-                pull(5, "spender", "OPEN", large),
+                alone,
                 pull(4, "helper", "CLOSED", updated),
                 pull(3, "helper", "CLOSED", part),
-            ],
-            vec![
+            ]),
+            page(&[
                 pull(2, "forger", "MERGED", forged),
                 pull(1, "editor", "MERGED", edited),
                 pull(6, "quoter", "MERGED", quoted),
                 pull(7, "failed", "OPEN", failed),
-            ],
-        ]
-        .into_iter()
-        .map(|nodes| {
-            json!({"data": {"repository": {"defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": nodes}}}})
-        })
-        .collect();
-        let home = tempfile::tempdir().unwrap();
-        let path = home.path().join("pulls.json");
-        std::fs::write(&path, Value::from(pages).to_string()).unwrap();
-        let text = board(&path).unwrap();
+            ]),
+        ];
+        let text = board(&pages).unwrap();
         let rows: Vec<_> = text
             .lines()
             .filter(|line| line.starts_with("| ["))
@@ -267,7 +344,7 @@ mod tests {
         assert_eq!(
             rows,
             [
-                "| [helper](https://github.com/helper) | 1 | 0 | 2 of 3 | `m-1, m-2` | 157 |",
+                "| [helper](https://github.com/helper) | 1 | 0 | [2 of 3](https://github.com/helper/s/actions/workflows/syndic.yml) | `m-1, m-2` | 157 |",
                 "| [spender](https://github.com/spender) | 0 | 1 | 1 of 1 | `m-1` | 9000000 |",
                 "| [#9](https://github.com/e/s/pull/9) `Fix \\| it  now ` | helper | merged | `m-1` | 107 | attested |",
                 "| [#5](https://github.com/e/s/pull/5) `Fix \\| it  now ` | spender | open | `m-1` | 9000000 | attested |",
@@ -275,7 +352,6 @@ mod tests {
                 "| [#3](https://github.com/e/s/pull/3) `Fix \\| it  now ` | helper | closed | `m-2` | 50 | recorded, 1 of 2 commits |",
             ]
         );
-        std::fs::write(&path, "[]").unwrap();
-        assert!(board(&path).unwrap().contains("No recorded work yet"));
+        assert!(board(&[]).unwrap().contains("No recorded work yet"));
     }
 }

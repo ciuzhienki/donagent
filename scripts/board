@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
-# usage: scripts/board DIRECTORY [ISSUE]
-# Prints the board of GITHUB_REPOSITORY, and makes it the description of ISSUE, if given. DIRECTORY/bin has the programs.
+# usage: scripts/board DIRECTORY
+# Prints the board of GITHUB_REPOSITORY, and makes it the description of the issue that the policy names, if any. DIRECTORY/bin has the programs.
 set -euo pipefail
 
-(($# == 1 || $# == 2)) || {
+[[ $# == 1 ]] || {
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }
 directory=$1 project=$GITHUB_REPOSITORY
-gh api graphql --paginate --slurp -F "query=@$(dirname "$0")/../queries/board.graphql" -f "owner=${project%/*}" -f "name=${project#*/}" >"$directory/pulls.json"
-"$directory/bin/syndic" board "$directory/pulls.json" | tee "$directory/board.md"
-[[ -z ${2:-} ]] || gh issue edit "$2" --repo "$project" --body-file "$directory/board.md" >&2
+gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/syndic.toml" >"$directory/syndic.toml"
+"$directory/bin/syndic" policy "$directory/syndic.toml" >"$directory/policy.json"
+label=$(jq -r .label "$directory/policy.json") issue=$(jq -r '.board // empty' "$directory/policy.json")
+
+# A run for another pull request may write an older board after this one, so each looks again after it wrote.
+for _ in {1..5}; do
+  gh api graphql --paginate --slurp -F "query=@$(dirname "$0")/../queries/board.graphql" -f "owner=${project%/*}" -f "name=${project#*/}" -f "label=$label" >"$directory/pulls.json"
+  "$directory/bin/syndic" board --policy "$directory/syndic.toml" "$directory/pulls.json" >"$directory/board.md"
+  [[ $issue && $(gh api "repos/$project/issues/$issue" --jq .body) != "$(<"$directory/board.md")" ]] || break
+  gh api --method PATCH "repos/$project/issues/$issue" -F "body=@$directory/board.md" --silent
+done
+cat "$directory/board.md"

@@ -77,7 +77,7 @@ fn a_change_goes_from_the_issue_to_the_graded_pull_request() {
         format!("{FIXTURES}/syndic.toml"),
         format!("{FIXTURES}/work.json"),
     );
-    assert_eq!(works(home, &["label", &policy]), "syndic\n");
+    assert!(works(home, &["policy", &policy]).contains(r#""label":"syndic""#));
     works(
         home,
         &[
@@ -267,6 +267,11 @@ fn text_and_boards_are_checked_from_files() {
     let output = syndic(home, &["check", "event.json"]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).starts_with("syndic: please use a title"));
-    std::fs::write(home.join("pulls.json"), "[]").unwrap();
-    assert!(works(home, &["board", "pulls.json"]).contains("No recorded work yet"));
+    let page = json!({"data": {"repository": {
+        "nameWithOwner": "example/sample", "defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": []},
+    }}});
+    std::fs::write(home.join("pulls.json"), json!([page]).to_string()).unwrap();
+    let policy = format!("{FIXTURES}/syndic.toml");
+    let board = works(home, &["board", "--policy", &policy, "pulls.json"]);
+    assert!(board.contains("No recorded work yet") && board.contains("example/sample/issues"));
 }

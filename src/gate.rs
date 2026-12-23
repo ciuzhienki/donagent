@@ -146,9 +146,15 @@ impl Agent {
     }
 
     fn release(self) -> Result<Release> {
-        let mut releases: BTreeMap<Agent, Release> = toml::from_str(RELEASES)?;
-        releases.remove(&self).context("the agent has no release")
+        releases()?
+            .remove(&self)
+            .context("the agent has no release")
     }
+}
+
+/// The agents that a run can use.
+pub fn releases() -> Result<BTreeMap<Agent, Release>> {
+    Ok(toml::from_str(RELEASES)?)
 }
 
 fn prompt(plan: &Plan, text: &str) -> String {

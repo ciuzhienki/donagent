@@ -38,7 +38,7 @@ if ((${#wanted[@]})); then
   done
 else
   open="repo:$project is:open sort:created-asc"
-  offer="is:issue label:\"$("$directory/bin/syndic" label "$directory/syndic.toml")\""
+  offer="is:issue label:\"$("$directory/bin/syndic" policy "$directory/syndic.toml" | jq -r .label)\""
   for search in "is:pr author:$GITHUB_ACTOR" "$offer author:$GITHUB_ACTOR" "$offer assignee:$GITHUB_ACTOR" "$offer no:assignee -linked:pr" "$offer no:assignee linked:pr"; do
     ask -f operationName=Found -f "search=$open $search" | jq .data.search.nodes
   done
