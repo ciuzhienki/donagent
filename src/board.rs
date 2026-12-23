@@ -113,6 +113,17 @@ fn evidence(pull: &Pull) -> Option<(Summary, Vec<Source>)> {
     Some((text.lines().next()?.parse().ok()?, sources(text)))
 }
 
+/// Writes a number with a comma between each group of three digits.
+fn grouped(number: u64) -> String {
+    let mut text = number.to_string();
+    let mut end = text.len();
+    while end > 3 {
+        end -= 3;
+        text.insert(end, ',');
+    }
+    text
+}
+
 /// Tells what contributors can use here, and where work waits for them.
 fn offer(repository: &Repository, policy: &Policy) -> Result<String> {
     let releases = gate::releases()?.into_iter();
@@ -192,7 +203,7 @@ fn board(pages: &[Page]) -> Result<String> {
                 author.login,
                 pull.state.to_lowercase(),
                 cell(&summary.models.join(" + ")),
-                summary.tokens,
+                grouped(summary.tokens),
                 summary.evidence.name(),
                 share.unwrap_or_default(),
             )?;
@@ -218,7 +229,7 @@ fn board(pages: &[Page]) -> Result<String> {
             person.merged,
             person.open,
             cell(&person.models.join(", ")),
-            person.tokens,
+            grouped(person.tokens),
         )?;
     }
     write!(
@@ -287,6 +298,18 @@ mod tests {
     }
 
     #[test]
+    fn digits_are_grouped_in_threes() {
+        for (number, text) in [
+            (0, "0"),
+            (999, "999"),
+            (1000, "1,000"),
+            (9_000_000, "9,000,000"),
+        ] {
+            assert_eq!(grouped(number), text);
+        }
+    }
+
+    #[test]
     fn merged_work_ranks_above_spent_tokens() {
         let text = "attested: m-1, 100 tokens, tests passed";
         let signed = comment(text, &[([40, 1], Evidence::Attested, 100)]);
@@ -345,9 +368,9 @@ mod tests {
             rows,
             [
                 "| [helper](https://github.com/helper) | 1 | 0 | [2 of 3](https://github.com/helper/s/actions/workflows/donagent.yml) | `m-1, m-2` | 157 |",
-                "| [spender](https://github.com/spender) | 0 | 1 | 1 of 1 | `m-1` | 9000000 |",
+                "| [spender](https://github.com/spender) | 0 | 1 | 1 of 1 | `m-1` | 9,000,000 |",
                 "| [#9](https://github.com/e/s/pull/9) `Fix \\| it  now ` | helper | merged | `m-1` | 107 | attested |",
-                "| [#5](https://github.com/e/s/pull/5) `Fix \\| it  now ` | spender | open | `m-1` | 9000000 | attested |",
+                "| [#5](https://github.com/e/s/pull/5) `Fix \\| it  now ` | spender | open | `m-1` | 9,000,000 | attested |",
                 "| [#4](https://github.com/e/s/pull/4) `Fix \\| it  now ` | helper | closed | `m-1` | 100 | attested |",
                 "| [#3](https://github.com/e/s/pull/3) `Fix \\| it  now ` | helper | closed | `m-2` | 50 | recorded, 1 of 2 commits |",
             ]
