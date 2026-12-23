@@ -5,6 +5,7 @@ mod board;
 mod change;
 mod content;
 mod gate;
+mod key;
 mod ledger;
 mod meter;
 mod pack;

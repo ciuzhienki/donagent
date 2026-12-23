@@ -57,6 +57,17 @@ impl Provider {
         }
     }
 
+    /// How its keys start, if they all start alike.
+    pub fn start(self) -> Option<&'static str> {
+        match self {
+            Self::Gemini => None,
+            Self::Anthropic => Some("sk-ant-api"),
+            Self::Subscription => Some("sk-ant-oat"),
+            Self::OpenAi => Some("sk-"),
+            Self::OpenRouter => Some("sk-or-"),
+        }
+    }
+
     pub fn route(self, method: &Method, uri: &Uri) -> Option<Route> {
         if method != Method::POST {
             return None;

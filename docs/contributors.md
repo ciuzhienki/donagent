@@ -21,7 +21,7 @@ Gemini 免费档的内容可能被用于改进产品，只适合公开仓库。
 
 有 Pro 或更高套餐的人可以不用 API key，改用自己的订阅：
 
-1. 在自己的终端运行 `claude setup-token`，按提示在浏览器里登录。令牌只显示一次，有效期一年。
+1. 在自己的终端运行 `claude setup-token`，按提示在浏览器里登录。令牌以 `sk-ant-oat` 开头，只显示一次，有效期一年。它比较长，在终端里可能折成两行，要完整复制。
 2. 把它存为环境 `syndic` 的 secret `SYNDIC_CLAUDE_TOKEN`，不要发给任何人。
 3. 启动时 agent 选 `claude`，provider 选 `claude-subscription`。
 

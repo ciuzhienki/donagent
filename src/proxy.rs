@@ -1,13 +1,13 @@
 //! Holds an API key outside the sandbox and forwards the requests of the agent, within its budget, to one provider.
 use std::{
-    io::{self, Read as _},
+    io,
     os::unix::fs::PermissionsExt as _,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result};
 use axum::{
     Router,
     body::{Body, Bytes, to_bytes},
@@ -24,6 +24,7 @@ use tokio::{
 };
 
 use crate::{
+    key,
     ledger::{Hold, Ledger, Limits, Outcome, Report},
     meter::Meter,
     provider::{self, Provider, Route, Wire},
@@ -90,10 +91,9 @@ struct Proxy {
 
 /// Reads the key from standard input, which no other process can see, unlike arguments and the environment.
 pub async fn run(options: Options) -> Result<()> {
-    let mut key = String::new();
-    io::stdin().take(4096).read_to_string(&mut key)?;
+    let key = key::read(io::stdin())?;
     let socket = options.socket.clone();
-    let proxy = Arc::new(Proxy::new(options, key.trim())?);
+    let proxy = Arc::new(Proxy::new(options, key)?);
     let listener = UnixListener::bind(&socket).context("cannot listen on the socket")?;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
     let mut stop = signal(SignalKind::terminate())?;
@@ -112,11 +112,7 @@ pub async fn run(options: Options) -> Result<()> {
 }
 
 impl Proxy {
-    fn new(options: Options, key: &str) -> Result<Self> {
-        ensure!(
-            !key.is_empty() && key.bytes().all(|byte| byte.is_ascii_graphic()),
-            "no API key came, so check that the secret for this provider has one"
-        );
+    fn new(options: Options, key: String) -> Result<Self> {
         let base = options.provider.base();
         let simulated = options.test_upstream.is_some();
         let host = base
@@ -154,7 +150,7 @@ impl Proxy {
             provider: options.provider,
             base: options.test_upstream.unwrap_or_else(|| base.to_owned()),
             models: options.model,
-            key: key.to_owned(),
+            key,
             keep: options.keep,
             client,
             ledger: Mutex::new(Ledger::create(&options.ledger, report)?),
@@ -312,25 +308,7 @@ impl Proxy {
     /// Passes an error on without anything about the key.
     async fn failure(&self, wire: Wire, mut reply: reqwest::Response) -> Response {
         let status = reply.status();
-        let message = if quota::refused(reply.headers()) {
-            let message = "the plan allows no more requests for now".to_owned();
-            self.ledger().close(message.clone());
-            Some(message)
-        } else if matches!(
-            status,
-            StatusCode::UNAUTHORIZED | StatusCode::PAYMENT_REQUIRED | StatusCode::FORBIDDEN
-        ) {
-            Some(format!(
-                "the provider refused the key or its account ({status})"
-            ))
-        } else {
-            None
-        };
-        if let Some(message) = message {
-            eprintln!("{message}");
-            let (status, body) = provider::refusal(wire, &message);
-            return respond(status, body.to_string());
-        }
+        let spent = quota::refused(reply.headers());
         let retry = reply.headers().get(header::RETRY_AFTER).cloned();
         let mut text = Vec::new();
         while let Ok(Some(bytes)) = reply.chunk().await {
@@ -340,7 +318,28 @@ impl Proxy {
             }
         }
         let text = String::from_utf8_lossy(&text).replace(&self.key, "[key]");
-        eprintln!("the provider answered {status}");
+        let message = if spent {
+            let message = "the plan allows no more requests for now".to_owned();
+            self.ledger().close(message.clone());
+            eprintln!("{message}");
+            Some(message)
+        } else if matches!(
+            status,
+            StatusCode::UNAUTHORIZED | StatusCode::PAYMENT_REQUIRED | StatusCode::FORBIDDEN
+        ) {
+            let message = format!("the provider refused the key or its account ({status})");
+            // Only the person needs the rest.
+            let more = key::refused(self.provider, &self.key, &text);
+            eprintln!("{message}\n{more}");
+            Some(message)
+        } else {
+            eprintln!("the provider answered {status}");
+            None
+        };
+        if let Some(message) = message {
+            let (status, body) = provider::refusal(wire, &message);
+            return respond(status, body.to_string());
+        }
         let mut response = respond(status, text);
         if let Some(retry) = retry {
             response.headers_mut().insert(header::RETRY_AFTER, retry);
