@@ -183,11 +183,14 @@ fn board(pages: &[Page]) -> Result<String> {
         let person = people.entry(author.login.clone()).or_default();
         person.merged += u64::from(pull.state == "MERGED");
         person.open += u64::from(pull.state == "OPEN");
-        let place = pull.head_repository.as_ref();
+        // Older comments do not name the repository of a run, which then had the branch too.
+        let place = sources.iter().rev().find_map(|source| source.place.clone());
+        let head = pull.head_repository.as_ref();
         person.place = person
             .place
             .take()
-            .or_else(|| place.map(|place| place.name_with_owner.clone()));
+            .or(place)
+            .or_else(|| head.map(|head| head.name_with_owner.clone()));
         // A second pull request can have the same runs, if the first one was closed.
         let new = sources
             .iter()
@@ -281,6 +284,7 @@ mod tests {
                 attempt,
                 evidence,
                 tokens,
+                place: (run == 50).then(|| "spender/runs".into()),
             })
             .collect();
         let body = format!("{MARK}{text}\n{RUNS}{} -->\n\n| Commit |", json!(runs));
@@ -386,7 +390,7 @@ mod tests {
             rows,
             [
                 "| [helper](https://github.com/helper) | 1 | 0 | [2 of 3](https://github.com/helper/s/actions/workflows/donagent.yml) | `m-1, m-2` | 157 |",
-                "| [spender](https://github.com/spender) | 0 | 1 | 1 of 1 | `m-1` | 9,000,000 |",
+                "| [spender](https://github.com/spender) | 0 | 1 | [1 of 1](https://github.com/spender/runs/actions/workflows/donagent.yml) | `m-1` | 9,000,000 |",
                 "| [#9](https://github.com/e/s/pull/9) `Fix \\| it  now ` | helper | merged | `m-1` | 107 | attested |",
                 "| [#5](https://github.com/e/s/pull/5) `Fix \\| it  now ` | spender | open | `m-1` | 9,000,000 | attested |",
                 "| [#4](https://github.com/e/s/pull/4) `Fix \\| it  now ` | helper | closed | `m-1` | 100 | attested |",

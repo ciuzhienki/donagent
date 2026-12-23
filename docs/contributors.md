@@ -4,9 +4,14 @@
 
 ## 准备
 
-1. Fork 目标项目，在 fork 的 Actions 页面启用工作流。
+只需准备一次，之后可以用在任何公开项目上，由你在启动时决定贡献给谁。
+
+1. Fork [Donagent](https://github.com/ciuzhienki/donagent)，在 fork 的 Actions 页面启用工作流。这个 fork 就是你的共用仓库：密钥、每天的上限和运行记录都在这里，不用在每个项目里重复设置。
 2. 到供应商后台新建一个专用密钥，设低额度和短有效期，不要用日常密钥。各家的限额入口见下表。
-3. 在 fork 的 Settings → Environments 新建环境 `donagent`，把自己设为 Required reviewer，把 Deployment branches 限为默认分支，再把密钥存为这个环境的 secret。这样每次用到密钥前都要你点一次批准，其他分支上的工作流也拿不到它。
+3. 在共用仓库的 Settings → Environments 新建环境 `donagent`，把自己设为 Required reviewer，把 Deployment branches 限为默认分支，再把密钥存为这个环境的 secret。这样每次用到密钥前都要你点一次批准，其他分支上的工作流也拿不到它。
+4. Fork 想贡献的项目，不用启用它的 Actions。再新建一个 [fine-grained token](https://github.com/settings/personal-access-tokens/new)，只选这些 fork，权限只给 Contents 的 Read and write，设短有效期，存为同一环境的 secret `DONAGENT_FORK_TOKEN`。它用来把改动推送到 fork 的新分支。
+
+如果项目自带 `donagent.yml`，也可以不用共用仓库：直接在项目的 fork 里做第 1 到 3 步，启动时不填 `project`，也不需要第 4 步的令牌。
 
 | 供应商 | 密钥变量名 | 在哪里设上限 |
 | --- | --- | --- |
@@ -31,12 +36,12 @@ Anthropic 的[条款](https://code.claude.com/docs/en/legal-and-compliance)允�
 
 ## 启动
 
-1. 先同步 fork。处理 Issue 时，运行从 fork 与项目共有的最新提交开始。
-2. 在 Actions 里选 Donagent，点 Run workflow，填 agent、模型和 token 上限。要处理的编号可以留空，见下一节。同一时间只运行一个，排队的也只保留最新一个。
+1. 先同步项目的 fork。处理 Issue 时，运行从 fork 与项目共有的最新提交开始。
+2. 在共用仓库的 Actions 里选 Donagent，点 Run workflow，在 `project` 填项目，例如 `owner/name`，再填 agent、模型和 token 上限。你的 fork 若改过名，就填 fork 的名字。要处理的编号可以留空，见下一节。同一时间只运行一个，排队的也只保留最新一个。
 3. 第一个任务会在摘要里列出计划。看过之后批准 `donagent` 环境，agent 才会开始。
-4. 测试通过后，摘要里会出现改动链接和打开 PR 的链接。读一遍改动再打开 PR，你对它负责。
+4. 测试通过后，如果改动要推送到另一个仓库，会再等你批准一次环境，可以先在运行页面下载改动看一遍。之后摘要里会出现改动链接和打开 PR 的链接。读一遍改动再打开 PR，你对它负责。
 
-`tokens` 是本次上限，`daily-tokens` 是当天所有运行的总上限，输入、输出和缓存都计入。代理在每次请求前按最坏情况预留，所以实际用量不会超过上限，临近上限时会提前停下。每次请求都要重发之前的内容，所以小改动也可能要几十万 token，设得太低会半途而废。不同 token 的单价不同，金额上限请在供应商处设置。
+`tokens` 是本次上限，`daily-tokens` 是当天所有项目、所有运行的总上限，输入、输出和缓存都计入。代理在每次请求前按最坏情况预留，所以实际用量不会超过上限，临近上限时会提前停下。每次请求都要重发之前的内容，所以小改动也可能要几十万 token，设得太低会半途而废。不同 token 的单价不同，金额上限请在供应商处设置。
 
 运行失败后可以新开一次，或选 Re-run all jobs。若只重跑 agent 任务，它会停下并提示原因，因为只有计划任务会计算当天的余量。
 
@@ -70,11 +75,11 @@ agent 有时会判断不用改，摘要里会显示它的理由。最近试过�
 
 项目里一个文件都不用加，由你自己准备：
 
-1. Fork 项目，在 fork 的默认分支上新建两个文件。`.github/workflows/donagent.yml` 按[维护者指南](maintainers.md)的写法，`.github/donagent.toml` 照抄[本仓库的版本](../.github/donagent.toml)再改，重点是测试环境 `environment`。
-2. 把 `label` 改成项目征集外部帮助用的标签，例如 `help wanted`。
-3. 按上文存好密钥，然后启动。
+1. 在共用仓库的默认分支上新建 `.github/donagent/<owner>/<name>.toml`，写明测试环境，写法见[维护者指南](maintainers.md#接入)。每个项目一个文件。
+2. 把 `label` 写成项目征集外部帮助用的标签，例如 `help wanted`。
+3. 按上文启动，`project` 填这个项目。
 
-这两个文件只留在你的 fork 里。agent 从项目自己的提交开始工作，所以 PR 里不会出现它们。
+这个文件只留在你的共用仓库里。agent 从项目自己的提交开始工作，所以 PR 里不会出现它。
 
 这样的项目没有表示过欢迎 agent，所以范围更窄。留空 `work` 时，只会挑你自己的 PR、你提出的 Issue，以及带有上述标签并指派给你的 Issue。别人提出的 Issue 除了要有标签，还要由你填写编号。动手前先看项目的贡献规则是否接受 AI 写的代码。
 
@@ -86,8 +91,9 @@ agent 有时会判断不用改，摘要里会显示它的理由。最近试过�
 
 需要留意的地方：
 
-- 不要给 fork 添加协作者，他们可以改工作流并读取 secret。
-- 不要给 fork 添加自托管机器，也不要在 PR 合并前删除运行记录，否则记录不算数。
+- `DONAGENT_FORK_TOKEN` 只用于推送改动，不会进入 agent 的容器。推送会触发 fork 里已启用的工作流，它们会运行 agent 写的代码，所以不要在项目的 fork 里启用 Actions，也不要在那里存 secret。
+- 不要给运行 Donagent 的仓库添加协作者，他们可以改工作流并读取 secret。
+- 不要给它添加自托管机器，也不要在 PR 合并前删除运行记录，否则记录不算数。
 - 同步 fork 会带来项目的新工作流。环境的批准步骤就是为此准备的：只批准由 Donagent 触发、且计划与你填写一致的运行。
-- 工作流用完整的提交号引用 Donagent。版本变动时先看差异再批准。
+- 工作流用完整的提交号引用 Donagent。版本变动时先看差异再批准。项目可能只认可某个提交，这时运行会在花费 token 之前停下，并给出要写进你的 `donagent.yml` 的提交号。
 - 用完后删除密钥。

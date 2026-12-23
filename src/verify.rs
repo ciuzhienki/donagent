@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::{
     change::{sha256, subject},
     ledger::ModelUse,
-    policy::{Evidence, Policy},
+    policy::{Evidence, Policy, hex},
     record::{KIND, MARK, RUNS, Record, Source, Summary, read},
 };
 
@@ -46,6 +46,9 @@ pub struct Options {
     /// The directory with `COMMIT.attested.json` from `gh attestation verify`, or `COMMIT.RUN.ARTIFACT.record.json` and `RUN.run.json`, and with `RUN.jobs.json`
     #[arg(long)]
     proofs: PathBuf,
+    /// A commit of the workflow to accept besides those of the policy: the one that the owner lets grade the work
+    #[arg(long)]
+    workflow: Option<String>,
     /// The directory for status.json and comment.md
     #[arg(long)]
     output: PathBuf,
@@ -352,19 +355,20 @@ pub fn cell(text: &str) -> String {
 }
 
 pub fn run(options: &Options) -> Result<()> {
-    let policy = Policy::read(&options.policy)?;
+    let mut policy = Policy::read(&options.policy)?;
+    if let Some(workflow) = &options.workflow {
+        ensure!(hex(workflow, 40), "`--workflow` takes a full commit hash");
+        policy.workflows.push(workflow.clone());
+    }
     let target = read::<Answer>(&options.pull)?.data.repository;
     let pull = &target.pull_request;
     let mut table = String::from(
         "| Commit | Evidence | Agent | Model | Input | Cached | Output | Tests |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n",
     );
-    let mut runs = BTreeMap::new();
+    let (mut runs, mut places) = (BTreeMap::new(), HashMap::new());
     let (mut known, mut total) = (0, 0);
     let mut evidence = Evidence::Attested;
     let mut reasons = Vec::new();
-    if pull.commits.total_count != pull.commits.nodes.len() {
-        reasons.push("the pull request has too many commits to check".to_owned());
-    }
     let commits = pull.commits.nodes.iter().map(|node| &node.commit);
     for commit in commits.filter(|commit| !joins(pull, commit)) {
         total += 1;
@@ -401,6 +405,10 @@ pub fn run(options: &Options) -> Result<()> {
         }
         reasons.extend(objections(&policy, pull, &record));
         let run = (record.run.run_id, record.run.attempt);
+        let place = proof.link.strip_prefix("https://github.com/");
+        if let Some((place, _)) = place.and_then(|place| place.split_once("/actions/")) {
+            places.insert(run, place.to_owned());
+        }
         runs.insert(run, (proof.evidence, record));
     }
 
@@ -424,6 +432,7 @@ pub fn run(options: &Options) -> Result<()> {
             attempt,
             evidence: *evidence,
             tokens: record.usage.tokens,
+            place: places.remove(&(run, attempt)),
         })
         .collect();
     let tokens = sources.iter().map(|source| source.tokens);
@@ -435,13 +444,27 @@ pub fn run(options: &Options) -> Result<()> {
         passed: runs.values().all(|(_, record)| record.tests.passed),
     };
     let claimed = known > 0 || !reasons.is_empty();
+    // Runs name their branches, and maintainers and Intake give the label.
+    let agents = claimed
+        || pull.head_ref_name.starts_with("donagent/")
+        || pull
+            .labels
+            .nodes
+            .iter()
+            .any(|label| label.name == policy.label);
+    if agents && pull.commits.total_count != pull.commits.nodes.len() {
+        reasons.push("the pull request has too many commits to check".into());
+    }
     if known < total && claimed && policy.evidence > Evidence::Reported {
         reasons.push("not every commit has a record".into());
-    } else if evidence < policy.evidence {
+    } else if agents && evidence < policy.evidence {
         reasons.push(format!(
             "this repository asks for {} evidence",
             policy.evidence.name()
         ));
+    }
+    if known == 0 && !policy.ordinary {
+        reasons.push("this repository only takes work with a record of Donagent".into());
     }
     let description = match reasons.first() {
         Some(reason) => format!("Not accepted: {reason}"),
@@ -465,8 +488,7 @@ pub fn run(options: &Options) -> Result<()> {
         writeln!(text, "- {}", cell(reason))?;
     }
     if known > 0 && evidence == Evidence::Reported {
-        text +=
-            "- The policy lists no `workflows`, so a changed workflow could have signed this.\n";
+        text += "- No commit of the workflow is approved, so a changed workflow could have signed this.\n";
     }
     text += "\nThis shows where the change comes from, not whether it is right.\n";
     std::fs::write(options.output.join("status.json"), status.to_string())?;

@@ -167,6 +167,9 @@ pub struct Source {
     pub attempt: u64,
     pub evidence: Evidence,
     pub tokens: u64,
+    /// The repository of the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
 }
 
 /// Reads the runs back from a comment.

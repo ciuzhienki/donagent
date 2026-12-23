@@ -24,8 +24,12 @@ use clap::Parser;
 #[derive(Parser)]
 #[command(version, about)]
 enum Command {
-    /// Check the text of the issue or pull request in a GitHub event
-    Check { event: PathBuf },
+    /// Check the text of the issue or pull request in a GitHub event, if the policy asks for that
+    Check {
+        #[arg(long)]
+        policy: PathBuf,
+        event: PathBuf,
+    },
     /// Check the policy of a repository, and print it as JSON
     Policy { file: PathBuf },
     /// Choose the work for an agent, and plan the run
@@ -49,7 +53,13 @@ enum Command {
 #[tokio::main]
 async fn main() -> ExitCode {
     let result = match Command::parse() {
-        Command::Check { event } => text::check(&event),
+        Command::Check { policy, event } => policy::Policy::read(&policy).and_then(|policy| {
+            if policy.text {
+                text::check(&event)
+            } else {
+                Ok(())
+            }
+        }),
         Command::Policy { file } => {
             policy::Policy::read(&file).map(|policy| println!("{}", serde_json::json!(policy)))
         }

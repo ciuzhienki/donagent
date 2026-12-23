@@ -5,6 +5,7 @@ use super::*;
 use crate::{policy::tests::policy, record::sources};
 
 mod models;
+mod ordinary;
 
 const COMMIT: &str = "cccccccccccccccccccccccccccccccccccccccc";
 const WORKFLOW_COMMIT: &str = "dddddddddddddddddddddddddddddddddddddddd";
@@ -59,7 +60,7 @@ fn artifact(number: u64) -> String {
 fn pull() -> Value {
     json!({"data": {"repository": {
         "databaseId": 1, "defaultBranchRef": {"name": "main"},
-        "pullRequest": {"headRefOid": COMMIT, "author": {"databaseId": 3}, "commits": {
+        "pullRequest": {"headRefOid": COMMIT, "headRefName": "topic", "labels": {"nodes": []}, "author": {"databaseId": 3}, "commits": {
             "totalCount": 1, "nodes": [{"commit": {"oid": COMMIT, "tree": {"oid": "t"}, "parents": {"nodes": [{"oid": "b", "tree": {"oid": "s"}}]}}}],
         }},
     }}})
@@ -68,6 +69,7 @@ fn pull() -> Value {
 struct Case {
     home: TempDir,
     policy: Policy,
+    workflow: Option<String>,
 }
 
 impl Case {
@@ -75,6 +77,7 @@ impl Case {
         let case = Self {
             home: tempfile::tempdir().unwrap(),
             policy: policy(),
+            workflow: None,
         };
         case.write("pull.json", &pull());
         case.write("9.run.json", &run_facts());
@@ -98,6 +101,7 @@ impl Case {
             policy: path("donagent.toml"),
             pull: path("pull.json"),
             proofs: path(""),
+            workflow: self.workflow.clone(),
             output: path(""),
         })
         .unwrap();
@@ -137,6 +141,7 @@ fn signed_and_kept_records_are_graded() {
         attempt: 1,
         evidence,
         tokens: 1200,
+        place: Some("someone/sample".into()),
     };
     assert_eq!(sources(&summary), [run(Evidence::Attested)]);
 
@@ -181,19 +186,6 @@ fn signed_and_kept_records_are_graded() {
             "failure",
             "Not accepted: this repository asks for attested evidence"
         )
-    );
-}
-
-#[test]
-fn a_pull_request_without_records_is_like_any_other() {
-    let mut case = Case::new();
-    let (state, description, _) = case.grade();
-    assert_eq!(state, "success");
-    assert!(description.contains("like any other"));
-    case.policy.evidence = Evidence::Recorded;
-    assert_eq!(
-        case.grade().1,
-        "Not accepted: this repository asks for recorded evidence"
     );
 }
 

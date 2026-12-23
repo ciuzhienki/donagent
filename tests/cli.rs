@@ -90,6 +90,7 @@ fn a_change_goes_from_the_issue_to_the_graded_pull_request() {
             &work,
             "--actor-id=3",
             "--own-id=2",
+            "--fork=someone/sample",
             "--branches=branches.txt",
             "--artifacts",
             "artifacts.txt",
@@ -167,7 +168,7 @@ fn a_change_goes_from_the_issue_to_the_graded_pull_request() {
     let commit = "c".repeat(40);
     let tree = read(&home.join("change.json"))["tree"].clone();
     let pull = json!({"data": {"repository": {"databaseId": 1, "defaultBranchRef": {"name": "main"}, "pullRequest": {
-        "headRefOid": commit, "author": {"databaseId": 3},
+        "headRefOid": commit, "headRefName": "topic", "labels": {"nodes": []}, "author": {"databaseId": 3},
         "commits": {"totalCount": 1, "nodes": [{"commit": {"oid": commit, "tree": {"oid": tree}, "parents": {"nodes": [{"oid": base, "tree": {"oid": "s"}}]}}}]},
     }}}});
     std::fs::write(home.join("pull.json"), pull.to_string()).unwrap();
@@ -264,14 +265,17 @@ fn text_and_boards_are_checked_from_files() {
         r#"{"issue": {"title": "todo", "body": ""}}"#,
     )
     .unwrap();
-    let output = donagent(home, &["check", "event.json"]);
+    let policy = format!("{FIXTURES}/donagent.toml");
+    works(home, &["check", "--policy", &policy, "event.json"]);
+    let text = std::fs::read_to_string(&policy).unwrap();
+    std::fs::write(home.join("strict.toml"), format!("text = true\n{text}")).unwrap();
+    let output = donagent(home, &["check", "--policy", "strict.toml", "event.json"]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).starts_with("donagent: please use a title"));
     let page = json!({"data": {"repository": {
         "nameWithOwner": "example/sample", "defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": []},
     }}});
     std::fs::write(home.join("pulls.json"), json!([page]).to_string()).unwrap();
-    let policy = format!("{FIXTURES}/donagent.toml");
     let board = works(home, &["board", "--policy", &policy, "pulls.json"]);
     assert!(board.contains("No recorded work yet") && board.contains("example/sample/issues"));
 }

@@ -22,6 +22,11 @@ pub struct Target {
 }
 
 #[derive(Deserialize)]
+pub struct Labels {
+    pub nodes: Vec<Named>,
+}
+
+#[derive(Deserialize)]
 pub struct Named {
     pub name: String,
 }
@@ -30,6 +35,8 @@ pub struct Named {
 #[serde(rename_all = "camelCase")]
 pub struct Pull {
     pub head_ref_oid: String,
+    pub head_ref_name: String,
+    pub labels: Labels,
     pub author: Option<Author>,
     pub commits: Commits,
 }

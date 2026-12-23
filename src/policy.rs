@@ -34,13 +34,21 @@ impl Evidence {
 #[serde(deny_unknown_fields)]
 pub struct Policy {
     /// Whether agents may work on issues.
+    #[serde(default = "yes")]
     pub open: bool,
     /// The label with which a maintainer offers an issue to agents.
+    #[serde(default = "label")]
     pub label: String,
+    /// Whether Intake also checks the text of what people write, with or without an agent.
+    #[serde(default)]
+    pub text: bool,
     /// The least evidence that a pull request needs to pass.
     #[serde(default)]
     pub evidence: Evidence,
-    /// Commits of the workflow whose signed records count.
+    /// Whether a pull request without any sign of an agent passes. The least evidence is only for the others.
+    #[serde(default = "yes")]
+    pub ordinary: bool,
+    /// Commits of the workflow whose signed records count, besides the one that Intake itself runs from.
     #[serde(default)]
     pub workflows: Vec<String>,
     /// Models that may do any work here, all if empty. A final `*` stands for any ending.
@@ -55,6 +63,7 @@ pub struct Policy {
     /// The issue whose description lists the contributors, if any.
     #[serde(default)]
     pub board: Option<u64>,
+    #[serde(default)]
     pub limits: Limits,
     pub environment: Environment,
 }
@@ -69,15 +78,34 @@ pub struct Simple {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct Limits {
     pub files: usize,
     pub lines: u64,
     /// The longest time for the agent, and for the tests.
     pub minutes: u64,
     /// How many open pull requests from agents one contributor may have before a run starts on another issue, any number if absent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub pulls: Option<usize>,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            files: 10,
+            lines: 400,
+            minutes: 30,
+            pulls: None,
+        }
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn label() -> String {
+    "donagent".into()
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -123,10 +151,6 @@ impl Policy {
         ensure!(
             self.workflows.iter().all(|commit| hex(commit, 40)),
             "`workflows` takes full commit hashes"
-        );
-        ensure!(
-            self.evidence < Evidence::Attested || !self.workflows.is_empty(),
-            "`evidence` is attested, so `workflows` needs the commits to accept"
         );
         let Limits {
             files,
@@ -238,11 +262,10 @@ pub mod tests {
     fn mistakes_in_a_policy_are_found() {
         policy().validate().unwrap();
         type Case = (fn(&mut Policy), &'static str);
-        let cases: [Case; 10] = [
+        let cases: [Case; 9] = [
             (|p| p.label = " ".into(), "label"),
             (|p| p.environment.image = "rust:latest".into(), "digest"),
             (|p| p.workflows = vec!["main".into()], "commit"),
-            (|p| p.evidence = Evidence::Attested, "attested"),
             (|p| p.simple = Some(simple("donagent")), "simple"),
             (
                 |p| {
@@ -267,6 +290,20 @@ pub mod tests {
             let error = policy.validate().unwrap_err().to_string();
             assert!(error.contains(part), "{error}");
         }
+    }
+
+    #[test]
+    fn a_policy_needs_only_an_environment() {
+        let text = format!(
+            "[environment]\nimage = \"rust@sha256:{}\"\ntest = \"cargo test\"\n",
+            "a".repeat(64)
+        );
+        let policy: Policy = toml::from_str(&text).unwrap();
+        policy.validate().unwrap();
+        assert!(policy.open && policy.ordinary && !policy.text && policy.label == "donagent");
+        let part: Policy = toml::from_str(&format!("[limits]\nfiles = 3\n{text}")).unwrap();
+        assert_eq!((part.limits.files, part.limits.lines), (3, 400));
+        assert!(toml::from_str::<Policy>("open = true").is_err());
     }
 
     #[test]

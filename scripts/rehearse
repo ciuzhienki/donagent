@@ -25,7 +25,7 @@ base=$(git -C "$directory/files" rev-parse HEAD)
 declare -A models=([agy]=gemini-4-neon [claude]=claude-sonnet-5-6 [codex]=gpt-5.5-codex [hostile]=gemini-4-neon)
 touch "$directory/artifacts.txt" "$directory/branches.txt"
 "$directory/bin/donagent" plan --policy "$fixtures/donagent.toml" --repository example/sample --repository-id 1 \
-  --work "$fixtures/work.json" --actor-id 3 --own-id 2 --branches "$directory/branches.txt" --artifacts "$directory/artifacts.txt" \
+  --work "$fixtures/work.json" --actor-id 3 --own-id 2 --fork example/sample --branches "$directory/branches.txt" --artifacts "$directory/artifacts.txt" \
   --base "$base" --agent "${agent/hostile/agy}" ${provider:+--provider "$provider"} --model "${models[$agent]}" --effort low \
   --tokens 300000 --daily-tokens 300000 --requests 6 --day 20260101 --output "$directory"
 "$steps/prepare" "$directory"

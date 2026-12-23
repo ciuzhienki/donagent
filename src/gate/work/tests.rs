@@ -355,12 +355,8 @@ fn a_run_goes_on_with_a_pull_request_of_the_contributor_only() {
         ("/state", json!("CLOSED"), "not open"),
         ("/author", person("other", 8), "only its author"),
         ("/author", Value::Null, "only its author"),
-        (
-            "/headRepository/databaseId",
-            json!(1),
-            "repository of this run",
-        ),
-        ("/headRepository", Value::Null, "repository of this run"),
+        ("/headRepository/databaseId", json!(1), "not in your fork"),
+        ("/headRepository", Value::Null, "not in your fork"),
         ("/reviewThreads/nodes", json!([]), "asks for a change"),
     ] {
         let mut pull = pull(9);

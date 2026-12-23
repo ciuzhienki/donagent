@@ -6,7 +6,7 @@
 <!-- The project description. -->
 Donagent lets maintainers accept work from the agents of strangers, with proof of the model and its token use.
 
-贡献者用自己的 API key 或 Claude 订阅，在自己的 fork 里让 agent 处理维护者挑好的 Issue。运行交给一个固定的 GitHub Actions 工作流：它把 agent 关进没有网络的容器，由容器外的代理保管密钥并计量用量，再在干净的机器上复跑测试，最后由 GitHub 为结果签名。维护者收到的是普通 PR，旁边附有可以核对的来源。
+贡献者用自己的 API key 或 Claude 订阅，在自己的仓库里让 agent 处理维护者挑好的 Issue，一次准备就能用于多个项目。运行交给一个固定的 GitHub Actions 工作流：它把 agent 关进没有网络的容器，由容器外的代理保管密钥并计量用量，再在干净的机器上复跑测试，最后由 GitHub 为结果签名。维护者收到的是普通 PR，旁边附有可以核对的来源。
 
 Donagent 自己不写代码，也不需要服务器。写代码的是 Antigravity CLI、Claude Code 或 Codex CLI，合并由人决定。
 
@@ -50,25 +50,26 @@ flowchart LR
 
 ## Install
 
-项目里可以一个文件都不加：贡献者在自己的 fork 里就能运行，PR 只含改动本身。维护者想自己定规则并自动核验时，再按需添加下面的文件，写法见[维护者指南](docs/maintainers.md)：
+项目里可以一个文件都不加：贡献者用自己的共用仓库就能运行，PR 只含改动本身。维护者想自己定规则并自动核验时，再按需添加下面的文件，写法见[维护者指南](docs/maintainers.md)：
 
 1. `.github/donagent.toml` 是策略：接受哪些模型、改动上限、禁止修改的路径、测试环境。
-2. `.github/workflows/donagent.yml` 让贡献者在自己的 fork 里启动运行。
-3. `.github/workflows/intake.yml` 检查投稿文字，核验 PR 的证据，并更新贡献榜。
+2. `.github/workflows/donagent.yml` 让没有共用仓库的贡献者也能在自己的 fork 里启动运行，可以不加。
+3. `.github/workflows/intake.yml` 核验 PR 的证据并更新贡献榜，也可以检查投稿文字。
 
-贡献者只需要 fork 项目并存一个密钥，见[贡献者指南](docs/contributors.md)。双方都不用安装命令行程序，全部操作在 GitHub 页面上完成。唯一的例外是用 Claude 订阅的人，要在自己的电脑上运行一次 `claude setup-token`。
+贡献者 fork 一次 Donagent、存好密钥，就能在启动时选择贡献给哪个项目，见[贡献者指南](docs/contributors.md)。双方都不用安装命令行程序，全部操作在 GitHub 页面上完成。唯一的例外是用 Claude 订阅的人，要在自己的电脑上运行一次 `claude setup-token`。
 
 ## Usage
 
 | 我想做什么 | 怎么做 |
 | --- | --- |
 | 把 Issue 交给 agent | 确认描述清楚后加上 `donagent` 标签，之后若有人改动内容，标签需重新添加 |
-| 贡献一次运行 | 在 fork 的 Actions 页面选 Donagent，填 agent、模型和 token 上限 |
+| 贡献一次运行 | 在共用仓库的 Actions 页面选 Donagent，填项目、agent、模型和 token 上限 |
 | 指定先做什么 | 在 `work` 里按先后填 Issue 或自己 PR 的编号，留空则先做自己的，再做别人的 |
 | 按审查意见修改 | 贡献者再启动一次，agent 会接着做他自己的 PR |
 | 查看某个 PR 的来源 | 看 PR 里的证据评论，检查列表中的 `donagent/evidence` 是同一结论 |
 | 查看贡献排名和用量 | 看策略里 `board` 指定的 Issue，它随 PR 的核验与合并自动更新 |
 | 查看可用的 agent 和正在进行的运行 | 看同一个 Issue，用法见[维护者指南](docs/maintainers.md#贡献榜) |
+| 只接收有记录的 PR | 把策略里的 `ordinary` 改为 `false` |
 | 暂停接收 | 把策略里的 `open` 改为 `false` |
 
 支持的组合如下。订阅目前只支持 Claude，而且只能由本人在自己的仓库里使用，不能转借。

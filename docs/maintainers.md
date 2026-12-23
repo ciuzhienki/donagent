@@ -8,29 +8,40 @@ Donagent 不改动项目的代码，也不需要安装 GitHub App。只添加用
 | --- | --- |
 | 什么都不加 | 贡献者在自己的 fork 里运行，PR 正文写明 agent、模型、测试命令和运行链接，公开仓库还附有 GitHub 签名的记录 |
 | `.github/donagent.toml` | 由项目决定接受哪些模型、改动上限、禁改路径和测试环境 |
-| 再加 `donagent.yml` | fork 自带启动表单，贡献者不用自己添加文件 |
-| 再加 `intake.yml` | 自动检查投稿文字和 PR 的证据，并更新贡献榜 |
+| 再加 `donagent.yml` | fork 自带启动表单，没有共用仓库的贡献者也能直接运行。可以不加 |
+| 再加 `intake.yml` | 自动核验 PR 的证据并更新贡献榜，也可以检查投稿文字 |
 
 `donagent.yml` 只在启动它的仓库里新建分支，通常是贡献者的 fork。`intake.yml` 只写评论、提交状态、PR 标签和榜单 Issue，没有权限推送代码。
 
 ## 接入
 
-先复制本仓库的 [`.github/donagent.toml`](../.github/donagent.toml)，按项目修改。策略只从默认分支读取，PR 改不了自己的规则。旧版本的工作流不认识新加的设置，会停下报错，所以新设置要和新的提交号一起加。
+策略 `.github/donagent.toml` 只有测试环境必填，其余设置都有默认值。最短的写法如下，更完整的例子见[本仓库的版本](../.github/donagent.toml)：
+
+```toml
+[environment]
+image = "rust:1.100.1-trixie@sha256:<digest>"
+setup = "cargo fetch --locked"
+test = "cargo test --locked --offline"
+```
+
+策略只从默认分支读取，PR 改不了自己的规则。旧版本的工作流不认识新加的设置，会停下报错，所以新设置要和新的提交号一起加。
 
 | 设置 | 作用 |
 | --- | --- |
-| `open` | 是否接收 agent 的工作 |
-| `label` | 维护者用来放行 Issue 的标签 |
-| `evidence` | PR 至少需要的证据级别：`reported`、`recorded` 或 `attested` |
-| `workflows` | 认可的 `contribute.yml` 提交号，要求 `attested` 时必填，填写后对 `recorded` 同样生效。留空时任何人都能换掉工作流再签名，所以签名只算 `reported` |
+| `open` | 是否接收 agent 的工作，默认接收 |
+| `label` | 维护者用来放行 Issue 的标签，默认 `donagent` |
+| `text` | 是否检查所有人投稿的文字，默认不检查。打开后，不用 agent 的人也要按固定格式写 Issue 和 PR |
+| `evidence` | agent 的 PR 至少需要的证据级别：`reported`（默认）、`recorded` 或 `attested`。有记录、带 `label` 标签或分支名以 `donagent/` 开头的，算 agent 的 PR |
+| `ordinary` | 是否允许没有任何记录的普通 PR，默认允许，状态里会写明按普通 PR 审查。设为 `false` 后，没有记录的 PR 一律不通过，包括维护者自己的和 Dependabot 的 |
+| `workflows` | 另外认可的 `contribute.yml` 提交号，对 `attested` 和 `recorded` 都生效。`intake.yml` 自己用的提交总是认可的，所以两个工作流用同一个提交号时不用填。升级时，若打开着的 PR 还有旧版本的记录，把旧提交号填在这里，等它们合并后再删 |
 | `models` | 可以做任何任务的模型，可用 `*` 结尾，留空表示不限 |
 | `simple` | 较弱的模型 `models` 和标签 `label`：它们只能处理带这个标签的 Issue 和 PR。可不填，表示不接受名单外的模型 |
 | `deny` | agent 不能改的路径，写法与 `.gitignore` 相近但没有通配符：末尾的 `/` 表示只指目录，其余位置没有 `/` 时匹配任意深度，开头加 `/` 则限于根目录。不区分大小写。`.github/`、`.gitattributes` 和 `.gitmodules` 总是禁止 |
 | `board` | 用作贡献榜的 Issue 编号，可不填 |
-| `limits` | 改动的文件数 `files`、行数 `lines`，agent 和测试各自的最长分钟数 `minutes`，以及每人可以同时开着几个 agent 的 PR（`pulls`，可不填，表示不限） |
+| `limits` | 改动的文件数 `files`、行数 `lines`，agent 和测试各自的最长分钟数 `minutes`，以及每人可以同时开着几个 agent 的 PR（`pulls`，可不填，表示不限）。前三项默认是 10、400 和 30 |
 | `environment` | 带摘要的镜像、可联网的 `setup`、断网运行的 `test` 和环境变量 |
 
-再添加两个工作流。`donagent.yml` 可照抄[本仓库的版本](../.github/workflows/donagent.yml)，把 `uses` 换成下面的写法，`<commit>` 用完整的提交号：
+再按需添加两个工作流。贡献者可以用[自己的共用仓库](contributors.md#准备)为所有项目运行，所以 `donagent.yml` 可以省去。要加时可照抄[本仓库的版本](../.github/workflows/donagent.yml)，把 `uses` 换成下面的写法，`<commit>` 用完整的提交号：
 
 ```yaml
 uses: ciuzhienki/donagent/.github/workflows/contribute.yml@<commit>
@@ -41,8 +52,6 @@ uses: ciuzhienki/donagent/.github/workflows/contribute.yml@<commit>
 ```yaml
 name: Intake
 on:
-  issues:
-    types: [opened, reopened, edited]
   pull_request_target:
     types: [opened, reopened, edited, synchronize, closed]
   workflow_dispatch:
@@ -59,7 +68,7 @@ jobs:
     uses: ciuzhienki/donagent/.github/workflows/intake.yml@<commit>
 ```
 
-文字检查的结果，PR 显示在检查列表里，Issue 则由机器人评论说明，改好后评论会更新。机器人自己的 PR（例如 Dependabot）不检查文字，因为没有人能替它们改正文。
+文字检查默认关闭。要检查 Issue，除了把 `text` 设为 `true`，还要在 `on` 里加上 `issues`，类型为 `[opened, reopened, edited]`。检查的结果，PR 显示在检查列表里，Issue 则由机器人评论说明，改好后评论会更新。机器人自己的 PR（例如 Dependabot）不检查文字，因为没有人能替它们改正文。
 
 ## 按能力分配任务
 
@@ -105,6 +114,8 @@ agent 工作期间看不到已用的 token，只能看到这次运行的上限�
 - 记录来自别人的运行、预演运行或未认可的工作流版本。
 - 运行中有任务不在 GitHub 的机器上执行，或 GitHub 已查不到这次运行。
 - 测试没有通过，或模型不在接受范围内。
+
+没有记录、也看不出来自 Donagent 的 PR 默认会通过，只注明没有记录。有人隐瞒使用 agent 时，Donagent 无法发现。
 
 通过只说明来源可信。改动是否正确、是否需要，仍要人工判断，也可以请 Codex 或 Claude 的云端审查做第一遍检查。
 
