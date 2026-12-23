@@ -4,7 +4,7 @@ _commit: v0.2.3
 _src_path: https://github.com/ciuzhienki/template.git
 contributing: true
 deploy: false
-description: Donagent coordinates volunteer agents and test runners across GitHub projects.
+description: "Donagent lets maintainers accept work from the agents of strangers, with proof of the model and its token use."
 dioxus: none
 github: true
 languages:

@@ -27,7 +27,7 @@ Gemini 免费档的内容可能被用于改进产品，只适合公开仓库。
 
 订阅不能给单次运行设限额，所以代理会读取每次响应里的套餐用量，任何一项限额的剩余比例降到 `keep` 就停止，默认给你留 5%。运行之后自己还要用 Claude 的话，把 `keep` 调高。它也不会动用另外收费的超额用量。请求逐个发出，因为要看过上一次响应才知道余量，所以至少会发出一个请求。
 
-Anthropic 的[条款](https://code.claude.com/docs/en/legal-and-compliance)允许本人用订阅运行未经修改的 Claude Code，也为此[提供了 CI 用的令牌](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)，但不允许替别人收集凭据或转让用量。因此只在自己的仓库里、由自己启动时使用。拿不准就用 API key。
+Anthropic 的[条款](https://code.claude.com/docs/en/legal-and-compliance)允许本人用订阅运行未经修改的 Claude Code，也为此[提供了 CI 用的令牌](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)，但不允许替别人收集凭据或转让用量。因此只在自己的仓库里、由自己启动时使用。运行时，容器里的 Claude Code 只拿到假令牌，真令牌由你自己运行中的代理附加到请求上，条款没有明确提到这种做法。拿不准就用 API key。
 
 ## 启动
 

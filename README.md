@@ -3,6 +3,7 @@
 
 # Donagent
 
+<!-- The project description. -->
 Donagent lets maintainers accept work from the agents of strangers, with proof of the model and its token use.
 
 贡献者用自己的 API key 或 Claude 订阅，在自己的 fork 里让 agent 处理维护者挑好的 Issue。运行交给一个固定的 GitHub Actions 工作流：它把 agent 关进没有网络的容器，由容器外的代理保管密钥并计量用量，再在干净的机器上复跑测试，最后由 GitHub 为结果签名。维护者收到的是普通 PR，旁边附有可以核对的来源。
@@ -67,7 +68,7 @@ flowchart LR
 | 按审查意见修改 | 贡献者再启动一次，agent 会接着做他自己的 PR |
 | 查看某个 PR 的来源 | 看 PR 里的证据评论，检查列表中的 `donagent/evidence` 是同一结论 |
 | 查看贡献排名和用量 | 看策略里 `board` 指定的 Issue，它随 PR 的核验与合并自动更新 |
-| 查看可用的 agent 和正在进行的运行 | 看同一个 Issue 的末尾，运行数链接到各位贡献者的运行页面 |
+| 查看可用的 agent 和正在进行的运行 | 看同一个 Issue，用法见[维护者指南](docs/maintainers.md#贡献榜) |
 | 暂停接收 | 把策略里的 `open` 改为 `false` |
 
 支持的组合如下。订阅目前只支持 Claude，而且只能由本人在自己的仓库里使用，不能转借。
@@ -80,7 +81,7 @@ flowchart LR
 
 ## Maintenance
 
-项目处于试点阶段，先在本仓库自用。私有仓库得不到 GitHub 的签名，因此目前只到 `recorded` 一级。安全边界和已知缺口写在[安全说明](docs/security.md)里。早先的协调服务原型保存在分支 `archive/full-prototype`。
+项目处于试点阶段，先在本仓库自用。GitHub 只给公开仓库签名，所以私有仓库最高到 `recorded` 一级。安全边界、已知缺口和报告漏洞的方法写在[安全说明](docs/security.md)里。早先的协调服务原型保存在分支 `archive/full-prototype`。
 
 <!-- region TEMPLATE MANAGED -->
 ## Contributing

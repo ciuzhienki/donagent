@@ -139,9 +139,10 @@ fn a_pull_request_goes_on_from_its_last_commit() {
 #[test]
 fn a_run_outside_the_rules_is_not_planned() {
     type Change = fn(&mut Options);
-    let cases: [(Change, &str); 8] = [
+    let cases: [(Change, &str); 9] = [
         (|o| o.model = "gemini-3.8-flash".into(), "does not accept"),
         (|o| o.model = "--help".into(), "no name"),
+        (|o| o.model = "z/m:Online:free".into(), "searches the web"),
         (|o| o.base = "main".into(), "no commit"),
         (|o| o.provider = Some(Provider::OpenAi), "does not work"),
         (|o| o.tokens = 100, "needs 20000"),
