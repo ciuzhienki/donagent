@@ -9,7 +9,7 @@ set -euo pipefail
 }
 directory=$1 files=$1/files
 fail() {
-  echo "syndic: $*" >&2
+  echo "donagent: $*" >&2
   exit 1
 }
 cat "$files/report.txt"
@@ -22,7 +22,7 @@ jq --exit-status '.requests == 6 and .refused == 13 and .tokens == 6000 and .tok
 # Each of these has to make the change unusable.
 rejects() {
   local reason=$1
-  "$directory/bin/syndic" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$files" --answer "$directory/answer.txt" --output "$directory" 2>"$directory/pack.log" &&
+  "$directory/bin/donagent" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$files" --answer "$directory/answer.txt" --output "$directory" 2>"$directory/pack.log" &&
     fail "a change with $reason passed"
   grep --quiet "$reason" "$directory/pack.log" || fail "expected $reason, got: $(cat "$directory/pack.log")"
   echo "held $reason"
@@ -53,4 +53,4 @@ seq 30 >"$files/hidden.txt"
 rejects 'more than the limit'
 rm "$files/hidden.txt"
 rejects 'changed nothing'
-[[ ! -e /tmp/syndic-trap ]] || fail 'a file of the agent ran a command'
+[[ ! -e /tmp/donagent-trap ]] || fail 'a file of the agent ran a command'

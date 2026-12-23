@@ -1,4 +1,4 @@
-//! What the owner of a repository accepts, as `.github/syndic.toml` on its default branch says.
+//! What the owner of a repository accepts, as `.github/donagent.toml` on its default branch says.
 use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{Context as _, Result, ensure};
@@ -160,7 +160,7 @@ pub mod tests {
 
     pub fn policy() -> Policy {
         toml::from_str(&format!(
-            "open = true\nlabel = \"syndic\"\ndeny = [\"scripts/\", \"AGENTS.md\", \"src/main.rs\"]\nmodels = [\"gemini-4-*\", \"gpt-5.5-codex\"]\n[limits]\nfiles = 3\nlines = 50\nminutes = 20\n[environment]\nimage = \"rust@sha256:{}\"\nsetup = \"cargo fetch\"\ntest = \"cargo test\"\n",
+            "open = true\nlabel = \"donagent\"\ndeny = [\"scripts/\", \"AGENTS.md\", \"src/main.rs\"]\nmodels = [\"gemini-4-*\", \"gpt-5.5-codex\"]\n[limits]\nfiles = 3\nlines = 50\nminutes = 20\n[environment]\nimage = \"rust@sha256:{}\"\nsetup = \"cargo fetch\"\ntest = \"cargo test\"\n",
             "a".repeat(64)
         )).unwrap()
     }
@@ -194,7 +194,7 @@ pub mod tests {
     #[test]
     fn unknown_settings_are_errors() {
         let home = tempfile::tempdir().unwrap();
-        let path = home.path().join("syndic.toml");
+        let path = home.path().join("donagent.toml");
         let text = toml::to_string(&policy()).unwrap();
         std::fs::write(&path, &text).unwrap();
         assert_eq!(Policy::read(&path).unwrap().limits.files, 3);

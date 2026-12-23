@@ -2,20 +2,20 @@
 
 ## 接入到什么程度
 
-Syndic 不改动项目的代码，也不需要安装 GitHub App。只添加用得上的文件，不想继续时删掉即可。
+Donagent 不改动项目的代码，也不需要安装 GitHub App。只添加用得上的文件，不想继续时删掉即可。
 
 | 在项目里添加 | 得到什么 |
 | --- | --- |
 | 什么都不加 | 贡献者在自己的 fork 里运行，PR 正文写明 agent、模型、测试命令和运行链接，公开仓库还附有 GitHub 签名的记录 |
-| `.github/syndic.toml` | 由项目决定接受哪些模型、改动上限、禁改路径和测试环境 |
-| 再加 `syndic.yml` | fork 自带启动表单，贡献者不用自己添加文件 |
+| `.github/donagent.toml` | 由项目决定接受哪些模型、改动上限、禁改路径和测试环境 |
+| 再加 `donagent.yml` | fork 自带启动表单，贡献者不用自己添加文件 |
 | 再加 `intake.yml` | 自动检查投稿文字和 PR 的证据，并更新贡献榜 |
 
-`syndic.yml` 只在启动它的仓库里新建分支，通常是贡献者的 fork。`intake.yml` 只写评论、提交状态、PR 标签和榜单 Issue，没有权限推送代码。
+`donagent.yml` 只在启动它的仓库里新建分支，通常是贡献者的 fork。`intake.yml` 只写评论、提交状态、PR 标签和榜单 Issue，没有权限推送代码。
 
 ## 接入
 
-先复制本仓库的 [`.github/syndic.toml`](../.github/syndic.toml)，按项目修改。策略只从默认分支读取，PR 改不了自己的规则。
+先复制本仓库的 [`.github/donagent.toml`](../.github/donagent.toml)，按项目修改。策略只从默认分支读取，PR 改不了自己的规则。
 
 | 设置 | 作用 |
 | --- | --- |
@@ -29,10 +29,10 @@ Syndic 不改动项目的代码，也不需要安装 GitHub App。只添加用�
 | `limits` | 改动的文件数、行数，以及 agent 和测试各自的最长分钟数 |
 | `environment` | 带摘要的镜像、可联网的 `setup`、断网运行的 `test` 和环境变量 |
 
-再添加两个工作流。`syndic.yml` 可照抄[本仓库的版本](../.github/workflows/syndic.yml)，把 `uses` 换成下面的写法，`<commit>` 用完整的提交号：
+再添加两个工作流。`donagent.yml` 可照抄[本仓库的版本](../.github/workflows/donagent.yml)，把 `uses` 换成下面的写法，`<commit>` 用完整的提交号：
 
 ```yaml
-uses: ciuzhienki/syndic/.github/workflows/contribute.yml@<commit>
+uses: ciuzhienki/donagent/.github/workflows/contribute.yml@<commit>
 ```
 
 `intake.yml` 需要的触发器和权限如下：
@@ -55,7 +55,7 @@ jobs:
       actions: read
       attestations: read
       statuses: write
-    uses: ciuzhienki/syndic/.github/workflows/intake.yml@<commit>
+    uses: ciuzhienki/donagent/.github/workflows/intake.yml@<commit>
 ```
 
 文字检查的结果，PR 显示在检查列表里，Issue 则由机器人评论说明，改好后评论会更新。机器人自己的 PR（例如 Dependabot）不检查文字，因为没有人能替它们改正文。
@@ -76,7 +76,7 @@ jobs:
 
 ## 审查 PR
 
-有记录的 PR 会收到一条证据评论，列出每个提交的模型、用量和测试结果。同一结论也写在提交状态 `syndic/evidence` 里，可以在分支保护里设为必需。核验逐个提交核对基准提交和文件树。需要修改时直接在 PR 里提意见，贡献者可以让 agent 接着做，每次运行都为自己的提交留下记录。手工追加的提交和 Update branch 产生的合并没有记录：`evidence` 为 `reported` 时，结论会写明几个提交里有几个有记录，要求更高时整个 PR 不通过。
+有记录的 PR 会收到一条证据评论，列出每个提交的模型、用量和测试结果。同一结论也写在提交状态 `donagent/evidence` 里，可以在分支保护里设为必需。核验逐个提交核对基准提交和文件树。需要修改时直接在 PR 里提意见，贡献者可以让 agent 接着做，每次运行都为自己的提交留下记录。手工追加的提交和 Update branch 产生的合并没有记录：`evidence` 为 `reported` 时，结论会写明几个提交里有几个有记录，要求更高时整个 PR 不通过。
 
 出现以下情况会判为不通过：
 

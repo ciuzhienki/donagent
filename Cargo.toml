@@ -1,10 +1,10 @@
 [package]
-name = "syndic"
+name = "donagent"
 version.workspace = true
 edition = "2024"
 license = "MIT"
 readme = "README.md"
-description = "Syndic coordinates volunteer agents and test runners across GitHub projects."
+description = "Donagent coordinates volunteer agents and test runners across GitHub projects."
 
 [dependencies]
 anyhow = "1.0.105"

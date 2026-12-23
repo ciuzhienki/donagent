@@ -1,5 +1,5 @@
 [package]
-name = "syndic-relay"
+name = "donagent-relay"
 version.workspace = true
 edition = "2024"
 license = "MIT"

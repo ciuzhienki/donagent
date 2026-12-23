@@ -13,8 +13,8 @@ use crate::{
 };
 
 /// The start of the comment about the evidence. People do not see it.
-pub const MARK: &str = "<!-- syndic evidence -->\n";
-pub const KIND: &str = "https://github.com/ciuzhienki/syndic/contribution/v1";
+pub const MARK: &str = "<!-- donagent evidence -->\n";
+pub const KIND: &str = "https://github.com/ciuzhienki/donagent/contribution/v1";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Record {
@@ -158,7 +158,7 @@ impl FromStr for Summary {
 }
 
 /// The start of a line in the comment that lists the runs. People do not see it.
-pub const RUNS: &str = "<!-- syndic runs ";
+pub const RUNS: &str = "<!-- donagent runs ";
 
 /// A run behind a pull request, which can be behind others too. Each attempt of a run pays for its own tokens.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

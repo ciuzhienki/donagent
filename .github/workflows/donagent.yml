@@ -1,12 +1,12 @@
-# Lets contributors run their agent on an issue or on a pull request of theirs. A project adds this file, with ciuzhienki/syndic/.github/workflows/contribute.yml@<commit> as the workflow, and each fork gets it from there. Contributors start it in their fork, with their own key.
-name: Syndic
+# Lets contributors run their agent on an issue or on a pull request of theirs. A project adds this file, with `ciuzhienki/donagent/.github/workflows/contribute.yml@<commit>` as the workflow, and each fork gets it from there. Contributors start it in their fork, with their own key.
+name: Donagent
 run-name: ${{ inputs.agent }} with ${{ inputs.model }}${{ inputs.work && format(' on {0}', inputs.work) || '' }}
 
 on:
   workflow_dispatch:
     inputs:
       work:
-        description: "Issues with the label syndic or pull requests of yours, the most wanted first, as in 12 34; empty: your own first, then others"
+        description: "Issues with the label donagent or pull requests of yours, the most wanted first, as in 12 34; empty: your own first, then others"
         type: string
       agent:
         type: choice
@@ -59,8 +59,8 @@ jobs:
       daily-tokens: ${{ fromJSON(inputs.daily-tokens) }}
       keep: ${{ fromJSON(inputs.keep) }}
     secrets:
-      gemini: ${{ secrets.SYNDIC_GEMINI_KEY }}
-      anthropic: ${{ secrets.SYNDIC_ANTHROPIC_KEY }}
-      claude-subscription: ${{ secrets.SYNDIC_CLAUDE_TOKEN }}
-      openai: ${{ secrets.SYNDIC_OPENAI_KEY }}
-      openrouter: ${{ secrets.SYNDIC_OPENROUTER_KEY }}
+      gemini: ${{ secrets.DONAGENT_GEMINI_KEY }}
+      anthropic: ${{ secrets.DONAGENT_ANTHROPIC_KEY }}
+      claude-subscription: ${{ secrets.DONAGENT_CLAUDE_TOKEN }}
+      openai: ${{ secrets.DONAGENT_OPENAI_KEY }}
+      openrouter: ${{ secrets.DONAGENT_OPENROUTER_KEY }}

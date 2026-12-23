@@ -11,7 +11,7 @@ pub struct Repository {
 
 /// The text whose SHA-256 hash GitHub signs.
 pub fn subject(repository: u64, base: &str, tree: &str) -> String {
-    format!("syndic change v1\nrepository {repository}\nbase {base}\ntree {tree}\n")
+    format!("donagent change v1\nrepository {repository}\nbase {base}\ntree {tree}\n")
 }
 
 pub fn sha256(bytes: impl AsRef<[u8]>) -> String {

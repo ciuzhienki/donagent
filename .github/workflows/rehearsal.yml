@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       work:
-        description: The number of an issue or a pull request; without one, Syndic looks for work of yours
+        description: The number of an issue or a pull request; without one, Donagent looks for work of yours
         type: string
 
 permissions:

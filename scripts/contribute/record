@@ -7,7 +7,7 @@ set -euo pipefail
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }
-"$1/bin/syndic" record --files "$1" --passed "$PASSED" --workflow "$WORKFLOW_SHA" \
+"$1/bin/donagent" record --files "$1" --passed "$PASSED" --workflow "$WORKFLOW_SHA" \
   --repository-id "$GITHUB_REPOSITORY_ID" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
   --actor "$GITHUB_ACTOR" --actor-id "$GITHUB_ACTOR_ID"
 echo "digest=$(sha256sum "$1/change.txt" | cut -d ' ' -f 1)"

@@ -36,7 +36,7 @@ fn run_facts() -> Value {
     json!({
         "id": 9, "event": "workflow_dispatch", "head_branch": "main", "html_url": "https://github.com/example/sample/actions/runs/9",
         "actor": {"id": 3}, "repository": {"id": 1}, "head_repository": {"id": 1},
-        "referenced_workflows": [{"path": "ciuzhienki/syndic/.github/workflows/contribute.yml@refs/heads/main", "sha": WORKFLOW_COMMIT}],
+        "referenced_workflows": [{"path": "ciuzhienki/donagent/.github/workflows/contribute.yml@refs/heads/main", "sha": WORKFLOW_COMMIT}],
     })
 }
 
@@ -87,9 +87,13 @@ impl Case {
     /// The state, the description, and the comment.
     fn grade(&self) -> (String, String, String) {
         let path = |name: &str| self.home.path().join(name);
-        std::fs::write(path("syndic.toml"), toml::to_string(&self.policy).unwrap()).unwrap();
+        std::fs::write(
+            path("donagent.toml"),
+            toml::to_string(&self.policy).unwrap(),
+        )
+        .unwrap();
         run(&Options {
-            policy: path("syndic.toml"),
+            policy: path("donagent.toml"),
             pull: path("pull.json"),
             proofs: path(""),
             output: path(""),

@@ -18,13 +18,13 @@ Follow the style guides in [`docs/style/`](docs/style/).
 
 ## Architecture
 
-`syndic` 是一个 Rust 程序，每个子命令对应工作流里的一步。除代理外，它不访问网络：脚本用 `gh` 取得 JSON，程序只负责判断，因此规则都能离线测试。
+`donagent` 是一个 Rust 程序，每个子命令对应工作流里的一步。除代理外，它不访问网络：脚本用 `gh` 取得 JSON，程序只负责判断，因此规则都能离线测试。
 
 - `src/proxy.rs` 转发请求，`src/provider.rs` 和 `src/content.rs` 决定哪些请求可以花钱，`src/meter.rs` 读取用量，`src/ledger.rs` 管理预算。
 - `src/gate.rs` 检查 Issue 并生成计划，`src/policy.rs` 解析所有者的策略，`src/text.rs` 检查外来文字。
 - `src/pack.rs` 把 agent 留下的文件变成补丁，`src/change.rs` 定义改动的标识，`src/record.rs` 汇总记录。
 - `src/verify.rs` 给 PR 的证据定级，`src/board.rs` 生成贡献榜。
-- `crates/relay` 是容器内唯一的 Syndic 程序，把本地端口接到代理的套接字。它没有依赖，静态链接后可以在任何镜像里运行。
+- `crates/relay` 是容器内唯一的 Donagent 程序，把本地端口接到代理的套接字。它没有依赖，静态链接后可以在任何镜像里运行。
 - `agents/` 保存各 CLI 的启动脚本、固定版本和提示词。`scripts/contribute/` 是工作流的步骤，`queries/` 是 GraphQL 查询。
 
 ## Development Setup

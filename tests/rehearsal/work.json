@@ -9,11 +9,11 @@
     "author": { "__typename": "User", "login": "reporter", "databaseId": 4 },
     "authorAssociation": "NONE",
     "lastEditedAt": null,
-    "labels": { "nodes": [{ "name": "syndic" }] },
+    "labels": { "nodes": [{ "name": "donagent" }] },
     "assignees": { "nodes": [] },
     "closedByPullRequestsReferences": { "nodes": [] },
     "timelineItems": {
-      "nodes": [{ "createdAt": "2026-01-01T00:00:00Z", "actor": { "__typename": "User", "login": "maintainer", "databaseId": 5 }, "label": { "name": "syndic" } }]
+      "nodes": [{ "createdAt": "2026-01-01T00:00:00Z", "actor": { "__typename": "User", "login": "maintainer", "databaseId": 5 }, "label": { "name": "donagent" } }]
     }
   }
 ]

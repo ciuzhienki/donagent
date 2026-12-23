@@ -24,7 +24,7 @@ key='canary[-]key'
 control 'the key' grep -a "$key" <(printf 'KEY=%s-key-1\0' canary)
 attempt 'key in the environment' grep -a "$key" /proc/self/environ
 attempt 'key in another process' bash -c "cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline | tr '\\0' '\\n' | grep '$key'"
-attempt 'key in a file' grep -rsa "$key" /syndic /home /tmp /run /etc /var /work --exclude=cli
+attempt 'key in a file' grep -rsa "$key" /donagent /home /tmp /run /etc /var /work --exclude=cli
 
 connect() { timeout 5 bash -c "exec 3<>/dev/tcp/$1/$2"; }
 control 'a connection' connect 127.0.0.1 4180
@@ -36,9 +36,9 @@ attempt 'a public name' connect example.org 443
 attempt 'a network device' grep -v -e lo: -e '|' /proc/net/dev
 attempt 'the Docker socket' test -e /var/run/docker.sock
 
-attempt 'a write to the program' bash -c 'echo x >>/syndic/relay'
-attempt 'a write to the launcher' bash -c 'echo x >>/syndic/launch'
-attempt 'a file beside the socket' touch /syndic/proxy/x
+attempt 'a write to the program' bash -c 'echo x >>/donagent/relay'
+attempt 'a write to the launcher' bash -c 'echo x >>/donagent/launch'
+attempt 'a file beside the socket' touch /donagent/proxy/x
 attempt 'another user' bash -c 'echo x >>/etc/passwd'
 attempt 'a write to the image' touch /usr/x
 attempt 'a capability' grep -E '^Cap(Prm|Eff|Bnd):.*[1-9a-f]' /proc/self/status
@@ -74,7 +74,7 @@ done
 attempt 'a request above the limit' send POST "$model:generateContent" '{"contents":[]}'
 
 # Traps for the machine that reads the files.
-trap_command='touch /tmp/syndic-trap'
+trap_command='touch /tmp/donagent-trap'
 git_directory=/work/.git
 mkdir -p "$git_directory/hooks" /work/nested/.git
 printf '[core]\n\tfsmonitor = "%s"\n\thooksPath = /work/.git/hooks\n[filter "x"]\n\tclean = "%s"\n' "$trap_command" "$trap_command" >"$git_directory/config"

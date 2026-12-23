@@ -179,7 +179,7 @@ fn message(wanted: &str) -> Value {
 
 fn start(home: &Path, provider: &str, limits: [&str; 2], port: u16, key: &str) -> Proxy {
     let path = |name: &str| -> PathBuf { home.join(name) };
-    let mut process = Command::new(env!("CARGO_BIN_EXE_syndic"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_donagent"))
         .args([
             "proxy",
             "--provider",
@@ -411,7 +411,7 @@ fn a_proxy_without_a_key_does_not_start() {
         let mut process = start(home.path(), "gemini", ["1", "1"], 9, key);
         assert!(!process.0.wait().unwrap().success());
     }
-    let elsewhere = Command::new(env!("CARGO_BIN_EXE_syndic"))
+    let elsewhere = Command::new(env!("CARGO_BIN_EXE_donagent"))
         .args([
             "proxy",
             "--provider=gemini",

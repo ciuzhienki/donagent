@@ -239,7 +239,7 @@ impl Contributor {
     /// Refuses work for which an earlier run left a change that nobody has looked at.
     fn first(&self, name: &str, used: impl Fn(&str) -> bool) -> Result<()> {
         let branches = std::fs::read_to_string(&self.branches)?;
-        let start = format!("syndic/{name}-");
+        let start = format!("donagent/{name}-");
         let mut branches = branches.lines().filter_map(|line| line.split_once(' '));
         if let Some((_, branch)) =
             branches.find(|(commit, branch)| branch.starts_with(&start) && !used(commit))

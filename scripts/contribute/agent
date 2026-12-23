@@ -13,7 +13,7 @@ plan() { jq -r "$1" "$directory/plan.json"; }
 launch=$(realpath "${3:-$here/../../agents/$(plan .agent)}")
 
 mkdir -p "$directory/proxy"
-"$directory/bin/syndic" proxy --provider "$(plan .provider)" --model "$(plan .model)" \
+"$directory/bin/donagent" proxy --provider "$(plan .provider)" --model "$(plan .model)" \
   --tokens "$(plan .limits.tokens)" --requests "$(plan .limits.requests)" --keep "$(plan .keep)" \
   --socket "$directory/proxy/socket" --ledger "$directory/ledger.json" \
   ${port:+--test-upstream "http://127.0.0.1:$port"} <&0 2>"$directory/proxy.log" &
@@ -31,12 +31,12 @@ done
 # A repository of its own, so that the agent can compare files. Nothing reads it afterwards.
 git -c init.defaultBranch=main -C "$directory/files" init --quiet
 git -C "$directory/files" add --all
-git -C "$directory/files" -c user.name=Syndic -c user.email=syndic@localhost commit --quiet --no-verify --message 'Start'
+git -C "$directory/files" -c user.name=Donagent -c user.email=donagent@localhost commit --quiet --no-verify --message 'Start'
 
 code=0
-"$here/container" "$directory" none "$directory/proxy:/syndic/proxy" "$directory/bin/syndic-relay:/syndic/relay" \
-  "$launch:/syndic/launch" "$directory/agent/cli:/syndic/cli" -- \
-  /syndic/relay /syndic/proxy/socket 4180 /syndic/launch /syndic/cli "$(plan .model)" "$(plan .effort)" "$(plan .prompt)" "$(plan .provider)" \
+"$here/container" "$directory" none "$directory/proxy:/donagent/proxy" "$directory/bin/donagent-relay:/donagent/relay" \
+  "$launch:/donagent/launch" "$directory/agent/cli:/donagent/cli" -- \
+  /donagent/relay /donagent/proxy/socket 4180 /donagent/launch /donagent/cli "$(plan .model)" "$(plan .effort)" "$(plan .prompt)" "$(plan .provider)" \
   >"$directory/answer.txt" 2>"$directory/agent.log" || code=$?
 kill -TERM "$proxy" || true
 wait "$proxy" || code=$?

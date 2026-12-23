@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/rehearsal");
 
-fn syndic(home: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_syndic"))
+fn donagent(home: &Path, arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_donagent"))
         .args(arguments)
         .current_dir(home)
         .output()
@@ -20,7 +20,7 @@ fn syndic(home: &Path, arguments: &[&str]) -> Output {
 
 /// Runs a command that must succeed, and returns what it prints.
 fn works(home: &Path, arguments: &[&str]) -> String {
-    let output = syndic(home, arguments);
+    let output = donagent(home, arguments);
     assert!(
         output.status.success(),
         "{arguments:?}: {}",
@@ -74,10 +74,10 @@ fn a_change_goes_from_the_issue_to_the_graded_pull_request() {
     std::fs::write(home.join("artifacts.txt"), marker).unwrap();
     std::fs::write(home.join("branches.txt"), "").unwrap();
     let (policy, work) = (
-        format!("{FIXTURES}/syndic.toml"),
+        format!("{FIXTURES}/donagent.toml"),
         format!("{FIXTURES}/work.json"),
     );
-    assert!(works(home, &["policy", &policy]).contains(r#""label":"syndic""#));
+    assert!(works(home, &["policy", &policy]).contains(r#""label":"donagent""#));
     works(
         home,
         &[
@@ -187,7 +187,7 @@ fn a_change_goes_from_the_issue_to_the_graded_pull_request() {
     let run = json!({
         "id": 9, "event": "workflow_dispatch", "head_branch": "main", "html_url": "https://github.com/example/sample/actions/runs/9",
         "actor": {"id": 3}, "repository": {"id": 1}, "head_repository": {"id": 1},
-        "referenced_workflows": [{"path": "ciuzhienki/syndic/.github/workflows/contribute.yml", "sha": base}],
+        "referenced_workflows": [{"path": "ciuzhienki/donagent/.github/workflows/contribute.yml", "sha": base}],
     });
     std::fs::write(home.join("9.run.json"), run.to_string()).unwrap();
     let jobs = json!({"total_count": 1, "jobs": [{"conclusion": "success", "runner_group_id": 0}]});
@@ -264,14 +264,14 @@ fn text_and_boards_are_checked_from_files() {
         r#"{"issue": {"title": "todo", "body": ""}}"#,
     )
     .unwrap();
-    let output = syndic(home, &["check", "event.json"]);
+    let output = donagent(home, &["check", "event.json"]);
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).starts_with("syndic: please use a title"));
+    assert!(String::from_utf8_lossy(&output.stderr).starts_with("donagent: please use a title"));
     let page = json!({"data": {"repository": {
         "nameWithOwner": "example/sample", "defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": []},
     }}});
     std::fs::write(home.join("pulls.json"), json!([page]).to_string()).unwrap();
-    let policy = format!("{FIXTURES}/syndic.toml");
+    let policy = format!("{FIXTURES}/donagent.toml");
     let board = works(home, &["board", "--policy", &policy, "pulls.json"]);
     assert!(board.contains("No recorded work yet") && board.contains("example/sample/issues"));
 }

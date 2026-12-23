@@ -6,14 +6,14 @@
 
 1. Fork 目标项目，在 fork 的 Actions 页面启用工作流。
 2. 到供应商后台新建一个专用密钥，设低额度和短有效期，不要用日常密钥。各家的限额入口见下表。
-3. 在 fork 的 Settings → Environments 新建环境 `syndic`，把自己设为 Required reviewer，把 Deployment branches 限为默认分支，再把密钥存为这个环境的 secret。这样每次用到密钥前都要你点一次批准，其他分支上的工作流也拿不到它。
+3. 在 fork 的 Settings → Environments 新建环境 `donagent`，把自己设为 Required reviewer，把 Deployment branches 限为默认分支，再把密钥存为这个环境的 secret。这样每次用到密钥前都要你点一次批准，其他分支上的工作流也拿不到它。
 
 | 供应商 | 密钥变量名 | 在哪里设上限 |
 | --- | --- | --- |
-| Gemini | `SYNDIC_GEMINI_KEY` | AI Studio 的项目消费上限，生效约有十分钟延迟 |
-| Anthropic | `SYNDIC_ANTHROPIC_KEY` | Console 里为单独的 workspace 设月度上限，或只充少量预付额度 |
-| OpenAI | `SYNDIC_OPENAI_KEY` | 单独的 project 或密钥的月度上限 |
-| OpenRouter | `SYNDIC_OPENROUTER_KEY` | 每个密钥可设额度、重置周期和到期时间 |
+| Gemini | `DONAGENT_GEMINI_KEY` | AI Studio 的项目消费上限，生效约有十分钟延迟 |
+| Anthropic | `DONAGENT_ANTHROPIC_KEY` | Console 里为单独的 workspace 设月度上限，或只充少量预付额度 |
+| OpenAI | `DONAGENT_OPENAI_KEY` | 单独的 project 或密钥的月度上限 |
+| OpenRouter | `DONAGENT_OPENROUTER_KEY` | 每个密钥可设额度、重置周期和到期时间 |
 
 Gemini 免费档的内容可能被用于改进产品，只适合公开仓库。
 
@@ -22,7 +22,7 @@ Gemini 免费档的内容可能被用于改进产品，只适合公开仓库。
 有 Pro 或更高套餐的人可以不用 API key，改用自己的订阅：
 
 1. 在自己的终端运行 `claude setup-token`，按提示在浏览器里登录。浏览器最后显示的代码不是令牌，要粘贴回终端。终端随后才会显示令牌，它以 `sk-ant-oat` 开头，只显示一次，有效期一年。令牌比较长，可能折成两行，要完整复制。
-2. 把它存为环境 `syndic` 的 secret `SYNDIC_CLAUDE_TOKEN`，不要发给任何人。
+2. 把它存为环境 `donagent` 的 secret `DONAGENT_CLAUDE_TOKEN`，不要发给任何人。
 3. 启动时 agent 选 `claude`，provider 选 `claude-subscription`。
 
 订阅不能给单次运行设限额，所以代理会读取每次响应里的套餐用量，任何一项限额的剩余比例降到 `keep` 就停止，默认给你留 20%。它也不会动用另外收费的超额用量。请求逐个发出，因为要看过上一次响应才知道余量，所以至少会发出一个请求。
@@ -32,8 +32,8 @@ Anthropic 的[条款](https://code.claude.com/docs/en/legal-and-compliance)允�
 ## 启动
 
 1. 先同步 fork。处理 Issue 时，运行从 fork 与项目共有的最新提交开始。
-2. 在 Actions 里选 Syndic，点 Run workflow，填 agent、模型和 token 上限。要处理的编号可以留空，见下一节。同一时间只运行一个，排队的也只保留最新一个。
-3. 第一个任务会在摘要里列出计划。看过之后批准 `syndic` 环境，agent 才会开始。
+2. 在 Actions 里选 Donagent，点 Run workflow，填 agent、模型和 token 上限。要处理的编号可以留空，见下一节。同一时间只运行一个，排队的也只保留最新一个。
+3. 第一个任务会在摘要里列出计划。看过之后批准 `donagent` 环境，agent 才会开始。
 4. 测试通过后，摘要里会出现改动链接和打开 PR 的链接。读一遍改动再打开 PR，你对它负责。
 
 `tokens` 是本次上限，`daily-tokens` 是当天所有运行的总上限，输入、输出和缓存都计入。代理在每次请求前按最坏情况预留，所以实际用量不会超过上限，临近上限时会提前停下。不同 token 的单价不同，金额上限请在供应商处设置。
@@ -58,11 +58,11 @@ agent 有时会判断不用改，摘要里会显示它的理由。最近试过�
 
 改动会放在新分支里。摘要中的链接会打开一个指向你原分支的 PR，合并它，改动就进入原来的 PR，并带着自己的记录。最后删掉新分支，把已处理的讨论标为已解决。
 
-## 项目没有接入 Syndic
+## 项目没有接入 Donagent
 
 项目里一个文件都不用加，由你自己准备：
 
-1. Fork 项目，在 fork 的默认分支上新建两个文件。`.github/workflows/syndic.yml` 按[维护者指南](maintainers.md)的写法，`.github/syndic.toml` 照抄[本仓库的版本](../.github/syndic.toml)再改，重点是测试环境 `environment`。
+1. Fork 项目，在 fork 的默认分支上新建两个文件。`.github/workflows/donagent.yml` 按[维护者指南](maintainers.md)的写法，`.github/donagent.toml` 照抄[本仓库的版本](../.github/donagent.toml)再改，重点是测试环境 `environment`。
 2. 把 `label` 改成项目征集外部帮助用的标签，例如 `help wanted`。
 3. 按上文存好密钥，然后启动。
 
@@ -70,7 +70,7 @@ agent 有时会判断不用改，摘要里会显示它的理由。最近试过�
 
 这样的项目没有表示过欢迎 agent，所以范围更窄。留空 `work` 时，只会挑你自己的 PR、你提出的 Issue，以及带有上述标签并指派给你的 Issue。别人提出的 Issue 除了要有标签，还要由你填写编号。动手前先看项目的贡献规则是否接受 AI 写的代码。
 
-项目以后若加入自己的 `.github/syndic.toml`，就以项目的为准，按你的规则完成的运行不再算作证据。
+项目以后若加入自己的 `.github/donagent.toml`，就以项目的为准，按你的规则完成的运行不再算作证据。
 
 ## 你的密钥会经过哪里
 
@@ -80,6 +80,6 @@ agent 有时会判断不用改，摘要里会显示它的理由。最近试过�
 
 - 不要给 fork 添加协作者，他们可以改工作流并读取 secret。
 - 不要给 fork 添加自托管机器，也不要在 PR 合并前删除运行记录，否则记录不算数。
-- 同步 fork 会带来项目的新工作流。环境的批准步骤就是为此准备的：只批准由 Syndic 触发、且计划与你填写一致的运行。
-- 工作流用完整的提交号引用 Syndic。版本变动时先看差异再批准。
+- 同步 fork 会带来项目的新工作流。环境的批准步骤就是为此准备的：只批准由 Donagent 触发、且计划与你填写一致的运行。
+- 工作流用完整的提交号引用 Donagent。版本变动时先看差异再批准。
 - 用完后删除密钥。

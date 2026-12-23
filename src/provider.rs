@@ -265,7 +265,7 @@ pub fn cap(wire: Wire, body: &mut Map<String, Value>, tokens: u64) {
 
 /// A refusal in the format of the provider, with a status after which the agents stop rather than try again.
 pub fn refusal(wire: Wire, message: &str) -> (StatusCode, Value) {
-    let message = format!("Syndic: {message}");
+    let message = format!("Donagent: {message}");
     match wire {
         Wire::Gemini => (
             StatusCode::FORBIDDEN,
@@ -277,7 +277,7 @@ pub fn refusal(wire: Wire, message: &str) -> (StatusCode, Value) {
         ),
         Wire::Responses => (
             StatusCode::BAD_REQUEST,
-            json!({"error": {"message": message, "type": "invalid_request_error", "code": "syndic_refused"}}),
+            json!({"error": {"message": message, "type": "invalid_request_error", "code": "donagent_refused"}}),
         ),
     }
 }

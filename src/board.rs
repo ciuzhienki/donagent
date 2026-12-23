@@ -210,7 +210,7 @@ fn board(pages: &[Page]) -> Result<String> {
     for (login, person) in people {
         let mut runs = format!("{} of {}", person.signed, person.runs);
         if let Some(place) = person.place {
-            runs = format!("[{runs}](https://github.com/{place}/actions/workflows/syndic.yml)");
+            runs = format!("[{runs}](https://github.com/{place}/actions/workflows/donagent.yml)");
         }
         writeln!(
             text,
@@ -344,7 +344,7 @@ mod tests {
         assert_eq!(
             rows,
             [
-                "| [helper](https://github.com/helper) | 1 | 0 | [2 of 3](https://github.com/helper/s/actions/workflows/syndic.yml) | `m-1, m-2` | 157 |",
+                "| [helper](https://github.com/helper) | 1 | 0 | [2 of 3](https://github.com/helper/s/actions/workflows/donagent.yml) | `m-1, m-2` | 157 |",
                 "| [spender](https://github.com/spender) | 0 | 1 | 1 of 1 | `m-1` | 9000000 |",
                 "| [#9](https://github.com/e/s/pull/9) `Fix \\| it  now ` | helper | merged | `m-1` | 107 | attested |",
                 "| [#5](https://github.com/e/s/pull/5) `Fix \\| it  now ` | spender | open | `m-1` | 9000000 | attested |",

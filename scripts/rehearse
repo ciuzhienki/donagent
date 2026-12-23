@@ -19,12 +19,12 @@ cp -R "$1/bin" "$directory/bin"
 cp -R "$fixtures/project/." "$directory/files"
 git -C "$directory/files" -c init.defaultBranch=main init --quiet
 git -C "$directory/files" add --all
-git -C "$directory/files" -c user.name=Syndic -c user.email=syndic@localhost commit --quiet --no-verify --message 'Start'
+git -C "$directory/files" -c user.name=Donagent -c user.email=donagent@localhost commit --quiet --no-verify --message 'Start'
 base=$(git -C "$directory/files" rev-parse HEAD)
 
 declare -A models=([agy]=gemini-4-neon [claude]=claude-sonnet-5-6 [codex]=gpt-5.5-codex [hostile]=gemini-4-neon)
 touch "$directory/artifacts.txt" "$directory/branches.txt"
-"$directory/bin/syndic" plan --policy "$fixtures/syndic.toml" --repository example/sample --repository-id 1 \
+"$directory/bin/donagent" plan --policy "$fixtures/donagent.toml" --repository example/sample --repository-id 1 \
   --work "$fixtures/work.json" --actor-id 3 --own-id 2 --branches "$directory/branches.txt" --artifacts "$directory/artifacts.txt" \
   --base "$base" --agent "${agent/hostile/agy}" ${provider:+--provider "$provider"} --model "${models[$agent]}" --effort low \
   --tokens 300000 --daily-tokens 300000 --requests 6 --day 20260101 --output "$directory"
@@ -45,7 +45,7 @@ fi
 
 "$steps/fetch" "$directory"
 printf canary-key | "$steps/agent" "$directory" "$port"
-"$directory/bin/syndic" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$directory/files" --answer "$directory/answer.txt" --output "$directory"
+"$directory/bin/donagent" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$directory/files" --answer "$directory/answer.txt" --output "$directory"
 
 # As in the job for tests, which starts from the base again.
 facts() { PLAN=$(<"$directory/plan.json") CHANGE=$(<"$directory/change.json") LEDGER=$(<"$directory/ledger.json") "$@"; }
@@ -59,6 +59,6 @@ cp -R "$directory/bin" "$directory/test/bin"
 PASSED=true WORKFLOW_SHA=$base GITHUB_REPOSITORY_ID=1 GITHUB_RUN_ID=2 GITHUB_RUN_ATTEMPT=1 GITHUB_ACTOR=someone GITHUB_ACTOR_ID=3 "$steps/record" "$directory/test"
 jq --exit-status --arg model "${models[$agent]}" '.use.simulated and .use.tokens == 2000 and .use.requests == 2 and .use.models[0].served == $model and .change.files == 1 and .tests.passed' "$directory/test/record.json"
 if grep --recursive --files-with-matches canary-key "$directory/files" "$directory/home" "$directory"/*.{txt,log,json}; then
-  echo 'syndic: the key left the proxy' >&2
+  echo 'donagent: the key left the proxy' >&2
   exit 1
 fi

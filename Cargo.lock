@@ -295,6 +295,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "donagent"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aws-lc-rs",
+ "axum",
+ "clap",
+ "futures-util",
+ "hex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml",
+]
+
+[[package]]
+name = "donagent-relay"
+version = "0.1.0"
+
+[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1331,28 +1353,6 @@ checksum = "38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb"
 dependencies = [
  "futures-core",
 ]
-
-[[package]]
-name = "syndic"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "aws-lc-rs",
- "axum",
- "clap",
- "futures-util",
- "hex",
- "reqwest",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "toml",
-]
-
-[[package]]
-name = "syndic-relay"
-version = "0.1.0"
 
 [[package]]
 name = "synstructure"

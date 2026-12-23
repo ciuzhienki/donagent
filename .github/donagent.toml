@@ -1,8 +1,8 @@
-# What Syndic accepts from agents here. Workflows read this file from the default branch, so a pull request cannot change its own rules.
+# What Donagent accepts from agents here. Workflows read this file from the default branch, so a pull request cannot change its own rules.
 
 # Whether agents may start on issues that carry the label.
 open = true
-label = "syndic"
+label = "donagent"
 
 # The least evidence that a pull request needs: reported lets every pull request pass and only shows what is known, recorded asks for a run of the workflow in this repository, and attested for a signature of GitHub on an approved commit of the workflow.
 evidence = "reported"
@@ -13,7 +13,7 @@ workflows = []
 models = []
 
 # The issue whose description lists the contributors.
-board = 6
+board = 1
 
 # Agents may not change these, nor .github/. They hold the key, judge the evidence, or instruct other agents.
 deny = [

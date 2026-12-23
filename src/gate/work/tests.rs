@@ -20,12 +20,12 @@ fn issue(number: u64) -> Value {
     json!({
         "__typename": "Issue", "number": number, "title": "Fix empty input", "bodyText": "The parser fails on an empty file.", "state": "OPEN",
         "author": person("reporter", 4), "authorAssociation": "NONE", "lastEditedAt": "2026-01-01T11:00:00Z",
-        "labels": {"nodes": [{"name": "bug"}, {"name": "syndic"}]},
+        "labels": {"nodes": [{"name": "bug"}, {"name": "donagent"}]},
         "assignees": {"nodes": []}, "closedByPullRequestsReferences": {"nodes": []},
         "timelineItems": {"nodes": [
             {"createdAt": "2026-01-01T10:00:00Z", "actor": person("reporter", 4)},
             {"createdAt": "2026-01-01T11:30:00Z", "actor": person("triager", 6), "label": {"name": "bug"}},
-            {"createdAt": "2026-01-01T12:00:00Z", "actor": person("maintainer", 5), "label": {"name": "syndic"}},
+            {"createdAt": "2026-01-01T12:00:00Z", "actor": person("maintainer", 5), "label": {"name": "donagent"}},
         ]},
     })
 }
@@ -41,7 +41,7 @@ fn thread(login: &str, id: u64, association: &str) -> Value {
 fn pull(number: u64) -> Value {
     json!({
         "__typename": "PullRequest", "number": number, "title": "Fix empty input", "bodyText": "Summary\nReturns early.", "state": "OPEN",
-        "author": person("me", ME), "headRefName": "syndic/issue-7-1", "headRefOid": "c".repeat(40), "headRepository": {"databaseId": 2},
+        "author": person("me", ME), "headRefName": "donagent/issue-7-1", "headRefOid": "c".repeat(40), "headRepository": {"databaseId": 2},
         "commits": {"nodes": [{"commit": {"oid": "c".repeat(40), "committedDate": LAST}}]},
         "reviewThreads": {"nodes": [thread("maintainer", 5, "MEMBER")]}, "reviews": {"nodes": []}, "comments": {"nodes": []},
     })
@@ -80,7 +80,7 @@ impl Setup {
         let artifacts = std::fs::read_to_string(self.home.path().join("tried.txt"));
         let artifacts = artifacts.unwrap_or_default();
         let tried = |task: &str| artifacts.contains(task);
-        self.contributor.choose(&items, "syndic", tried)
+        self.contributor.choose(&items, "donagent", tried)
     }
 
     /// The number of the work, or the reasons why there is none.
@@ -92,7 +92,7 @@ impl Setup {
 
 #[test]
 fn only_an_unchanged_offer_of_a_maintainer_counts() {
-    let offer = |login: &str, kind: &str| json!([{"createdAt": "2026-01-01T12:00:00Z", "actor": {"login": login, "__typename": kind}, "label": {"name": "syndic"}}]);
+    let offer = |login: &str, kind: &str| json!([{"createdAt": "2026-01-01T12:00:00Z", "actor": {"login": login, "__typename": kind}, "label": {"name": "donagent"}}]);
     let by_author = offer("reporter", "User");
     for (field, value, reason) in [
         ("/state", json!("CLOSED"), "not open"),
@@ -248,12 +248,12 @@ fn work_that_waits_for_someone_is_left_alone() {
         }
     }
     for (line, item, waits) in [
-        ("aaaa syndic/issue-7-123", issue(7), true),
-        ("aaaa syndic/issue-71-123", issue(7), false),
-        ("aaaa syndic/pull-7-123", pull(7), true),
+        ("aaaa donagent/issue-7-123", issue(7), true),
+        ("aaaa donagent/issue-71-123", issue(7), false),
+        ("aaaa donagent/pull-7-123", pull(7), true),
         // The contributor merged this one.
         (
-            "cccccccccccccccccccccccccccccccccccccccc syndic/pull-7-123",
+            "cccccccccccccccccccccccccccccccccccccccc donagent/pull-7-123",
             pull(7),
             false,
         ),
@@ -329,7 +329,7 @@ fn a_run_goes_on_with_a_pull_request_of_the_contributor_only() {
     assert_eq!(rehearsal.pick(&[foreign]), Ok(9));
 
     let (work, _) = Setup::new(&[]).choose(&[pull(9)]).unwrap();
-    let head = ("c".repeat(40), "syndic/issue-7-1".to_owned());
+    let head = ("c".repeat(40), "donagent/issue-7-1".to_owned());
     assert_eq!((work.kind, work.head), (Kind::Pull, Some(head)));
     assert_eq!(
         work.text,

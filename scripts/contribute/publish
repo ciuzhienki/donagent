@@ -15,7 +15,7 @@ encode() { jq -rn --arg text "$1" '$text | @uri'; }
 title=$(plan .title) kind=$(plan .task.kind) number=$(plan .task.number) project=$(plan .repository.name)
 agent="$(plan .agent) $(plan .release.version) with $(plan .model)"
 run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
-branch=syndic/$kind-$number-$GITHUB_RUN_ID
+branch=donagent/$kind-$number-$GITHUB_RUN_ID
 head=$branch
 if [[ $kind == issue ]]; then
   work="issue $number" place=$project base=$(gh api "repos/$project" --jq .default_branch)

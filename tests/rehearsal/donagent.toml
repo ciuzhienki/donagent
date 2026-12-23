@@ -1,6 +1,6 @@
 # The policy of the sample project.
 open = true
-label = "syndic"
+label = "donagent"
 deny = ["test.sh"]
 
 [limits]

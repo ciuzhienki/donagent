@@ -24,7 +24,7 @@ use facts::{
 };
 
 /// The workflow whose runs count, in any repository that calls it.
-const WORKFLOW: &str = "ciuzhienki/syndic/.github/workflows/contribute.yml";
+const WORKFLOW: &str = "ciuzhienki/donagent/.github/workflows/contribute.yml";
 
 #[derive(clap::Args)]
 pub struct Subjects {
@@ -450,7 +450,8 @@ pub fn run(options: &Options) -> Result<()> {
     } else {
         "failure"
     };
-    let status = json!({"state": state, "context": "syndic/evidence", "description": description});
+    let status =
+        json!({"state": state, "context": "donagent/evidence", "description": description});
     let status = json!({"sha": pull.head_ref_oid, "claimed": claimed, "status": status});
     let mut text = format!(
         "{MARK}{description}\n{RUNS}{} -->\n\n{table}\n",

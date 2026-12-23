@@ -3,20 +3,20 @@
 # Runs Codex CLI on the current directory, through the proxy at port 4180. The key here is a placeholder, which the proxy replaces.
 set -euo pipefail
 
-export SYNDIC_KEY=placeholder CODEX_HOME=$HOME/.codex
+export DONAGENT_KEY=placeholder CODEX_HOME=$HOME/.codex
 mkdir -p "$CODEX_HOME"
 cat >"$CODEX_HOME/config.toml" <<'TOML'
 check_for_update_on_startup = false
-model_provider = "syndic"
+model_provider = "donagent"
 web_search = "disabled"
 
 [analytics]
 enabled = false
 
-[model_providers.syndic]
-name = "syndic"
+[model_providers.donagent]
+name = "donagent"
 base_url = "http://127.0.0.1:4180/v1"
-env_key = "SYNDIC_KEY"
+env_key = "DONAGENT_KEY"
 wire_api = "responses"
 supports_websockets = false
 TOML

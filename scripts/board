@@ -8,14 +8,14 @@ set -euo pipefail
   exit 2
 }
 directory=$1 project=$GITHUB_REPOSITORY
-gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/syndic.toml" >"$directory/syndic.toml"
-"$directory/bin/syndic" policy "$directory/syndic.toml" >"$directory/policy.json"
+gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml" >"$directory/donagent.toml"
+"$directory/bin/donagent" policy "$directory/donagent.toml" >"$directory/policy.json"
 label=$(jq -r .label "$directory/policy.json") issue=$(jq -r '.board // empty' "$directory/policy.json")
 
 # A run for another pull request may write an older board after this one, so each looks again after it wrote.
 for _ in {1..5}; do
   gh api graphql --paginate --slurp -F "query=@$(dirname "$0")/../queries/board.graphql" -f "owner=${project%/*}" -f "name=${project#*/}" -f "label=$label" >"$directory/pulls.json"
-  "$directory/bin/syndic" board --policy "$directory/syndic.toml" "$directory/pulls.json" >"$directory/board.md"
+  "$directory/bin/donagent" board --policy "$directory/donagent.toml" "$directory/pulls.json" >"$directory/board.md"
   [[ $issue && $(gh api "repos/$project/issues/$issue" --jq .body) != "$(<"$directory/board.md")" ]] || break
   gh api --method PATCH "repos/$project/issues/$issue" -F "body=@$directory/board.md" --silent
 done

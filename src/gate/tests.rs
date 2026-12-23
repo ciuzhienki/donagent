@@ -12,7 +12,7 @@ fn options(home: &std::path::Path) -> Options {
     let work: serde_json::Value =
         serde_json::from_str(include_str!("../../tests/rehearsal/work.json")).unwrap();
     Options {
-        policy: write("syndic.toml", toml::to_string(&policy()).unwrap()),
+        policy: write("donagent.toml", toml::to_string(&policy()).unwrap()),
         repository: "example/sample".into(),
         repository_id: 1,
         work: write("work.json", work.to_string()),
@@ -24,7 +24,10 @@ fn options(home: &std::path::Path) -> Options {
             rehearse: false,
             guest: false,
         },
-        artifacts: write("artifacts.txt", "syndic-20260101-1-1-used-400000\n".into()),
+        artifacts: write(
+            "artifacts.txt",
+            "donagent-20260101-1-1-used-400000\n".into(),
+        ),
         base: "b".repeat(40),
         agent: Agent::Agy,
         provider: None,

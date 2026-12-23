@@ -25,7 +25,7 @@ pub struct Report {
     /// Tokens charged against the limit.
     pub tokens: u64,
     pub requests: u64,
-    /// Requests that Syndic turned away.
+    /// Requests that Donagent turned away.
     pub refused: u64,
     /// Requests that the provider answered with an error.
     pub failed: u64,
@@ -201,14 +201,14 @@ impl std::fmt::Display for Marker {
         let Self {
             day, run, tokens, ..
         } = self;
-        write!(f, "syndic-{day}-{run}-{state}-{tokens}")
+        write!(f, "donagent-{day}-{run}-{state}-{tokens}")
     }
 }
 
 /// The tokens that the runs of a day used, by the names of their artifacts. A run that never said what it used counts with all it had held.
 pub fn spent<'a>(names: impl Iterator<Item = &'a str>, day: &str) -> u64 {
     let mut runs = std::collections::HashMap::<&str, (u64, Option<u64>)>::new();
-    let prefix = format!("syndic-{day}-");
+    let prefix = format!("donagent-{day}-");
     for name in names {
         let Some((rest, tokens)) = name
             .strip_prefix(&prefix)
@@ -333,9 +333,9 @@ pub mod tests {
             marker("20261222", "11-1", State::Used, 120),
             marker("20261222", "12-1", State::Held, 700),
             marker("20261221", "10-1", State::Held, 900),
-            "syndic-20261222-odd".into(),
-            "syndic-20261222-13-1-held-many".into(),
-            "syndic-20261222-13-1-lost-5".into(),
+            "donagent-20261222-odd".into(),
+            "donagent-20261222-13-1-held-many".into(),
+            "donagent-20261222-13-1-lost-5".into(),
             "report".into(),
         ];
         assert_eq!(spent(names.iter().map(String::as_str), "20261222"), 820);
@@ -345,11 +345,11 @@ pub mod tests {
     #[test]
     fn a_task_was_tried_once_a_run_paid_for_it() {
         for (name, expected) in [
-            ("syndic-20261222-11-1-abcd-used-120", true),
-            ("syndic-20261222-11-1-abcd-used-0", false),
-            ("syndic-20261222-11-1-abcd-held-500", false),
-            ("syndic-20261222-11-1-abc-used-120", false),
-            ("syndic-20261222-11-1-used-120", false),
+            ("donagent-20261222-11-1-abcd-used-120", true),
+            ("donagent-20261222-11-1-abcd-used-0", false),
+            ("donagent-20261222-11-1-abcd-held-500", false),
+            ("donagent-20261222-11-1-abc-used-120", false),
+            ("donagent-20261222-11-1-used-120", false),
         ] {
             assert_eq!(tried([name].into_iter(), "abcd"), expected, "{name}");
         }

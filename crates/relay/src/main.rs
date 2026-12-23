@@ -28,7 +28,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     let (Some(socket), Some(port), Some(program)) =
         (arguments.next(), arguments.next(), arguments.next())
     else {
-        return Err("usage: syndic-relay SOCKET PORT COMMAND [ARGUMENT]...".into());
+        return Err("usage: donagent-relay SOCKET PORT COMMAND [ARGUMENT]...".into());
     };
     let port: u16 = port.to_str().ok_or("invalid port")?.parse()?;
     let listener = TcpListener::bind(("127.0.0.1", port))?;
@@ -38,7 +38,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             thread::spawn(move || {
                 let result = UnixStream::connect(socket).and_then(|remote| join(&local, &remote));
                 if let Err(error) = result {
-                    eprintln!("syndic-relay: {error}");
+                    eprintln!("donagent-relay: {error}");
                 }
             });
         }
@@ -53,7 +53,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
 
 fn main() -> ExitCode {
     run().unwrap_or_else(|error| {
-        eprintln!("syndic-relay: {error}");
+        eprintln!("donagent-relay: {error}");
         ExitCode::FAILURE
     })
 }

@@ -10,7 +10,7 @@ use std::{
 };
 
 fn relay() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_syndic-relay"))
+    Command::new(env!("CARGO_BIN_EXE_donagent-relay"))
 }
 
 /// A port that was free a moment ago.
@@ -21,7 +21,7 @@ fn port() -> String {
 
 #[test]
 fn a_command_reaches_the_socket_through_the_port() {
-    let home = std::env::temp_dir().join(format!("syndic-relay-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("donagent-relay-{}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
     let socket = home.join("socket");
     std::fs::remove_file(&socket).ok();

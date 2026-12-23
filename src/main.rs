@@ -66,7 +66,7 @@ async fn main() -> ExitCode {
         Command::Board(options) => board::run(&options),
     };
     if let Err(error) = result {
-        eprintln!("syndic: {error:#}");
+        eprintln!("donagent: {error:#}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS

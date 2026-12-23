@@ -10,7 +10,7 @@ set -euo pipefail
 directory=$1
 queries=$(dirname "$0")/../../queries
 stop() {
-  echo "syndic: $*" >&2
+  echo "donagent: $*" >&2
   exit 1
 }
 [[ $WORK =~ ^[[:space:]]*$ || $WORK =~ ^[#,[:space:]]*[0-9][#0-9,[:space:]]*$ ]] || stop 'name the issues and pull requests by their numbers, as in 12 34'
@@ -30,14 +30,14 @@ fi
 
 # Saves the policy of a repository, or fails if it has none.
 policy() {
-  gh api --header 'Accept: application/vnd.github.raw+json' "repos/$1/contents/.github/syndic.toml?ref=$2" >"$directory/syndic.toml" 2>"$directory/problem.txt" && return
+  gh api --header 'Accept: application/vnd.github.raw+json' "repos/$1/contents/.github/donagent.toml?ref=$2" >"$directory/donagent.toml" 2>"$directory/problem.txt" && return
   grep --quiet 'HTTP 404' "$directory/problem.txt" || stop "$(<"$directory/problem.txt")"
   return 1
 }
 guest=()
 if ! policy "$project" "$reference"; then
   if [[ $project == "$own" ]] || ! policy "$own" "$branch"; then
-    stop "$project has no .github/syndic.toml, so put one in your fork"
+    stop "$project has no .github/donagent.toml, so put one in your fork"
   fi
   guest=(--guest)
 fi
@@ -51,7 +51,7 @@ if ((${#wanted[@]})); then
   done
 else
   open="repo:$project is:open sort:created-asc"
-  offer="is:issue label:\"$("$directory/bin/syndic" policy "$directory/syndic.toml" | jq -r .label)\""
+  offer="is:issue label:\"$("$directory/bin/donagent" policy "$directory/donagent.toml" | jq -r .label)\""
   searches=("is:pr author:$GITHUB_ACTOR" "$offer assignee:$GITHUB_ACTOR")
   if ((${#guest[@]})); then
     searches+=("is:issue author:$GITHUB_ACTOR")
@@ -62,7 +62,7 @@ else
     ask -f operationName=Found -f "search=$open $search" | jq .data.search.nodes
   done
 fi | jq --slurp 'add // []' >"$directory/work.json"
-gh api --paginate "repos/$own/git/matching-refs/heads/syndic/" --jq '.[] | "\(.object.sha) \(.ref | ltrimstr("refs/heads/"))"' >"$directory/branches.txt"
+gh api --paginate "repos/$own/git/matching-refs/heads/donagent/" --jq '.[] | "\(.object.sha) \(.ref | ltrimstr("refs/heads/"))"' >"$directory/branches.txt"
 
 # What the other runs of the day used, and the tasks of those that did not succeed, by the names of their artifacts. A run that starts again, which GitHub allows for 30 days, keeps the date of its creation.
 : >"$directory/artifacts.txt"
@@ -78,7 +78,7 @@ fi
 options=("${wanted[@]/#/--wanted=}" "${guest[@]}")
 [[ $REHEARSE != true ]] || options+=(--rehearse)
 [[ -z $PROVIDER ]] || options+=(--provider "$PROVIDER")
-"$directory/bin/syndic" plan --policy "$directory/syndic.toml" --repository "$project" --repository-id "$id" \
+"$directory/bin/donagent" plan --policy "$directory/donagent.toml" --repository "$project" --repository-id "$id" \
   --work "$directory/work.json" --actor-id "$GITHUB_ACTOR_ID" --own-id "$GITHUB_REPOSITORY_ID" --branches "$directory/branches.txt" \
   --base "$base" --agent "$AGENT" --model "$MODEL" --effort "$EFFORT" --tokens "$TOKENS" --daily-tokens "$DAILY_TOKENS" --keep "$KEEP" \
   --artifacts "$directory/artifacts.txt" --day "$(date --utc +%Y%m%d)" --output "$directory" "${options[@]}"
