@@ -25,7 +25,7 @@ Gemini 免费档的内容可能被用于改进产品，只适合公开仓库。
 2. 把它存为环境 `donagent` 的 secret `DONAGENT_CLAUDE_TOKEN`，不要发给任何人。
 3. 启动时 agent 选 `claude`，provider 选 `claude-subscription`。
 
-订阅不能给单次运行设限额，所以代理会读取每次响应里的套餐用量，任何一项限额的剩余比例降到 `keep` 就停止，默认给你留 20%。它也不会动用另外收费的超额用量。请求逐个发出，因为要看过上一次响应才知道余量，所以至少会发出一个请求。
+订阅不能给单次运行设限额，所以代理会读取每次响应里的套餐用量，任何一项限额的剩余比例降到 `keep` 就停止，默认给你留 5%。运行之后自己还要用 Claude 的话，把 `keep` 调高。它也不会动用另外收费的超额用量。请求逐个发出，因为要看过上一次响应才知道余量，所以至少会发出一个请求。
 
 Anthropic 的[条款](https://code.claude.com/docs/en/legal-and-compliance)允许本人用订阅运行未经修改的 Claude Code，也为此[提供了 CI 用的令牌](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)，但不允许替别人收集凭据或转让用量。因此只在自己的仓库里、由自己启动时使用。拿不准就用 API key。
 

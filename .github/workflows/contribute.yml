@@ -34,7 +34,7 @@ on:
       keep:
         description: The percent of each limit of a subscription that the run leaves unused
         type: number
-        default: 20
+        default: 5
       rehearse:
         description: Use a stand-in for the provider, without a key; such a record never counts
         type: boolean
