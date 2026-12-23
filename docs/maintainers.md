@@ -15,7 +15,7 @@ Donagent 不改动项目的代码，也不需要安装 GitHub App。只添加用
 
 ## 接入
 
-先复制本仓库的 [`.github/donagent.toml`](../.github/donagent.toml)，按项目修改。策略只从默认分支读取，PR 改不了自己的规则。
+先复制本仓库的 [`.github/donagent.toml`](../.github/donagent.toml)，按项目修改。策略只从默认分支读取，PR 改不了自己的规则。旧版本的工作流不认识新加的设置，会停下报错，所以新设置要和新的提交号一起加。
 
 | 设置 | 作用 |
 | --- | --- |
@@ -23,7 +23,8 @@ Donagent 不改动项目的代码，也不需要安装 GitHub App。只添加用
 | `label` | 维护者用来放行 Issue 的标签 |
 | `evidence` | PR 至少需要的证据级别：`reported`、`recorded` 或 `attested` |
 | `workflows` | 认可的 `contribute.yml` 提交号，要求 `attested` 时必填，填写后对 `recorded` 同样生效。留空时任何人都能换掉工作流再签名，所以签名只算 `reported` |
-| `models` | 接受的模型，可用 `*` 结尾，留空表示不限 |
+| `models` | 可以做任何任务的模型，可用 `*` 结尾，留空表示不限 |
+| `simple` | 较弱的模型 `models` 和标签 `label`：它们只能处理带这个标签的 Issue 和 PR。可不填，表示不接受名单外的模型 |
 | `deny` | agent 不能改的路径，写法与 `.gitignore` 相近但没有通配符：末尾的 `/` 表示只指目录，其余位置没有 `/` 时匹配任意深度，开头加 `/` 则限于根目录。不区分大小写。`.github/`、`.gitattributes` 和 `.gitmodules` 总是禁止 |
 | `board` | 用作贡献榜的 Issue 编号，可不填 |
 | `limits` | 改动的文件数 `files`、行数 `lines`，agent 和测试各自的最长分钟数 `minutes`，以及每人可以同时开着几个 agent 的 PR（`pulls`，可不填，表示不限） |
@@ -59,6 +60,16 @@ jobs:
 ```
 
 文字检查的结果，PR 显示在检查列表里，Issue 则由机器人评论说明，改好后评论会更新。机器人自己的 PR（例如 Dependabot）不检查文字，因为没有人能替它们改正文。
+
+## 按能力分配任务
+
+`models` 里的模型可以做任何任务，`simple.models` 里的只能做维护者标为简单的任务，两处都没有的模型不能运行。检查做两次：运行开始前检查，不花 token。核验 PR 时再检查一次，依据是签名记录里的模型名和任务当时有没有标签。
+
+Issue 要同时有放行标签和简单任务的标签。让较弱的模型继续一个 PR 时，PR 自己也要有简单任务的标签，写「Closes」不算。
+
+选名单时可以参考独立机构的测评，不要用厂商自己公布的分数。本仓库按 [Artificial Analysis](https://artificialanalysis.ai/) 的 Coding Agent Index 划线：50 分以上不限任务，40 到 49 分只做简单任务，更低的或没有分数的不接受。它测的是模型和 agent 一起完成编程任务的能力，[OpenRouter 的公开接口](https://openrouter.ai/api/v1/models)里也有这些分数。名单由人更新，Donagent 不会自动跟着分数变，免得别人的网站决定这里接受什么。
+
+名字按厂商自己的写法填一次即可，OpenRouter 上的 `anthropic/claude-opus-5.6` 会当作 `claude-opus-5-6`。其他厂商的模型和 `:free` 这类后缀要写全。
 
 ## 贡献榜
 

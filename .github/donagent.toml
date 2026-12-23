@@ -9,8 +9,20 @@ evidence = "reported"
 # The approved commits of the workflow. Without one, a signature counts as reported, since anyone could have changed the workflow that asked for it.
 workflows = ["df63e657536b68ea3039ac4bcc8bab0bb6d4bcd4"]
 
-# The models that may work here, all if empty.
-models = []
+# The models that may do any work here, all if empty: those that reach 50 or more in the Coding Agent Index of Artificial Analysis, as of 2026-12-23. The API of OpenRouter lists its values at https://openrouter.ai/api/v1/models.
+models = [
+  "claude-fable-5-2",
+  "claude-opus-5-5",
+  "claude-opus-5-6",
+  "claude-sonnet-5-6",
+  "gemini-4-carbon",
+  "gemini-4-hydrogen",
+  "gemini-4-neon",
+  "gpt-6.1-sol",
+  "gpt-6.2-astra",
+  "gpt-6.2-sol",
+  "gpt-6.3-astra",
+]
 
 # The issue whose description lists the contributors.
 board = 1

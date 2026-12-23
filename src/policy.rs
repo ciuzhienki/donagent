@@ -43,9 +43,12 @@ pub struct Policy {
     /// Commits of the workflow whose signed records count.
     #[serde(default)]
     pub workflows: Vec<String>,
-    /// Models that may work here, all if empty. A final `*` stands for any ending.
+    /// Models that may do any work here, all if empty. A final `*` stands for any ending.
     #[serde(default)]
     pub models: Vec<String>,
+    /// What weaker models may do, if anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub simple: Option<Simple>,
     /// Paths that agents may not change, besides the protected ones.
     #[serde(default)]
     pub deny: Vec<String>,
@@ -54,6 +57,15 @@ pub struct Policy {
     pub board: Option<u64>,
     pub limits: Limits,
     pub environment: Environment,
+}
+
+/// Work that a maintainer finds easy, and the models that may do nothing else.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Simple {
+    /// The label of such work, besides the one that offers an issue.
+    pub label: String,
+    pub models: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -93,6 +105,16 @@ impl Policy {
 
     fn validate(&self) -> Result<()> {
         ensure!(!self.label.trim().is_empty(), "`label` is empty");
+        ensure!(
+            self.simple.as_ref().is_none_or(|simple| {
+                let label = simple.label.trim();
+                !self.models.is_empty()
+                    && !simple.models.is_empty()
+                    && !label.is_empty()
+                    && label != self.label
+            }),
+            "`simple` needs a label of its own and models, and `models` those for other work"
+        );
         let digest = self.environment.image.split_once("@sha256:");
         ensure!(
             digest.is_some_and(|(name, digest)| !name.is_empty() && hex(digest, 64)),
@@ -126,14 +148,28 @@ impl Policy {
         Ok(())
     }
 
-    pub fn allows_model(&self, model: &str) -> bool {
-        self.models.is_empty()
-            || self.models.iter().any(|known| {
+    /// Whether a model may do the work, which is simple if it has the label for that.
+    pub fn allows_model(&self, model: &str, simple: bool) -> bool {
+        let model = common(model);
+        let known = |list: &[String]| {
+            list.iter().map(|known| common(known)).any(|known| {
                 known
                     .strip_suffix('*')
                     .map_or(known == model, |start| model.starts_with(start))
             })
+        };
+        let weaker = self.simple.as_ref().filter(|_| simple);
+        self.models.is_empty()
+            || known(&self.models)
+            || weaker.is_some_and(|simple| known(&simple.models))
     }
+}
+
+/// The name of a model without what OpenRouter changes: it puts the maker in front, and writes `5.6` where Anthropic writes `5-6`. The makers here are those of the agents, whose names nobody else can use there.
+fn common(model: &str) -> String {
+    let makers = ["anthropic/", "google/", "openai/"];
+    let name = makers.iter().find_map(|maker| model.strip_prefix(maker));
+    name.unwrap_or(model).replace('.', "-")
 }
 
 /// Whether a path is closed to agents. As in a `.gitignore`, a pattern covers all that is in a directory, a slash at its end means only a directory, and one with no other slash matches at any depth. Case does not matter, as it does not on many machines.
@@ -169,15 +205,52 @@ pub mod tests {
         )).unwrap()
     }
 
+    pub fn simple(label: &str) -> Simple {
+        Simple {
+            label: label.into(),
+            models: vec!["z-ai/glm-5.3".into()],
+        }
+    }
+
+    #[test]
+    fn weaker_models_get_only_simple_work() {
+        let mut policy = policy();
+        policy.models = vec!["claude-opus-5-6".into(), "gpt-6.3-astra".into()];
+        policy.simple = Some(simple("easy"));
+        policy.validate().unwrap();
+        for (model, any, easy) in [
+            ("claude-opus-5-6", true, true),
+            ("anthropic/claude-opus-5.6", true, true),
+            ("openai/gpt-6.3-astra", true, true),
+            ("someone/claude-opus-5.6", false, false),
+            ("claude-opus-5", false, false),
+            ("anthropic/claude-opus-5.6:batch", false, false),
+            ("z-ai/glm-5.3", false, true),
+            ("z-ai/glm-5.3:free", false, false),
+            ("glm-5.3", false, false),
+        ] {
+            let found = [false, true].map(|simple| policy.allows_model(model, simple));
+            assert_eq!(found, [any, easy], "{model}");
+        }
+    }
+
     #[test]
     fn mistakes_in_a_policy_are_found() {
         policy().validate().unwrap();
         type Case = (fn(&mut Policy), &'static str);
-        let cases: [Case; 8] = [
+        let cases: [Case; 10] = [
             (|p| p.label = " ".into(), "label"),
             (|p| p.environment.image = "rust:latest".into(), "digest"),
             (|p| p.workflows = vec!["main".into()], "commit"),
             (|p| p.evidence = Evidence::Attested, "attested"),
+            (|p| p.simple = Some(simple("donagent")), "simple"),
+            (
+                |p| {
+                    p.models.clear();
+                    p.simple = Some(simple("easy"));
+                },
+                "simple",
+            ),
             (|p| p.limits.minutes = 301, "limits"),
             (|p| p.limits.files = 0, "limits"),
             (|p| p.limits.pulls = Some(0), "limits"),
@@ -237,7 +310,7 @@ pub mod tests {
             ("gpt-5.5-codex-mini", false),
             ("gemini-3.8-flash", false),
         ] {
-            assert_eq!(policy.allows_model(model), expected, "{model}");
+            assert_eq!(policy.allows_model(model, false), expected, "{model}");
         }
     }
 }

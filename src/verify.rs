@@ -296,8 +296,11 @@ fn prove(
 
 /// Whether the model that answered is the one that was asked for. Providers may add a date or a version, as in `-2026-04-23`, `-001`, or `-preview`, while `-mini` or `-5` is another model.
 fn same(requested: &str, served: &str) -> bool {
+    // OpenRouter adds how it serves a model, as in `:free`, but does not always repeat it.
+    let name = |model: &'_ str| model.split(':').next().unwrap_or_default().to_owned();
+    let (requested, served) = (name(requested), name(served));
     let number = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
-    let mut parts = served.strip_prefix(requested).unwrap_or(" ").split('-');
+    let mut parts = served.strip_prefix(&requested).unwrap_or(" ").split('-');
     parts.next() == Some("")
         && parts
             .next()
@@ -331,9 +334,10 @@ fn objections(policy: &Policy, pull: &Pull, record: &Record) -> Vec<String> {
         requested, served, ..
     } in &record.usage.models
     {
-        if !policy.allows_model(requested) {
+        let simple = record.task.simple;
+        if !policy.allows_model(requested, simple) {
             reasons.push(format!("{requested} is not accepted here"));
-        } else if !policy.allows_model(served) && !same(requested, served) {
+        } else if !policy.allows_model(served, simple) && !same(requested, served) {
             reasons.push(format!("{served} answered instead of {requested}"));
         }
     }

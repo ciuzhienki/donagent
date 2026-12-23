@@ -55,6 +55,8 @@ pub struct Work {
     pub text: String,
     /// The last commit and the branch of a pull request.
     pub head: Option<(String, String)>,
+    /// Whether it has the label for simple work.
+    pub simple: bool,
 }
 
 impl Work {
@@ -104,6 +106,7 @@ pub struct Pull {
     head_ref_name: String,
     head_ref_oid: String,
     head_repository: Option<Place>,
+    labels: Nodes<Label>,
     commits: Nodes<Step>,
     review_threads: Nodes<Thread>,
     reviews: Nodes<Review>,
@@ -208,6 +211,13 @@ fn offered(issue: &Issue, label: &str) -> Result<()> {
 }
 
 impl Item {
+    fn labels(&self) -> &[Label] {
+        match self {
+            Self::Issue(issue) => &issue.labels.nodes,
+            Self::PullRequest(pull) => &pull.labels.nodes,
+        }
+    }
+
     fn number(&self) -> u64 {
         match self {
             Self::Issue(issue) => issue.number,
@@ -307,6 +317,7 @@ impl Contributor {
             title: issue.title.clone(),
             text: issue.body.clone(),
             head: None,
+            simple: false,
         })
     }
 
@@ -352,6 +363,7 @@ impl Contributor {
             title: text::clean(&pull.title),
             text,
             head: Some((pull.head_ref_oid.clone(), pull.head_ref_name.clone())),
+            simple: false,
         })
     }
 
@@ -360,6 +372,7 @@ impl Contributor {
         &self,
         items: &[Item],
         policy: &Policy,
+        model: &str,
         tried: impl Fn(&str) -> bool,
     ) -> Result<(Work, Vec<(u64, String)>)> {
         let full = self.full(policy);
@@ -376,7 +389,8 @@ impl Contributor {
         order.dedup();
         let mut skipped = Vec::new();
         for number in order {
-            let work = match items.iter().find(|item| item.number() == number) {
+            let item = items.iter().find(|item| item.number() == number);
+            let work = match item {
                 Some(Item::Issue(issue)) => match &full {
                     Some(reason) => Err(anyhow!("{reason}")),
                     None => self.issue(issue, &policy.label),
@@ -384,7 +398,20 @@ impl Contributor {
                 Some(Item::PullRequest(pull)) => self.pull(pull),
                 None => Err(anyhow!("GitHub shows no such issue or pull request")),
             };
+            let easy = |label: &str| {
+                let labels = item.map(Item::labels).unwrap_or_default();
+                labels.iter().any(|known| known.name == label)
+            };
+            let simple = policy.simple.as_ref();
+            let work = work.map(|work| Work {
+                simple: simple.is_some_and(|simple| easy(&simple.label)),
+                ..work
+            });
             let reason = match work {
+                Ok(work) if !policy.allows_model(model, work.simple) => format!(
+                    "{model} may only do simple work here, which has the label `{}`",
+                    simple.map_or("", |simple| &simple.label)
+                ),
                 Ok(work) if self.wanted.is_empty() && tried(&work.sha256()) => {
                     "a run of yours worked on it before, and it has not changed since, so name its number to try again".into()
                 }

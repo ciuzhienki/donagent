@@ -128,9 +128,21 @@ fn grouped(number: u64) -> String {
 fn offer(repository: &Repository, policy: &Policy) -> Result<String> {
     let releases = gate::releases()?.into_iter();
     let agents = releases.map(|(agent, release)| format!("{agent:?} {}", release.version));
-    let mut models: Vec<_> = policy.models.iter().map(|model| cell(model)).collect();
+    let list = |models: &[String]| -> String {
+        let models: Vec<_> = models.iter().map(|model| cell(model)).collect();
+        models.join(", ")
+    };
+    let mut models = list(&policy.models);
     if models.is_empty() {
-        models.push("any".into());
+        models.push_str("any");
+    }
+    if let Some(simple) = &policy.simple {
+        let more = list(&simple.models);
+        write!(
+            models,
+            "; with the label {} also {more}",
+            cell(&simple.label)
+        )?;
     }
     let issues = format!("https://github.com/{}/issues", repository.name_with_owner);
     let search = format!("is:issue is:open label:\"{}\"", policy.label);
@@ -143,7 +155,7 @@ fn offer(repository: &Repository, policy: &Policy) -> Result<String> {
     Ok(format!(
         "\n## What can help here\n\n- Agents: {}, each with a key or a subscription of the contributor\n- Models: {}\n- Machines: those of GitHub, in the account of the contributor\n- Work: {work}\n",
         agents.collect::<Vec<_>>().join(", "),
-        models.join(", "),
+        models,
     ))
 }
 
@@ -244,7 +256,10 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::{policy::tests::policy, record::RUNS};
+    use crate::{
+        policy::tests::{policy, simple},
+        record::RUNS,
+    };
 
     /// A pull request with one comment, whose author and editor are programs or people.
     fn pull(number: u64, author: &str, state: &str, comment: Value) -> Value {
@@ -292,7 +307,10 @@ mod tests {
         ] {
             assert!(text.contains(part), "{text}");
         }
-        (policy.open, policy.models) = (false, Vec::new());
+        policy.simple = Some(simple("easy"));
+        let text = offer(&repository, &policy).unwrap();
+        assert!(text.contains("`gpt-5.5-codex`; with the label `easy` also `z-ai/glm-5.3`\n"));
+        (policy.open, policy.models, policy.simple) = (false, Vec::new(), None);
         let text = offer(&repository, &policy).unwrap();
         assert!(text.contains("Models: any\n") && text.contains("Work: none"));
     }

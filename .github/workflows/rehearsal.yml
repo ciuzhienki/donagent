@@ -57,7 +57,7 @@ jobs:
     with:
       work: ${{ format('{0}', github.event.pull_request.number || inputs.work) }}
       agent: codex
-      model: gpt-5.5-codex
+      model: gpt-6.3-astra
       effort: low
       tokens: 300000
       rehearse: true

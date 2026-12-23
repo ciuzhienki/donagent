@@ -51,12 +51,15 @@ if ((${#wanted[@]})); then
   done
 else
   open="repo:$project is:open sort:created-asc"
-  offer="is:issue label:\"$("$directory/bin/donagent" policy "$directory/donagent.toml" | jq -r .label)\""
+  "$directory/bin/donagent" policy "$directory/donagent.toml" >"$directory/policy.json"
+  offer="is:issue label:\"$(jq -r .label "$directory/policy.json")\"" simple=$(jq -r '.simple.label // empty' "$directory/policy.json")
   searches=("is:pr author:$GITHUB_ACTOR" "$offer assignee:$GITHUB_ACTOR")
   if ((${#guest[@]})); then
     searches+=("is:issue author:$GITHUB_ACTOR")
   else
     searches+=("$offer author:$GITHUB_ACTOR" "$offer no:assignee -linked:pr" "$offer no:assignee linked:pr")
+    # Weaker models may find none of theirs among the first of all.
+    [[ -z $simple ]] || searches+=("$offer label:\"$simple\" no:assignee -linked:pr")
   fi
   for search in "${searches[@]}"; do
     ask -f operationName=Found -f "search=$open $search" | jq .data.search.nodes

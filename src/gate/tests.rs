@@ -114,7 +114,7 @@ fn a_pull_request_goes_on_from_its_last_commit() {
     ]}});
     let work = json!([{
         "__typename": "PullRequest", "number": 12, "title": "Parse empty input", "bodyText": "Returns early.", "state": "OPEN", "author": person,
-        "headRefName": "topic", "headRefOid": "c".repeat(40), "headRepository": {"databaseId": 2},
+        "headRefName": "topic", "headRefOid": "c".repeat(40), "headRepository": {"databaseId": 2}, "labels": {"nodes": []},
         "commits": {"nodes": []}, "reviewThreads": {"nodes": [thread]}, "reviews": {"nodes": []}, "comments": {"nodes": []},
     }]);
     std::fs::write(&options.work, work.to_string()).unwrap();

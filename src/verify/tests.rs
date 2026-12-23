@@ -4,6 +4,8 @@ use tempfile::TempDir;
 use super::*;
 use crate::{policy::tests::policy, record::sources};
 
+mod models;
+
 const COMMIT: &str = "cccccccccccccccccccccccccccccccccccccccc";
 const WORKFLOW_COMMIT: &str = "dddddddddddddddddddddddddddddddddddddddd";
 
@@ -454,32 +456,6 @@ fn a_second_run_can_go_on_with_a_pull_request() {
         case.write("pull.json", &mixed);
         let refused = case.grade().1 == "Not accepted: not every commit has a record";
         assert_eq!(!refused, fits, "{tree} {parents:?}");
-    }
-}
-
-#[test]
-fn a_smaller_model_is_not_the_same() {
-    for served in [
-        "gpt-5.5",
-        "gpt-5.5-2026-04-23",
-        "gpt-5.5-20260423",
-        "gpt-5.5-001",
-        "gpt-5.5-preview",
-        "gpt-5.5-preview-09-2026",
-    ] {
-        assert!(same("gpt-5.5", served), "{served}");
-    }
-    for served in [
-        "gpt-5.5-mini",
-        "gpt-5.5-2026-04-23-mini",
-        "gpt-5.5-preview-mini",
-        "gpt-5.5-5",
-        "gpt-5.50",
-        "gpt-5.5-",
-        "gpt-5",
-        "",
-    ] {
-        assert!(!same("gpt-5.5", served), "{served}");
     }
 }
 

@@ -57,6 +57,9 @@ pub struct Task {
     pub number: u64,
     /// The hash of the title and the text that the agent reads.
     pub sha256: String,
+    /// Whether it had the label for simple work.
+    #[serde(default)]
+    pub simple: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -246,23 +249,6 @@ fn summary(plan: &Plan, skipped: &[(u64, String)]) -> Result<String> {
 pub fn run(options: &Options) -> Result<()> {
     let policy = Policy::read(&options.policy)?;
     ensure!(policy.open, "this repository takes no work from agents now");
-    let items: Vec<Option<Item>> = read(&options.work)?;
-    let items: Vec<_> = items.into_iter().flatten().collect();
-    let artifacts = std::fs::read_to_string(&options.artifacts)?;
-    let tried = |task: &str| ledger::tried(artifacts.lines(), task);
-    let (work, skipped) = options.contributor.choose(&items, &policy, tried)?;
-    let hash = work.sha256();
-    let Work {
-        kind,
-        number,
-        title,
-        text,
-        head,
-    } = work;
-    let (base, branch) = head.map_or((options.base.clone(), None), |(base, branch)| {
-        (base, Some(branch))
-    });
-
     let model = options.model.trim();
     let plain = |c: char| c.is_ascii_alphanumeric() || "-._/:".contains(c);
     ensure!(
@@ -281,9 +267,27 @@ pub fn run(options: &Options) -> Result<()> {
         "a model with :online searches the web, which runs may not do"
     );
     ensure!(
-        policy.allows_model(model),
+        policy.allows_model(model, true),
         "this repository does not accept {model}"
     );
+    let items: Vec<Option<Item>> = read(&options.work)?;
+    let items: Vec<_> = items.into_iter().flatten().collect();
+    let artifacts = std::fs::read_to_string(&options.artifacts)?;
+    let tried = |task: &str| ledger::tried(artifacts.lines(), task);
+    let (work, skipped) = options.contributor.choose(&items, &policy, model, tried)?;
+    let hash = work.sha256();
+    let Work {
+        kind,
+        number,
+        title,
+        text,
+        head,
+        simple,
+    } = work;
+    let (base, branch) = head.map_or((options.base.clone(), None), |(base, branch)| {
+        (base, Some(branch))
+    });
+
     ensure!(hex(&base, 40), "the base is no commit");
 
     let spent = ledger::spent(artifacts.lines(), &options.day);
@@ -306,6 +310,7 @@ pub fn run(options: &Options) -> Result<()> {
             kind,
             number,
             sha256: hash,
+            simple,
         },
         title,
         branch,
