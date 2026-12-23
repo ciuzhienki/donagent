@@ -45,6 +45,8 @@ mise run init
 
 修改规则时，同时添加允许和拒绝两种用例。修改代理、容器或启动脚本时，先在 `tests/rehearsal/hostile` 写出对应的攻击。提交前运行 `mise run fmt` 和 `mise run ci`。
 
+贡献者的运行使用 `.github/workflows/donagent.yml` 里固定的提交号，所以改动合并后还没有生效。要发布时另开一个 PR，把这个提交号和 `.github/donagent.toml` 的 `workflows` 一起换成 `main` 上的新提交。打开着的 PR 若有旧版本的记录，先保留旧的提交号，等它们合并后再删。
+
 升级 CLI 时，在 `agents/releases.toml` 里同时更新版本、地址和校验和，再看预演结果。CLI 若使用新的请求字段或内容类型，代理会拒绝并在日志里写出名字，确认它不会联网、读取存储内容或改变计费后再放行。
 
 ## Decisions

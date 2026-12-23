@@ -7,7 +7,7 @@ label = "donagent"
 # The least evidence that a pull request needs: reported lets every pull request pass and only shows what is known, recorded asks for a run of the workflow in this repository, and attested for a signature of GitHub on an approved commit of the workflow.
 evidence = "reported"
 # The approved commits of the workflow. Without one, a signature counts as reported, since anyone could have changed the workflow that asked for it.
-workflows = []
+workflows = ["df63e657536b68ea3039ac4bcc8bab0bb6d4bcd4"]
 
 # The models that may work here, all if empty.
 models = []
