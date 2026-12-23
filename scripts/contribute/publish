@@ -29,12 +29,17 @@ fi
 
 export GIT_AUTHOR_NAME=$GITHUB_ACTOR GIT_AUTHOR_EMAIL=$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com
 export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
+# Neither the author of the issue nor the agent may turn off the checks of the project, here or in the message of a merge, which can repeat the title and the text of the pull request.
+harmless() {
+  sed -E 's/\[(skip ci|ci skip|no ci|skip actions|actions skip)\]/(\1)/gi'
+}
+title=$(harmless <<<"$title")
 commit=$(git commit-tree "$(jq -r .tree "$directory/change.json")" -p "$(plan .base)" -m "$title" -m "$agent worked on $work in $run")
 git -c credential.helper= -c credential.helper='!gh auth git-credential' push --quiet "$GITHUB_SERVER_URL/$fork.git" "$commit:refs/heads/$branch"
 
 body="## Summary
 
-$(jq --raw-output . "$directory/answer.json")
+$(jq --raw-output . "$directory/answer.json" | harmless)
 
 ## Tests
 

@@ -1,99 +1,96 @@
-# 贡献者指南
+# Guide for Contributors
 
-你出模型额度，agent 替你处理一个维护者挑好的 Issue，或继续你自己的 PR。结果以你的名义打开。
+You lend the quota of a model, and an agent works on an issue that a maintainer has chosen, or goes on with your own pull request. You open the result in your name.
 
-## 准备
+## Setup
 
-只需准备一次，之后可以用在任何公开项目上，由你在启动时决定贡献给谁。
+You do this once. After that, you can help any public project, and you choose it each time you start a run.
 
-1. Fork [Donagent](https://github.com/ciuzhienki/donagent)，在 fork 的 Actions 页面启用工作流。这个 fork 就是你的共用仓库：密钥、每天的上限和运行记录都在这里，不用在每个项目里重复设置。
-2. 到供应商后台新建一个专用密钥，设低额度和短有效期，不要用日常密钥。各家的限额入口见下表。
-3. 在共用仓库的 Settings → Environments 新建环境 `donagent`，把自己设为 Required reviewer，把 Deployment branches 限为默认分支，再把密钥存为这个环境的 secret。这样每次用到密钥前都要你点一次批准，其他分支上的工作流也拿不到它。
-4. Fork 想贡献的项目，不用启用它的 Actions。再新建一个 [fine-grained token](https://github.com/settings/personal-access-tokens/new)，只选这些 fork，权限只给 Contents 的 Read and write，设短有效期，存为同一环境的 secret `DONAGENT_FORK_TOKEN`。它用来把改动推送到 fork 的新分支。
+1. **Fork [Donagent](https://github.com/ciuzhienki/donagent)**, and enable the workflows on the Actions page of the fork. This fork holds your keys, your limit for the day, and all your runs.
+2. **Create a key** at your provider, only for this purpose, with a low limit and a short life. Never use your everyday key.
+3. **Protect the key.** In your fork of Donagent, open Settings → Environments and create the environment `donagent`. Make yourself a required reviewer, and allow only the default branch. Then add the key as a secret of this environment, under the name in the table. Each run then waits for your approval before it can use the key, and workflows on other branches never get it.
+4. **Allow the push.** Fork the project that you want to help, and leave its Actions disabled. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for these forks only, with the permission Contents: Read and write and a short life. Add it to the same environment as `DONAGENT_FORK_TOKEN`. It pushes the change to a new branch of your fork.
 
-如果项目自带 `donagent.yml`，也可以不用共用仓库：直接在项目的 fork 里做第 1 到 3 步，启动时不填 `project`，也不需要第 4 步的令牌。
-
-| 供应商 | 密钥变量名 | 在哪里设上限 |
+| Provider | Name of the Secret | Where to Set a Limit |
 | --- | --- | --- |
-| Gemini | `DONAGENT_GEMINI_KEY` | AI Studio 的项目消费上限，生效约有十分钟延迟 |
-| Anthropic | `DONAGENT_ANTHROPIC_KEY` | Console 里为单独的 workspace 设月度上限，或只充少量预付额度 |
-| OpenAI | `DONAGENT_OPENAI_KEY` | 单独的 project 或密钥的月度上限 |
-| OpenRouter | `DONAGENT_OPENROUTER_KEY` | 每个密钥可设额度、重置周期和到期时间 |
+| Gemini | `DONAGENT_GEMINI_KEY` | The spending limit of the project in AI Studio, which takes about ten minutes to apply |
+| Anthropic | `DONAGENT_ANTHROPIC_KEY` | A monthly limit for a separate workspace in the Console, or a small prepaid credit |
+| OpenAI | `DONAGENT_OPENAI_KEY` | A monthly limit for a separate project or key |
+| OpenRouter | `DONAGENT_OPENROUTER_KEY` | A limit, a reset period, and an expiry date for each key |
 
-Gemini 免费档的内容可能被用于改进产品，只适合公开仓库。
+Google may use what you send through the free tier of Gemini to improve its products, so use that only for public repositories.
 
-## 用 Claude 订阅
+If a project has its own `donagent.yml`, you can also work without a fork of Donagent. Do steps 1 to 3 in your fork of the project, and leave `project` empty when you start a run. You do not need the token of step 4.
 
-有 Pro 或更高套餐的人可以不用 API key，改用自己的订阅：
+With a Pro plan of Claude or a higher one, you can [use your subscription](claude-subscription.md) instead of an API key.
 
-1. 在自己的终端运行 `claude setup-token`，按提示在浏览器里登录。浏览器最后显示的代码不是令牌，要粘贴回终端。终端随后才会显示令牌，它以 `sk-ant-oat` 开头，只显示一次，有效期一年。令牌比较长，可能折成两行，要完整复制。
-2. 把它存为环境 `donagent` 的 secret `DONAGENT_CLAUDE_TOKEN`，不要发给任何人。
-3. 启动时 agent 选 `claude`，provider 选 `claude-subscription`。
+## Start a Run
 
-订阅不能给单次运行设限额，所以代理会读取每次响应里的套餐用量，任何一项限额的剩余比例降到 `keep` 就停止，默认给你留 5%。运行之后自己还要用 Claude 的话，把 `keep` 调高。它也不会动用另外收费的超额用量。请求逐个发出，因为要看过上一次响应才知道余量，所以至少会发出一个请求。
+1. Sync your fork of the project. Work on an issue starts from the newest commit that your fork and the project share.
+2. In your fork of Donagent, open Actions, choose Donagent, and select Run workflow. Under `project`, enter the project as `owner/name`. If your fork of it has another name, enter the name of the fork. Then choose the agent, the model, and the limits.
+3. The first job shows the plan in its summary. Read it, then approve the environment `donagent`. The agent starts only after that.
+4. If the tests pass and the change goes to another repository, the run waits for a second approval. You can download the change from the page of the run and read it first.
+5. The summary now links to the change and to the form that opens the pull request. Read the change before you open it, since you answer for it.
 
-Anthropic 的[条款](https://code.claude.com/docs/en/legal-and-compliance)允许本人用订阅运行未经修改的 Claude Code，也为此[提供了 CI 用的令牌](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)，但不允许替别人收集凭据或转让用量。因此只在自己的仓库里、由自己启动时使用。运行时，容器里的 Claude Code 只拿到假令牌，真令牌由你自己运行中的代理附加到请求上，条款没有明确提到这种做法。拿不准就用 API key。
+Only one run works at a time, and only the newest one waits behind it.
 
-## 启动
+`tokens` limits this run, and `daily-tokens` limits all runs of the day for all projects. Input, output, and cached tokens all count. The proxy reserves the worst case before each request, so a run never exceeds its limit and may stop a little early. Every request repeats what came before, so even a small change can take several hundred thousand tokens. Tokens differ in price, so set a limit in money at your provider.
 
-1. 先同步项目的 fork。处理 Issue 时，运行从 fork 与项目共有的最新提交开始。
-2. 在共用仓库的 Actions 里选 Donagent，点 Run workflow，在 `project` 填项目，例如 `owner/name`，再填 agent、模型和 token 上限。你的 fork 若改过名，就填 fork 的名字。要处理的编号可以留空，见下一节。同一时间只运行一个，排队的也只保留最新一个。
-3. 第一个任务会在摘要里列出计划。看过之后批准 `donagent` 环境，agent 才会开始。
-4. 测试通过后，如果改动要推送到另一个仓库，会再等你批准一次环境，可以先在运行页面下载改动看一遍。之后摘要里会出现改动链接和打开 PR 的链接。读一遍改动再打开 PR，你对它负责。
+If a run fails, start a new one or choose Re-run all jobs. The agent job alone cannot run again, because only the plan knows what is left of the day.
 
-`tokens` 是本次上限，`daily-tokens` 是当天所有项目、所有运行的总上限，输入、输出和缓存都计入。代理在每次请求前按最坏情况预留，所以实际用量不会超过上限，临近上限时会提前停下。每次请求都要重发之前的内容，所以小改动也可能要几十万 token，设得太低会半途而废。不同 token 的单价不同，金额上限请在供应商处设置。
+## Choose a Model
 
-运行失败后可以新开一次，或选 Re-run all jobs。若只重跑 agent 任务，它会停下并提示原因，因为只有计划任务会计算当天的余量。
+A project can limit the models. Its policy `.github/donagent.toml` lists them, and so does the end of its board. Models under `models` may do any work, while those under `simple` may only do work with a label of its own. A run with any other model stops before it uses your key.
 
-## 选模型
+`agy` only takes models that it knows itself, such as `gemini-3.8-flash`, but not `gemini-3.5-flash-lite`. It exits before the first request if it does not know the model.
 
-项目可以限定模型，名单在它的 `.github/donagent.toml` 和贡献榜末尾。名单分两档：`models` 里的不限任务，`simple` 里的只能做带指定标签的简单任务。选了不接受的模型，运行会在使用密钥之前停下。
+## Choose the Work
 
-`agy` 只能用它自己认识的模型，例如 `gemini-3.8-flash`，而 `gemini-3.5-flash-lite` 不行。遇到不认识的，它会在发出请求之前退出。
+Under `work`, list the numbers of issues or of your own pull requests, the most wanted first, as in `12 34`. A run does one thing: the first on the list that is ready. If none is ready, the run stops and says why for each of them. It never picks something else.
 
-## 先处理什么
+If you leave `work` empty, the run picks in this order:
 
-`work` 填 Issue 或 PR 的编号，按想要的先后排列，例如 `12 34`。每次运行只做一件事，取其中第一个现在能做的。一个都不能做时，运行会停下并逐个说明原因，不会换成别的。
+1. Your own pull requests with an open review thread, or with a comment of a maintainer after the last commit.
+2. Issues that you opened or that are assigned to you.
+3. Other issues, in an order that differs for each person, so that two people seldom do the same work.
 
-留空时按下面的顺序自动挑选：
+Every issue needs the label of a maintainer. A run skips issues that are assigned to someone else or that already have a pull request. It also skips work whose branch from an earlier run is still unused, so open the pull request for that branch or delete it.
 
-1. 你自己的 PR，条件是还有未解决的审查讨论，或最后一次提交之后维护者又提了意见。
-2. 你提出的或指派给你的 Issue。
-3. 其他 Issue。每个人看到的顺序不同，免得两个人做同一件事。
+A project can limit how many pull requests from agents you may have open. At the limit, a run only goes on with those. This check costs no tokens.
 
-Issue 都要有维护者加的标签。指派给别人的、已有 PR 在处理的会跳过。上次运行留下的分支还没用掉时也会跳过，打开它的 PR 或删掉分支即可。
+An agent may decide that nothing has to change. The summary then shows its reasons. A run does not pick the same work again until it changes, unless you enter its number.
 
-项目可以限制每人同时开着的 agent PR 数量。达到上限后，运行不再开始新的 Issue，只会继续你自己的 PR，等其中一个合并或关闭后恢复。这项检查在使用密钥之前完成，不花 token。
+### Go On with a Pull Request
 
-agent 有时会判断不用改，摘要里会显示它的理由。最近试过而内容没有变化的任务不会再自动选中，想再试就填它的编号。
+The agent starts from the last commit and reads the title, the description, and the open feedback. It only gets feedback from you, from maintainers, and from apps that the project installed. The words of a stranger count once you or a maintainer have replied after them in the same thread, and an edit after that needs another reply. GitHub shows maintainers who hide their membership as strangers, so reply to them in the thread. You can also write a comment with your own wishes and then enter the number of the pull request.
 
-继续一个 PR 时，agent 从它的最新提交开始，读到标题、正文和还没解决的意见。意见只取自你、维护者和项目安装的应用。陌生人在讨论里说的话，要等你或维护者在后面回复过才会采纳，之后再改动又要重新回复。维护者若隐藏了成员身份，GitHub 会把他当成陌生人，这时在那条讨论里回一句就行。你也可以先在 PR 里评论写明要求，再用编号指定这个 PR。
+The change goes to a new branch. The link in the summary opens a pull request against your original branch. Merge it, and the change joins the original pull request together with its record. Then delete the new branch, and resolve the threads that the change answers.
 
-改动会放在新分支里。摘要中的链接会打开一个指向你原分支的 PR，合并它，改动就进入原来的 PR，并带着自己的记录。最后删掉新分支，把已处理的讨论标为已解决。
+## Help a Project without a Policy
 
-## 项目没有接入 Donagent
+A project does not have to add any file. You bring the rules yourself:
 
-项目里一个文件都不用加，由你自己准备：
+1. On the default branch of your fork of Donagent, create `.github/donagent/<owner>/<name>.toml` for the project. Describe the environment for the tests, as in the [guide for maintainers](maintainers.md#write-the-policy).
+2. Set `label` to the label with which the project asks for help, such as `help wanted`.
+3. Start a run, and enter the project under `project`.
 
-1. 在共用仓库的默认分支上新建 `.github/donagent/<owner>/<name>.toml`，写明测试环境，写法见[维护者指南](maintainers.md#接入)。每个项目一个文件。
-2. 把 `label` 写成项目征集外部帮助用的标签，例如 `help wanted`。
-3. 按上文启动，`project` 填这个项目。
+This file stays in your repository. The agent starts from the commit of the project, so the file never shows up in a pull request.
 
-这个文件只留在你的共用仓库里。agent 从项目自己的提交开始工作，所以 PR 里不会出现它。
+Such a project has not said that it welcomes agents, so a run is more careful. With an empty `work`, it only picks your own pull requests, issues that you opened, and issues that have the label and are assigned to you. Any other issue needs both the label and its number under `work`. First check in the rules of the project whether it accepts code that AI wrote.
 
-这样的项目没有表示过欢迎 agent，所以范围更窄。留空 `work` 时，只会挑你自己的 PR、你提出的 Issue，以及带有上述标签并指派给你的 Issue。别人提出的 Issue 除了要有标签，还要由你填写编号。动手前先看项目的贡献规则是否接受 AI 写的代码。
+Once the project adds a policy, that one applies, and runs under your rules no longer count as evidence.
 
-项目以后若加入自己的 `.github/donagent.toml`，就以项目的为准，按你的规则完成的运行不再算作证据。
+## Where Your Secrets Go
 
-## 你的密钥会经过哪里
+Only the proxy in your run gets the key. It connects to the official address of the provider alone, and only lets requests through that generate or count tokens. It refuses what could leak content or raise the price, such as web searches, remote files, and priority service. Images may go along with a request, but documents and recordings may not, because even a small file can count for many tokens. The container of the agent has no network and only sees a placeholder.
 
-密钥或令牌只交给工作流里的代理进程。代理只连接所选供应商的官方域名，只放行生成内容和计数两类请求，并拒绝联网搜索、远程文件、优先计费等会外泄内容或抬高费用的选项。图片可以随请求发送，文档和音视频不行，因为很小的文件也可能折算成大量 token。agent 的容器没有网络，里面只有一个假密钥。
+`DONAGENT_FORK_TOKEN` goes only to the steps that check the access and push the change. Neither runs code from the agent.
 
-需要留意的地方：
+Keep these rules:
 
-- `DONAGENT_FORK_TOKEN` 只用于推送改动，不会进入 agent 的容器。推送会触发 fork 里已启用的工作流，它们会运行 agent 写的代码，所以不要在项目的 fork 里启用 Actions，也不要在那里存 secret。
-- 不要给运行 Donagent 的仓库添加协作者，他们可以改工作流并读取 secret。
-- 不要给它添加自托管机器，也不要在 PR 合并前删除运行记录，否则记录不算数。
-- 同步 fork 会带来项目的新工作流。环境的批准步骤就是为此准备的：只批准由 Donagent 触发、且计划与你填写一致的运行。
-- 工作流用完整的提交号引用 Donagent。版本变动时先看差异再批准。项目可能只认可某个提交，这时运行会在花费 token 之前停下，并给出要写进你的 `donagent.yml` 的提交号。
-- 用完后删除密钥。
+- **Leave Actions disabled in your forks of projects, and store no secrets there.** A push starts the workflows of a fork, and those would run code that the agent wrote.
+- **Add no collaborators** to the repository that runs Donagent. They could change the workflow and read your secrets.
+- **Add no self-hosted runners** to it, and keep the runs until the pull request is merged. Otherwise the record does not count.
+- **Read before you approve.** Only approve a run that Donagent started and whose plan matches what you entered. A sync of your fork can bring new workflows.
+- **Watch the version.** The workflow names Donagent by a full commit. Read the difference before you approve a new one. If a project accepts only another commit, the run stops before it costs tokens and tells you which one to put in your `donagent.yml`.
+- **Delete the key and the token** when you no longer need them.

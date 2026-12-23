@@ -1,41 +1,45 @@
-# 安全说明
+# Security Notes
 
-## 报告漏洞
+## Report a Vulnerability
 
-请在仓库的 Security 页面点 Report a vulnerability 私下报告，不要开公开的 Issue 或 PR。怀疑密钥已经泄漏时，先到供应商处吊销它。
+Choose Report a vulnerability on the Security page of the repository. Do not open a public issue or pull request. If a key may have leaked, revoke it at the provider first.
 
-## 谁信任谁
+## Who Could Do What
 
-| 角色 | 可能做的坏事 | 应对 |
+| Who | What They Might Try | What Stops It |
 | --- | --- | --- |
-| 贡献者 | 谎报模型、用量或测试结果 | 这些事实由固定工作流写入，经 GitHub 签名。签名里含工作流的提交号，未认可的版本不算数 |
-| 贡献者 | 让一部分任务跑在自己的机器上 | 签名只能说明最后一个任务的机器，所以核验时还会向 GitHub 查询整次运行，有任何任务不在 GitHub 的机器上就不算数 |
-| 贡献者 | 在同一次运行里另加任务，替换中间产物 | 事实经任务输出传递，产物按哈希核对 |
-| 贡献者 | 趁项目还没有规则，自己定一个总能通过的测试 | 记录写明规则来自贡献者，项目有了自己的规则后，这种记录不算数 |
-| Issue 作者 | 把指令藏在注释里，或在放行后改写 | agent 只拿到页面上显示的文字，含隐藏字符或在加标签后改动过的 Issue 不会运行 |
-| 陌生人 | 在贡献者的 PR 里留言，指使 agent | 只采纳作者、维护者和已安装应用的意见，并去掉隐藏字符。陌生人的话要等作者或维护者在同一讨论里回复之后才采纳。只有作者本人能让 agent 继续一个 PR |
-| 贡献者 | 用合并提交撤销项目或前一次运行的改动 | 合并提交只有在保留全部已有工作时才不需要记录，其余都按没有记录处理 |
-| agent，或 Issue 中的恶意指令 | 偷密钥、超额使用、联网外传 | 容器没有网络和特权，唯一出口是代理。代理限定域名、接口、模型、字段和总用量，内容只放行文字、工具调用和图片 |
-| agent | 用文件攻击读取它们的机器 | 用 agent 接触不到的 Git 仓库和配置重新计算改动，拒绝链接、子仓库、隐藏字符、疑似凭据和受保护路径 |
-| agent | 让测试任务外传内容 | 可联网的 `setup` 在应用改动前执行，测试断网运行，所以改动不能新增依赖 |
-| agent | 借推送改动用的令牌写入别的仓库 | 令牌只交给检查权限和推送的步骤，这两步不运行 agent 写的代码。令牌限定仓库，只能写内容，推送前要本人批准 |
-| 任何人 | 用大量无效的 PR 耗尽维护者的时间和审查额度 | GitHub 限制每人打开的 PR 数，Intake 在核验前关闭并锁定黑名单里的人的 PR，云端审查只在证据通过后由人触发，见[维护者指南](maintainers.md#防止滥用) |
-| 目标项目 | 换掉工作流，读取贡献者的密钥 | 密钥放在需要本人批准的环境里，见[贡献者指南](contributors.md) |
+| Contributor | Lie about the model, the tokens, or the tests | The fixed workflow writes these facts, and GitHub signs them together with the commit of the workflow. Other commits do not count |
+| Contributor | Run some of the jobs on their own machine | The signature only covers the last job, so Intake asks GitHub about every job of the run. One machine outside GitHub is enough to refuse the record |
+| Contributor | Add a job to the run that replaces its files | Facts pass through the outputs of jobs, and files are checked against their hash |
+| Contributor | Set easy rules for a project that has none | The record says that the rules came from the contributor, and does not count once the project has its own |
+| Contributor | Undo the work of others with a merge commit | A merge needs no record only if it keeps all the work that was there |
+| Author of an issue | Hide instructions, or change the issue after a maintainer offered it | The agent only gets text that the page shows. A run refuses hidden characters and any later change |
+| Author of an issue, or an agent | Turn off the checks of the project with words such as `[skip ci]` | The commit and the text for the pull request get the words without their effect |
+| Stranger | Instruct the agent in a comment | Only the author, maintainers, and installed apps are heard. The words of others count once one of these has replied after them |
+| Agent, or an issue that misleads it | Steal the key, spend too much, or send data out | The container has no network and no privileges. The proxy is the only way out, and it limits the address, the requests, the model, the fields, the kinds of content, and the total use |
+| Agent | Attack the machine that reads its files | A Git repository that the agent never saw computes the change. Links, submodules, hidden characters, likely credentials, and closed paths are refused |
+| Agent | Send data out through the tests | `setup` has network access but runs before the change is there. The tests have the change but no network, so a change cannot add a dependency |
+| Agent | Write to other repositories with the token for the push | Only the steps that check the access and push the change get the token, and they run no code from the agent. The token covers chosen repositories and only their contents, and a person approves the push |
+| Project | Change its workflow to read the keys of contributors | The keys are in an environment that asks the contributor first, as the [guide for contributors](contributors.md) explains |
+| Anyone | Wear out maintainers and reviewers with useless work | GitHub limits open pull requests, Intake keeps out blocked people before it checks anything, and people decide when a cloud review runs. See the [guide to abuse](moderation.md) |
+| Anyone | Talk Codex into blocking someone else | Codex can only block the author of the pull request that it reviews, and nobody with write access or merged work. Removing a label lifts the block |
 
-仓库里的预演工作流会让一个恶意脚本代替 agent，逐项尝试上面的攻击，也会让三种真实的 CLI 连接模拟供应商走完整个流程。
+The Rehearsal workflow puts a hostile script in the place of an agent and lets it try the attacks on the container and the proxy. It also runs the three real agents against a stand-in for the provider.
 
-## 记录里有什么
+## What a Record Contains
 
-记录对应一个改动，而不是某个提交。它的标识是目标仓库编号、基准提交和结果文件树的哈希，任何人都能从 PR 的提交重新算出。记录包含 Issue 或 PR 的编号、任务文字的哈希、agent 版本、供应商返回的模型名、输入与输出 token、测试命令和结果、运行编号与启动者。
+A record belongs to a change, not to a commit. Its name is a hash of the number of the project, the commit that the work started from, and the resulting tree of files, so anyone can compute it from the pull request. It holds the number of the issue or pull request, a hash of the task, the version of the agent, the model that the provider named, the tokens, the command and result of the tests, and the run with the person who started it.
 
-## 已知缺口
+## Known Gaps
 
-- 模型名和用量以供应商的响应为准。供应商自己换模型时无法察觉。
-- 上限按 token 计，不按金额计。缓存写入和长上下文的单价可能更高，金额上限要在供应商处设置。
-- 订阅的余量来自供应商的响应，请求逐个发出，所以最后一个请求可能让用量略微越过 `keep` 的界线。订阅令牌一年内有效，权限比限额密钥大，所以更要限制谁能用到它。
-- 容器逃逸或 GitHub 机器本身被攻破不在防护范围内，所以密钥应当低额、短期、专用。
-- 改动可以削弱测试再通过测试。把关键测试加入 `deny`，并在审查时留意测试文件。
-- 贡献者可以删除自己仓库里的签名和运行记录，GitHub 默认也只保留运行记录 90 天，所以要在合并前核验。结论写在 PR 的评论里，会长期保留。
-- 没有记录的 PR 默认按普通 PR 对待，所以有人不用 Donagent、也不说明时，看不出是 agent 做的。项目可以把 `ordinary` 设为 `false`，只接收有记录的 PR。
-- `limits.pulls` 只在运行开始时检查已打开的 PR。有人可以先运行几次，攒下分支后再一起打开 PR，维护者可以直接关闭多出的部分。
-- `recorded` 只适合成员互信的仓库，有写权限的人可以伪造。
+- **Models.** The model and the tokens are what the provider reports. Donagent cannot tell if a provider swaps a model.
+- **Cost.** Limits count tokens, not money. Writes to a cache and long contexts can cost more, so set a limit in money at the provider.
+- **Subscriptions.** Only a reply tells what is left of a plan, so the last request can go slightly past `keep`. The token is valid for a year and can do more than a key with a limit, so protect it well.
+- **Machines.** Nothing here protects against an escape from the container or a break-in at GitHub. Use keys with a low limit, a short life, and no other purpose.
+- **Tests.** A change can weaken a test and then pass it. Add important tests to `deny`, and look closely at changes to tests.
+- **Workflows of forks.** A push with `DONAGENT_FORK_TOKEN` starts the workflows that are enabled in that fork, and they would run code from the agent. Leave Actions disabled there.
+- **Evidence that disappears.** Contributors can delete their signatures and runs, and GitHub keeps runs for only 90 days by default. Check the evidence before the merge. The comment on the pull request stays.
+- **Undeclared agents.** A pull request without a record looks like any other. Set `ordinary = false` to accept only work with a record.
+- **Limits on pull requests.** `limits.pulls` counts what is open when a run starts. Someone can collect branches and then open many pull requests at once, which the limit of GitHub prevents.
+- **Private repositories.** `recorded` can be forged by anyone who can write to the repository, so use it only among people who trust each other.
+- **Codex.** It can be misled by the text that it reviews, and it reads `AGENTS.md` like any other file. Its verdict helps to sort out abuse, but does not replace a review.
