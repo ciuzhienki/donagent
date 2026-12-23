@@ -119,6 +119,22 @@ agent 工作期间看不到已用的 token，只能看到这次运行的上限�
 
 通过只说明来源可信。改动是否正确、是否需要，仍要人工判断，也可以请 Codex 或 Claude 的云端审查做第一遍检查。云端审查消耗你自己的额度，所以建议关掉自动审查，等 `donagent/evidence` 通过后，再对值得看的 PR 评论 `@codex review`。
 
+## 防止滥用
+
+有人可能用大量账号或无效的 PR 消耗你的时间和云端审查额度。按下面的顺序设防，越靠前越省事：
+
+| 层次 | 做法 | 挡住什么 |
+| --- | --- | --- |
+| 打开 PR 之前 | 仓库 Settings 的 Interaction limits 里设 [Pull request limits](https://docs.github.com/en/communities/moderating-comments-and-conversations/limiting-interactions-in-your-repository)，例如每人最多 2 个，草稿也计入，只豁免合并过 PR 的人 | 一个人开很多 PR。只对公开仓库有效 |
+| 打开 PR 之前 | 在 GitHub 上[屏蔽账号](https://docs.github.com/en/communities/maintaining-your-safety-on-github/blocking-a-user-from-your-personal-account) | 这个人的 Issue、PR 和评论 |
+| 核验之前 | 把登录名或账号编号写进仓库变量 `DONAGENT_BLOCKED`，用空格或逗号分开 | Intake 会立即关闭并锁定他们新开或改动的 Issue 和 PR，不编译也不核验 |
+| 云端审查之前 | 关掉自动审查，只对 `donagent/evidence` 通过的 PR 请求审查。公开仓库把 `evidence` 设为 `attested`，需要时把 `ordinary` 设为 `false` | 伪造的模型、用量和测试结果，以及没有记录的 PR |
+| 遭到围攻时 | 用 Interaction limits 临时只允许以前的贡献者参与，并把 `open` 改为 `false` | 大量新账号 |
+
+`DONAGENT_BLOCKED` 在 Settings → Secrets and variables → Actions → Variables 里设置，改完立即生效，不用提交代码，也不会公开。账号编号在改名后不变，可以从 `https://api.github.com/users/<login>` 的 `id` 查到。检查 Issue 要在 `on` 里有 `issues`。它适合没有权限屏蔽账号的维护者，或想先由 Donagent 处理的情况；能在 GitHub 上屏蔽时，优先屏蔽。
+
+黑名单挡不住不断换账号的人，所以还要靠 PR 数量限制和证据要求。`attested` 的记录必须真的花掉 token 才能得到，这会让批量攻击变贵，但不能保证改动有用。
+
 ## 逐步放开
 
 建议从 `evidence = "attested"`、较小的 `limits` 和较长的 `deny` 开始。积累一段时间的合并记录后，再放宽行数、模型和路径。审不过来时先调小 `pulls`：达到上限的人不能再开始新的 Issue，但仍可按审查意见继续自己的 PR。
