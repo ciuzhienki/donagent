@@ -283,6 +283,12 @@ fn text_and_boards_are_checked_from_files() {
 
 #[test]
 fn blocked_people_are_shut_out() {
+    // The image in which agents work has no jq. Their changes cannot reach this script, and CI has it.
+    if Command::new("jq").arg("--version").output().is_err() {
+        assert!(std::env::var_os("CI").is_none(), "jq is missing");
+        eprintln!("skipped, since jq is missing");
+        return;
+    }
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     // This stands in for the program of GitHub. It writes down each change, and answers the questions from files.

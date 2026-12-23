@@ -3,7 +3,7 @@ name: Rehearsal
 
 on:
   pull_request:
-    paths: [".github/workflows/contribute.yml", ".github/workflows/rehearsal.yml", agents/**, crates/**, scripts/contribute/**, scripts/rehearse, src/**, tests/rehearsal/**, Cargo.*]
+    paths: [".github/workflows/contribute.yml", ".github/workflows/rehearsal.yml", agents/**, crates/**, scripts/contribute/**, scripts/rehearse, src/**, tests/**, Cargo.*]
   workflow_dispatch:
     inputs:
       work:
