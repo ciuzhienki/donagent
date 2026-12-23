@@ -188,6 +188,7 @@ fn start(home: &Path, provider: &str, limits: [&str; 2], port: u16, key: &str) -
             "m",
             "--tokens",
             limits[0],
+            "--keep=20",
             "--requests",
             limits[1],
         ])
