@@ -272,6 +272,14 @@ pub fn run(options: &Options) -> Result<()> {
             && !model.starts_with('-'),
         "this is no name of a model"
     );
+    // OpenRouter reads this part of a name as a wish for a web search, which leaves the sandbox and costs extra.
+    ensure!(
+        !model
+            .split(':')
+            .skip(1)
+            .any(|part| part.eq_ignore_ascii_case("online")),
+        "a model with :online searches the web, which runs may not do"
+    );
     ensure!(
         policy.allows_model(model),
         "this repository does not accept {model}"

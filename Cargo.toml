@@ -4,7 +4,7 @@ version.workspace = true
 edition = "2024"
 license = "MIT"
 readme = "README.md"
-description = "Donagent coordinates volunteer agents and test runners across GitHub projects."
+description = "Donagent lets maintainers accept work from the agents of strangers, with proof of the model and its token use."
 
 [dependencies]
 anyhow = "1.0.105"
