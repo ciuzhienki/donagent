@@ -1,4 +1,4 @@
-# Work for an agent. Named asks for one number, and Found for what a search finds.
+# Work for an agent. Named asks for one number, Found for what a search finds, and Waiting for the branches of pull requests.
 query Named($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issueOrPullRequest(number: $number) { __typename ...Offer ...Own }
@@ -8,6 +8,12 @@ query Named($owner: String!, $name: String!, $number: Int!) {
 query Found($search: String!) {
   search(type: ISSUE, first: 20, query: $search) {
     nodes { __typename ...Offer ...Own }
+  }
+}
+
+query Waiting($search: String!) {
+  search(type: ISSUE, first: 100, query: $search) {
+    nodes { ... on PullRequest { headRefName } }
   }
 }
 

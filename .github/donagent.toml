@@ -50,6 +50,8 @@ deny = [
 files = 10
 lines = 400
 minutes = 30
+# How many open pull requests from agents one contributor may have before a run starts on another issue.
+pulls = 3
 
 [environment]
 image = "rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f"

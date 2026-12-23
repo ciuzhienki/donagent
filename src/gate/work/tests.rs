@@ -2,6 +2,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::*;
+use crate::policy::tests::policy;
 
 mod feedback;
 
@@ -48,6 +49,7 @@ fn pull(number: u64) -> Value {
 }
 
 struct Setup {
+    policy: Policy,
     home: TempDir,
     contributor: Contributor,
 }
@@ -58,11 +60,13 @@ impl Setup {
         let branches = home.path().join("branches.txt");
         std::fs::write(&branches, "").unwrap();
         Self {
+            policy: policy(),
             contributor: Contributor {
                 wanted: wanted.to_vec(),
                 actor_id: ME,
                 own_id: 2,
                 branches,
+                waiting: 0,
                 rehearse: false,
                 guest: false,
             },
@@ -80,7 +84,7 @@ impl Setup {
         let artifacts = std::fs::read_to_string(self.home.path().join("tried.txt"));
         let artifacts = artifacts.unwrap_or_default();
         let tried = |task: &str| artifacts.contains(task);
-        self.contributor.choose(&items, "donagent", tried)
+        self.contributor.choose(&items, &self.policy, tried)
     }
 
     /// The number of the work, or the reasons why there is none.
@@ -88,6 +92,26 @@ impl Setup {
         let work = self.choose(items).map(|(work, _)| work.number);
         work.map_err(|error| error.to_string())
     }
+}
+
+#[test]
+fn new_issues_wait_while_a_contributor_has_enough_open() {
+    let mut setup = Setup::new(&[]);
+    setup.contributor.waiting = 2;
+    assert_eq!(setup.pick(&[issue(7)]), Ok(7), "no limit");
+    setup.policy.limits.pulls = Some(3);
+    assert_eq!(setup.pick(&[issue(7)]), Ok(7), "below the limit");
+    setup.policy.limits.pulls = Some(2);
+    // Their own pull requests still get answers.
+    assert_eq!(setup.pick(&[issue(7), pull(9)]), Ok(9));
+    let reasons = setup.pick(&[issue(7), issue(8)]).unwrap_err();
+    assert_eq!(reasons.matches("2 open pull requests").count(), 1);
+    setup.contributor.wanted = vec![7, 9];
+    let (work, skipped) = setup.choose(&[issue(7), pull(9)]).unwrap();
+    assert_eq!((work.number, skipped[0].0), (9, 7));
+    assert!(skipped[0].1.contains("wait for a review"));
+    setup.contributor.rehearse = true;
+    assert_eq!(setup.pick(&[issue(7)]), Ok(7), "a rehearsal");
 }
 
 #[test]

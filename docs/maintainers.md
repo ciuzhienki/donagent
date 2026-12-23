@@ -26,7 +26,7 @@ Donagent 不改动项目的代码，也不需要安装 GitHub App。只添加用
 | `models` | 接受的模型，可用 `*` 结尾，留空表示不限 |
 | `deny` | agent 不能改的路径，写法与 `.gitignore` 相近但没有通配符：末尾的 `/` 表示只指目录，其余位置没有 `/` 时匹配任意深度，开头加 `/` 则限于根目录。不区分大小写。`.github/`、`.gitattributes` 和 `.gitmodules` 总是禁止 |
 | `board` | 用作贡献榜的 Issue 编号，可不填 |
-| `limits` | 改动的文件数、行数，以及 agent 和测试各自的最长分钟数 |
+| `limits` | 改动的文件数 `files`、行数 `lines`，agent 和测试各自的最长分钟数 `minutes`，以及每人可以同时开着几个 agent 的 PR（`pulls`，可不填，表示不限） |
 | `environment` | 带摘要的镜像、可联网的 `setup`、断网运行的 `test` 和环境变量 |
 
 再添加两个工作流。`donagent.yml` 可照抄[本仓库的版本](../.github/workflows/donagent.yml)，把 `uses` 换成下面的写法，`<commit>` 用完整的提交号：
@@ -89,4 +89,4 @@ jobs:
 
 ## 逐步放开
 
-建议从 `evidence = "attested"`、较小的 `limits` 和较长的 `deny` 开始。积累一段时间的合并记录后，再放宽行数、模型和路径。
+建议从 `evidence = "attested"`、较小的 `limits` 和较长的 `deny` 开始。积累一段时间的合并记录后，再放宽行数、模型和路径。审不过来时先调小 `pulls`：达到上限的人不能再开始新的 Issue，但仍可按审查意见继续自己的 PR。
