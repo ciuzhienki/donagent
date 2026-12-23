@@ -63,7 +63,7 @@ else
   done
 fi | jq --slurp 'add // []' >"$directory/work.json"
 # Runs name their branches, so this finds their work in a project without Intake too.
-waiting=$(ask -f operationName=Waiting -f "search=repo:$project is:pr is:open author:$GITHUB_ACTOR" --jq '[.data.search.nodes[] | select(.headRefName | startswith("donagent/issue-"))] | length')
+waiting=$(ask --paginate -f operationName=Waiting -f "search=repo:$project is:pr is:open author:$GITHUB_ACTOR" --jq '.data.search.nodes[].headRefName | select(startswith("donagent/issue-"))' | wc --lines)
 gh api --paginate "repos/$own/git/matching-refs/heads/donagent/" --jq '.[] | "\(.object.sha) \(.ref | ltrimstr("refs/heads/"))"' >"$directory/branches.txt"
 
 # What the other runs of the day used, and the tasks of those that did not succeed, by the names of their artifacts. A run that starts again, which GitHub allows for 30 days, keeps the date of its creation.
