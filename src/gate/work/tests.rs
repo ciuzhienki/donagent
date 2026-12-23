@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::*;
-use crate::policy::tests::policy;
+use crate::policy::tests::{policy, simple};
 
 mod feedback;
 
@@ -42,7 +42,7 @@ fn thread(login: &str, id: u64, association: &str) -> Value {
 fn pull(number: u64) -> Value {
     json!({
         "__typename": "PullRequest", "number": number, "title": "Fix empty input", "bodyText": "Summary\nReturns early.", "state": "OPEN",
-        "author": person("me", ME), "headRefName": "donagent/issue-7-1", "headRefOid": "c".repeat(40), "headRepository": {"databaseId": 2},
+        "author": person("me", ME), "headRefName": "donagent/issue-7-1", "headRefOid": "c".repeat(40), "headRepository": {"databaseId": 2}, "labels": {"nodes": []},
         "commits": {"nodes": [{"commit": {"oid": "c".repeat(40), "committedDate": LAST}}]},
         "reviewThreads": {"nodes": [thread("maintainer", 5, "MEMBER")]}, "reviews": {"nodes": []}, "comments": {"nodes": []},
     })
@@ -50,6 +50,7 @@ fn pull(number: u64) -> Value {
 
 struct Setup {
     policy: Policy,
+    model: &'static str,
     home: TempDir,
     contributor: Contributor,
 }
@@ -61,6 +62,7 @@ impl Setup {
         std::fs::write(&branches, "").unwrap();
         Self {
             policy: policy(),
+            model: "gemini-4-neon",
             contributor: Contributor {
                 wanted: wanted.to_vec(),
                 actor_id: ME,
@@ -84,7 +86,8 @@ impl Setup {
         let artifacts = std::fs::read_to_string(self.home.path().join("tried.txt"));
         let artifacts = artifacts.unwrap_or_default();
         let tried = |task: &str| artifacts.contains(task);
-        self.contributor.choose(&items, &self.policy, tried)
+        self.contributor
+            .choose(&items, &self.policy, self.model, tried)
     }
 
     /// The number of the work, or the reasons why there is none.
@@ -92,6 +95,28 @@ impl Setup {
         let work = self.choose(items).map(|(work, _)| work.number);
         work.map_err(|error| error.to_string())
     }
+}
+
+#[test]
+fn weaker_models_find_only_work_with_the_label() {
+    let mut setup = Setup::new(&[]);
+    setup.policy.simple = Some(simple("easy"));
+    let mut easy = issue(8);
+    let labels = easy["labels"]["nodes"].as_array_mut().unwrap();
+    labels.push(json!({"name": "easy"}));
+    let items = [issue(7), easy, pull(9)];
+    assert_eq!(setup.pick(&items), Ok(9));
+    setup.model = "z-ai/glm-5.3";
+    let (work, skipped) = setup.choose(&items).unwrap();
+    assert!(work.number == 8 && work.simple);
+    assert!(skipped[0].0 == 9 && skipped[0].1.contains("label `easy`"));
+    let mut own = pull(9);
+    own["labels"]["nodes"] = json!([{"name": "easy"}]);
+    assert_eq!(setup.pick(&[own]), Ok(9));
+    // An offer is needed as for any other issue.
+    let mut other = issue(8);
+    other["labels"]["nodes"] = json!([{"name": "easy"}]);
+    assert!(setup.pick(&[other]).unwrap_err().contains("no label"));
 }
 
 #[test]

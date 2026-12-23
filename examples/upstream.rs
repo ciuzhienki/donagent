@@ -38,6 +38,7 @@ fn ran(body: &Value) -> bool {
         "\"functionResponse\"",
         "\"tool_result\"",
         "\"function_call_output\"",
+        "\"custom_tool_call_output\"",
     ]
     .iter()
     .any(|kind| text.contains(kind))
@@ -86,6 +87,13 @@ fn messages(command: &str, body: &Value, model: &str) -> Response {
 fn responses(command: &str, body: &Value, model: &str) -> Response {
     let item = if ran(body) {
         json!({"type": "message", "id": "msg_1", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "Finished.", "annotations": []}]})
+    } else if body.to_string().contains("\"additional_tools\"") {
+        // GPT-6 calls the shell from a line of JavaScript.
+        let input = format!(
+            "text(await tools.exec_command({}))",
+            json!({"cmd": command})
+        );
+        json!({"type": "custom_tool_call", "id": "ctc_1", "call_id": "call_1", "namespace": "functions", "name": "exec", "input": input, "status": "completed"})
     } else {
         let arguments = json!({"cmd": command}).to_string();
         json!({"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "exec_command", "arguments": arguments, "status": "completed"})

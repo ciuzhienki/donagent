@@ -114,7 +114,7 @@ fn a_pull_request_goes_on_from_its_last_commit() {
     ]}});
     let work = json!([{
         "__typename": "PullRequest", "number": 12, "title": "Parse empty input", "bodyText": "Returns early.", "state": "OPEN", "author": person,
-        "headRefName": "topic", "headRefOid": "c".repeat(40), "headRepository": {"databaseId": 2},
+        "headRefName": "topic", "headRefOid": "c".repeat(40), "headRepository": {"databaseId": 2}, "labels": {"nodes": []},
         "commits": {"nodes": []}, "reviewThreads": {"nodes": [thread]}, "reviews": {"nodes": []}, "comments": {"nodes": []},
     }]);
     std::fs::write(&options.work, work.to_string()).unwrap();
@@ -194,7 +194,9 @@ fn every_agent_has_a_release_and_a_provider() {
     ] {
         assert_eq!(agent.provider(wanted).unwrap(), provider);
         let release = agent.release().unwrap();
-        assert!(release.url.starts_with("https://") && hex(&release.sha256, 64));
+        for download in std::iter::once(&release.program).chain(release.helpers.values()) {
+            assert!(download.url.starts_with("https://") && hex(&download.sha256, 64));
+        }
     }
     assert!(Agent::Codex.provider(Some(Provider::Subscription)).is_err());
 }

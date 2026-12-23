@@ -33,9 +33,11 @@ git -c init.defaultBranch=main -C "$directory/files" init --quiet
 git -C "$directory/files" add --all
 git -C "$directory/files" -c user.name=Donagent -c user.email=donagent@localhost commit --quiet --no-verify --message 'Start'
 
+programs=()
+for program in "$directory"/agent/*; do programs+=("$program:/donagent/${program##*/}"); done
 code=0
 "$here/container" "$directory" none "$directory/proxy:/donagent/proxy" "$directory/bin/donagent-relay:/donagent/relay" \
-  "$launch:/donagent/launch" "$directory/agent/cli:/donagent/cli" -- \
+  "$launch:/donagent/launch" "${programs[@]}" -- \
   /donagent/relay /donagent/proxy/socket 4180 /donagent/launch /donagent/cli "$(plan .model)" "$(plan .effort)" "$(plan .prompt)" "$(plan .provider)" \
   >"$directory/answer.txt" 2>"$directory/agent.log" || code=$?
 kill -TERM "$proxy" || true

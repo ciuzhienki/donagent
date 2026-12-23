@@ -46,6 +46,7 @@ fragment Own on PullRequest {
   headRefName
   headRefOid
   headRepository { databaseId }
+  labels(first: 100) { nodes { name } }
   commits(last: 100) { nodes { commit { oid committedDate } } }
   reviewThreads(last: 50) {
     nodes {

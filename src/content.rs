@@ -1,7 +1,7 @@
 //! What a request may show to a model: text, the calls and the results of tools, and images inside the request. The provider would fetch links and stored files, which leaves the sandbox. Documents and recordings can count for many more tokens than they have bytes.
 use serde_json::{Map, Value};
 
-use crate::provider::Wire;
+use crate::provider::{self, Wire};
 
 /// More tokens than any provider counts for one image, since they all scale large images down.
 const IMAGE: u64 = 16_384;
@@ -87,6 +87,14 @@ fn responses(object: &Map<String, Value>) -> Result<u64, String> {
         | "local_shell_call_output"
         | "tool_search_call"
         | "tool_search_output" => Ok(0),
+        // GPT-6 gets its tools here rather than in a field of the request, and the same rules hold for them.
+        "additional_tools" => {
+            let known = ["id", "role", "tools", "type"];
+            if let Some(key) = object.keys().find(|key| !known.contains(&key.as_str())) {
+                return Err(unknown(key));
+            }
+            provider::tools(Wire::Responses, object.get("tools")).map(|()| 0)
+        }
         "message" | "agent_message" => walk(Wire::Responses, object.get("content")),
         "function_call_output" | "custom_tool_call_output" => {
             walk(Wire::Responses, object.get("output"))
@@ -168,6 +176,9 @@ mod tests {
                 json!({
                     "instructions": "x",
                     "input": [
+                        {"type": "additional_tools", "id": "x", "role": "developer", "tools": [
+                            {"type": "namespace", "name": "functions", "description": "x", "tools": [{"type": "custom", "name": "exec"}, {"type": "function", "name": "wait"}]},
+                        ]},
                         {"role": "user", "content": "x"},
                         {"type": "message", "content": [{"type": "input_text", "text": "x"}, {"type": "input_image", "image_url": "data:image/png;base64,"}]},
                         {"type": "reasoning", "summary": [], "encrypted_content": "x"},
@@ -247,6 +258,28 @@ mod tests {
                 "item_reference",
             ),
             (Wire::Responses, item(json!({"id": "x"})), "without a type"),
+            (
+                Wire::Responses,
+                item(json!({"type": "additional_tools", "tools": [{"type": "web_search"}]})),
+                "only tools that the agent runs itself",
+            ),
+            (
+                Wire::Responses,
+                item(
+                    json!({"type": "additional_tools", "tools": [{"type": "namespace", "tools": [{"type": "mcp", "server_url": link}]}]}),
+                ),
+                "only tools that the agent runs itself",
+            ),
+            (
+                Wire::Responses,
+                item(json!({"type": "additional_tools", "tools": [], "server_url": link})),
+                "server_url",
+            ),
+            (
+                Wire::Responses,
+                item(json!({"type": "additional_tools"})),
+                "not a list",
+            ),
             (
                 Wire::Messages,
                 block(json!({"source": {"type": "url"}})),
