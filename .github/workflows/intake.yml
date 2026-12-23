@@ -42,8 +42,12 @@ jobs:
           path: tool
           persist-credentials: false
       - run: tool/scripts/contribute/build run/bin
+      - run: |
+          gh api --header 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/donagent.toml" >run/donagent.toml
+        env:
+          GH_TOKEN: ${{ github.token }}
       - if: github.event.action && github.event.action != 'closed'
-        run: run/bin/donagent check "$GITHUB_EVENT_PATH"
+        run: run/bin/donagent check --policy run/donagent.toml "$GITHUB_EVENT_PATH"
       - if: always() && github.event.issue
         run: tool/scripts/remind run "$NUMBER"
         env:
@@ -55,6 +59,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
       - if: always() && !github.event.issue
         run: tool/scripts/board run >>"$GITHUB_STEP_SUMMARY"
         env:

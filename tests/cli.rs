@@ -264,14 +264,17 @@ fn text_and_boards_are_checked_from_files() {
         r#"{"issue": {"title": "todo", "body": ""}}"#,
     )
     .unwrap();
-    let output = donagent(home, &["check", "event.json"]);
+    let policy = format!("{FIXTURES}/donagent.toml");
+    works(home, &["check", "--policy", &policy, "event.json"]);
+    let text = std::fs::read_to_string(&policy).unwrap();
+    std::fs::write(home.join("strict.toml"), format!("text = true\n{text}")).unwrap();
+    let output = donagent(home, &["check", "--policy", "strict.toml", "event.json"]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).starts_with("donagent: please use a title"));
     let page = json!({"data": {"repository": {
         "nameWithOwner": "example/sample", "defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": []},
     }}});
     std::fs::write(home.join("pulls.json"), json!([page]).to_string()).unwrap();
-    let policy = format!("{FIXTURES}/donagent.toml");
     let board = works(home, &["board", "--policy", &policy, "pulls.json"]);
     assert!(board.contains("No recorded work yet") && board.contains("example/sample/issues"));
 }

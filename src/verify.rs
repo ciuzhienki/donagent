@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::{
     change::{sha256, subject},
     ledger::ModelUse,
-    policy::{Evidence, Policy},
+    policy::{Evidence, Policy, hex},
     record::{KIND, MARK, RUNS, Record, Source, Summary, read},
 };
 
@@ -46,6 +46,9 @@ pub struct Options {
     /// The directory with `COMMIT.attested.json` from `gh attestation verify`, or `COMMIT.RUN.ARTIFACT.record.json` and `RUN.run.json`, and with `RUN.jobs.json`
     #[arg(long)]
     proofs: PathBuf,
+    /// A commit of the workflow to accept besides those of the policy: the one that the owner lets grade the work
+    #[arg(long)]
+    workflow: Option<String>,
     /// The directory for status.json and comment.md
     #[arg(long)]
     output: PathBuf,
@@ -352,7 +355,11 @@ pub fn cell(text: &str) -> String {
 }
 
 pub fn run(options: &Options) -> Result<()> {
-    let policy = Policy::read(&options.policy)?;
+    let mut policy = Policy::read(&options.policy)?;
+    if let Some(workflow) = &options.workflow {
+        ensure!(hex(workflow, 40), "`--workflow` takes a full commit hash");
+        policy.workflows.push(workflow.clone());
+    }
     let target = read::<Answer>(&options.pull)?.data.repository;
     let pull = &target.pull_request;
     let mut table = String::from(
@@ -465,8 +472,7 @@ pub fn run(options: &Options) -> Result<()> {
         writeln!(text, "- {}", cell(reason))?;
     }
     if known > 0 && evidence == Evidence::Reported {
-        text +=
-            "- The policy lists no `workflows`, so a changed workflow could have signed this.\n";
+        text += "- No commit of the workflow is approved, so a changed workflow could have signed this.\n";
     }
     text += "\nThis shows where the change comes from, not whether it is right.\n";
     std::fs::write(options.output.join("status.json"), status.to_string())?;

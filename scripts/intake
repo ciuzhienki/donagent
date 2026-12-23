@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/intake DIRECTORY NUMBER
-# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status donagent/evidence of the last commit and in a comment, and prints the comment. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. DIRECTORY/bin has the programs.
+# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status donagent/evidence of the last commit and in a comment, and prints the comment. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. WORKFLOW_SHA is the commit of this workflow, whose records count too. DIRECTORY has the policy, and DIRECTORY/bin the programs.
 set -euo pipefail
 
 [[ $# == 2 ]] || {
@@ -16,7 +16,6 @@ mkdir -p "$proofs"
 # Saves an answer of GitHub in a file, or no file if there is none, and then the proof that needs it fails.
 save() { gh api "$1" >"$2" || rm "$2"; }
 
-gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml" >"$directory/donagent.toml"
 gh api graphql -F "query=@$(dirname "$0")/../queries/pull.graphql" -f "owner=${project%/*}" -f "name=${project#*/}" -F "number=$number" >"$directory/pull.json"
 head=$(jq -r '.data.repository.pullRequest.headRepository.nameWithOwner // empty' "$directory/pull.json")
 visibility=$(jq -r .data.repository.visibility "$directory/pull.json")
@@ -44,7 +43,7 @@ while read -r commit digest; do
   done
 done <"$directory/subjects.txt"
 
-"$directory/bin/donagent" verify --policy "$directory/donagent.toml" --pull "$directory/pull.json" --proofs "$proofs" --output "$directory"
+"$directory/bin/donagent" verify --policy "$directory/donagent.toml" --pull "$directory/pull.json" --proofs "$proofs" --workflow "$WORKFLOW_SHA" --output "$directory"
 link=$GITHUB_SERVER_URL/$project/actions/runs/$GITHUB_RUN_ID
 jq --arg link "$link" '.status + {target_url: $link}' "$directory/status.json" |
   gh api --method POST "repos/$project/statuses/$(jq -r .sha "$directory/status.json")" --input - --silent

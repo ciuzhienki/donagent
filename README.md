@@ -54,7 +54,7 @@ flowchart LR
 
 1. `.github/donagent.toml` 是策略：接受哪些模型、改动上限、禁止修改的路径、测试环境。
 2. `.github/workflows/donagent.yml` 让贡献者在自己的 fork 里启动运行。
-3. `.github/workflows/intake.yml` 检查投稿文字，核验 PR 的证据，并更新贡献榜。
+3. `.github/workflows/intake.yml` 核验 PR 的证据并更新贡献榜，也可以检查投稿文字。
 
 贡献者只需要 fork 项目并存一个密钥，见[贡献者指南](docs/contributors.md)。双方都不用安装命令行程序，全部操作在 GitHub 页面上完成。唯一的例外是用 Claude 订阅的人，要在自己的电脑上运行一次 `claude setup-token`。
 

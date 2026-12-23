@@ -68,6 +68,7 @@ fn pull() -> Value {
 struct Case {
     home: TempDir,
     policy: Policy,
+    workflow: Option<String>,
 }
 
 impl Case {
@@ -75,6 +76,7 @@ impl Case {
         let case = Self {
             home: tempfile::tempdir().unwrap(),
             policy: policy(),
+            workflow: None,
         };
         case.write("pull.json", &pull());
         case.write("9.run.json", &run_facts());
@@ -98,6 +100,7 @@ impl Case {
             policy: path("donagent.toml"),
             pull: path("pull.json"),
             proofs: path(""),
+            workflow: self.workflow.clone(),
             output: path(""),
         })
         .unwrap();
@@ -182,6 +185,25 @@ fn signed_and_kept_records_are_graded() {
             "Not accepted: this repository asks for attested evidence"
         )
     );
+}
+
+#[test]
+fn the_commit_that_grades_is_approved_too() {
+    let mut case = Case::new();
+    case.policy.evidence = Evidence::Attested;
+    case.write(&format!("{COMMIT}.attested.json"), &attested(&record()));
+    assert_eq!(case.grade().0, "failure");
+    case.workflow = Some(WORKFLOW_COMMIT.into());
+    let (state, description, _) = case.grade();
+    assert_eq!(state, "success", "{description}");
+    assert!(description.starts_with("attested: "), "{description}");
+    // An older commit counts only if the policy lists it.
+    case.workflow = Some(COMMIT.into());
+    let (state, description, _) = case.grade();
+    assert_eq!(state, "failure");
+    assert!(description.contains("is not approved"), "{description}");
+    case.policy.workflows = vec![WORKFLOW_COMMIT.into()];
+    assert_eq!(case.grade().0, "success");
 }
 
 #[test]
