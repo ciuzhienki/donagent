@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/publish DIRECTORY
-# Pushes the change in DIRECTORY/files to a new branch of this repository, and prints a link with which the contributor opens a pull request. That one is for the project if the run worked on an issue, and for the branch of the contributor if it went on with their pull request.
+# Pushes the change in DIRECTORY/files to a new branch of this repository, and prints a link with which the contributor opens a pull request. That one is for the project if the run worked on an issue, and for the branch of the contributor if it went on with their pull request. PROOF is the address of the signed record, if there is one.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -38,7 +38,7 @@ $(jq --raw-output . "$directory/answer.json")
 
 ## Tests
 
-\`$(plan .policy.environment.test)\` passed in [the run]($run) of $agent.
+\`$(plan .policy.environment.test)\` passed in [the run]($run) of $agent.${PROOF:+ GitHub signed [the record of the model, its tokens, and the tests]($PROOF).}
 
 $end"
 base=$(encode "$base")

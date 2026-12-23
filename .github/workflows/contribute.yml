@@ -226,6 +226,8 @@ jobs:
       contents: read
       id-token: write
       attestations: write
+    outputs:
+      proof: ${{ steps.sign.outputs.attestation-url }}
     steps:
       - *source
       - *programs
@@ -241,7 +243,8 @@ jobs:
           PASSED: ${{ needs.test.outputs.passed }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
       # GitHub signs for public repositories only, except on its Enterprise plan.
-      - if: ${{ !github.event.repository.private }}
+      - id: sign
+        if: ${{ !github.event.repository.private }}
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: run/change.txt
@@ -270,3 +273,4 @@ jobs:
       - run: tool/scripts/contribute/publish run >>"$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
+          PROOF: ${{ needs.record.outputs.proof }}

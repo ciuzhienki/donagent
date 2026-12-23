@@ -49,7 +49,7 @@ flowchart LR
 
 ## Install
 
-维护者在项目里加三个文件，写法见[维护者指南](docs/maintainers.md)：
+项目里可以一个文件都不加：贡献者在自己的 fork 里就能运行，PR 只含改动本身。维护者想自己定规则并自动核验时，再按需添加下面的文件，写法见[维护者指南](docs/maintainers.md)：
 
 1. `.github/syndic.toml` 是策略：接受哪些模型、改动上限、禁止修改的路径、测试环境。
 2. `.github/workflows/syndic.yml` 让贡献者在自己的 fork 里启动运行。

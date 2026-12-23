@@ -321,6 +321,9 @@ fn objections(policy: &Policy, pull: &Pull, record: &Record) -> Vec<String> {
     if !record.tests.passed {
         reasons.push("the tests failed".into());
     }
+    if record.guest {
+        reasons.push("the run followed rules of the contributor, not those of this project".into());
+    }
     if record.usage.models.is_empty() {
         reasons.push("no answer of the provider named its model and its use".into());
     }

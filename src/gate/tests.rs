@@ -22,6 +22,7 @@ fn options(home: &std::path::Path) -> Options {
             own_id: 2,
             branches: write("branches.txt", String::new()),
             rehearse: false,
+            guest: false,
         },
         artifacts: write("artifacts.txt", "syndic-20260101-1-1-used-400000\n".into()),
         base: "b".repeat(40),
@@ -80,6 +81,7 @@ fn a_plan_has_all_that_later_steps_need() {
     assert!(summary.contains("| Most tokens | 600000 |"), "{summary}");
     assert!(summary.contains("- example/sample#8: GitHub shows no such"));
     assert!(!summary.contains("your plan"), "{summary}");
+    assert!(!made.guest && !summary.contains("Rules"), "{summary}");
     assert!(summary.ends_with(&format!("{text}\n```\n")), "{summary}");
 
     let mut work: serde_json::Value = read(&options.work).unwrap();
@@ -87,7 +89,10 @@ fn a_plan_has_all_that_later_steps_need() {
     std::fs::write(&options.work, work.to_string()).unwrap();
     options.agent = Agent::Claude;
     options.provider = Some(Provider::Subscription);
-    let (_, summary) = plan(&options);
+    options.contributor.guest = true;
+    let (made, summary) = plan(&options);
+    assert!(made.guest && summary.contains("| Rules | yours, as the project has none |"));
+    assert!(!made.prompt.contains("A maintainer has read"));
     assert!(summary.contains("| Left of each limit of your plan | 20 percent or more |"));
     assert!(
         summary.contains("\n`````text\n") && summary.ends_with("\n`````\n"),

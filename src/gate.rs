@@ -76,6 +76,8 @@ pub struct Plan {
     /// The percent of each limit of a subscription that the run leaves unused.
     pub keep: u8,
     pub policy: Policy,
+    /// Whether the policy is that of the contributor, as the project has none.
+    pub guest: bool,
     pub prompt: String,
 }
 
@@ -160,6 +162,7 @@ pub fn releases() -> Result<BTreeMap<Agent, Release>> {
 fn prompt(plan: &Plan, text: &str) -> String {
     let number = plan.task.number;
     let (work, source) = match plan.task.kind {
+        Kind::Issue if plan.guest => (format!("issue {number}"), "The issue follows."),
         Kind::Issue => (
             format!("issue {number}"),
             "The issue follows. A maintainer has read it, but someone else may have written it.",
@@ -219,6 +222,9 @@ fn summary(plan: &Plan, skipped: &[(u64, String)]) -> Result<String> {
             "| Left of each limit of your plan | {} percent or more |",
             plan.keep
         )?;
+    }
+    if plan.guest {
+        writeln!(text, "| Rules | yours, as the project has none |")?;
     }
     if !skipped.is_empty() {
         writeln!(text, "\n## Skipped\n")?;
@@ -306,6 +312,7 @@ pub fn run(options: &Options) -> Result<()> {
         },
         keep: options.keep,
         policy,
+        guest: options.contributor.guest,
         prompt: String::new(),
     };
     plan.prompt = prompt(&plan, &text);

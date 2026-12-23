@@ -28,6 +28,9 @@ pub struct Record {
     #[serde(rename = "use")]
     pub usage: Report,
     pub tests: Tests,
+    /// Whether the contributor chose the tests and the other rules, as the project had none.
+    #[serde(default)]
+    pub guest: bool,
     pub run: Run,
 }
 
@@ -93,6 +96,7 @@ pub fn run(options: Options) -> Result<()> {
             image: plan.policy.environment.image,
             passed: options.passed,
         },
+        guest: plan.guest,
         run: options.run,
     };
     std::fs::write(options.files.join("change.txt"), text)?;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/plan DIRECTORY
-# Plans a run in DIRECTORY/plan.json. It reads the work and the policy from the project, which is the parent of this repository if this one is a fork. WORK has the numbers of issues and pull requests, the most wanted first. Without one, searches find what the contributor may do. WORK, AGENT, PROVIDER, MODEL, EFFORT, TOKENS, DAILY_TOKENS, KEEP, and REHEARSE come from the environment, as people type them into a form.
+# Plans a run in DIRECTORY/plan.json. It reads the work and the policy from the project, which is the parent of this repository if this one is a fork. A fork can bring the policy for a project without one. WORK has the numbers of issues and pull requests, the most wanted first. Without one, searches find what the contributor may do. WORK, AGENT, PROVIDER, MODEL, EFFORT, TOKENS, DAILY_TOKENS, KEEP, and REHEARSE come from the environment, as people type them into a form.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -27,7 +27,20 @@ if [[ $project != "$own" ]]; then
 elif [[ $REHEARSE != true && $GITHUB_REF_NAME != "$branch" ]]; then
   stop "start the run from the branch $branch"
 fi
-gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/syndic.toml?ref=$reference" >"$directory/syndic.toml"
+
+# Saves the policy of a repository, or fails if it has none.
+policy() {
+  gh api --header 'Accept: application/vnd.github.raw+json' "repos/$1/contents/.github/syndic.toml?ref=$2" >"$directory/syndic.toml" 2>"$directory/problem.txt" && return
+  grep --quiet 'HTTP 404' "$directory/problem.txt" || stop "$(<"$directory/problem.txt")"
+  return 1
+}
+guest=()
+if ! policy "$project" "$reference"; then
+  if [[ $project == "$own" ]] || ! policy "$own" "$branch"; then
+    stop "$project has no .github/syndic.toml, so put one in your fork"
+  fi
+  guest=(--guest)
+fi
 
 # The issues and pull requests to choose from. GitHub answers with an error and with null if a number does not exist.
 ask() { gh api graphql -F "query=@$queries/work.graphql" "$@"; }
@@ -39,7 +52,13 @@ if ((${#wanted[@]})); then
 else
   open="repo:$project is:open sort:created-asc"
   offer="is:issue label:\"$("$directory/bin/syndic" policy "$directory/syndic.toml" | jq -r .label)\""
-  for search in "is:pr author:$GITHUB_ACTOR" "$offer author:$GITHUB_ACTOR" "$offer assignee:$GITHUB_ACTOR" "$offer no:assignee -linked:pr" "$offer no:assignee linked:pr"; do
+  searches=("is:pr author:$GITHUB_ACTOR" "$offer assignee:$GITHUB_ACTOR")
+  if ((${#guest[@]})); then
+    searches+=("is:issue author:$GITHUB_ACTOR")
+  else
+    searches+=("$offer author:$GITHUB_ACTOR" "$offer no:assignee -linked:pr" "$offer no:assignee linked:pr")
+  fi
+  for search in "${searches[@]}"; do
     ask -f operationName=Found -f "search=$open $search" | jq .data.search.nodes
   done
 fi | jq --slurp 'add // []' >"$directory/work.json"
@@ -56,7 +75,7 @@ if [[ $REHEARSE != true ]]; then
     done >"$directory/artifacts.txt"
 fi
 
-options=("${wanted[@]/#/--wanted=}")
+options=("${wanted[@]/#/--wanted=}" "${guest[@]}")
 [[ $REHEARSE != true ]] || options+=(--rehearse)
 [[ -z $PROVIDER ]] || options+=(--provider "$PROVIDER")
 "$directory/bin/syndic" plan --policy "$directory/syndic.toml" --repository "$project" --repository-id "$id" \

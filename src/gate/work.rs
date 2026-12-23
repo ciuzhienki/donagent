@@ -38,6 +38,9 @@ pub struct Contributor {
     /// Take work that belongs to others or is done, as a rehearsal changes nothing
     #[arg(long)]
     pub rehearse: bool,
+    /// The project has no rules for agents, so the policy is that of the contributor
+    #[arg(long)]
+    pub guest: bool,
 }
 
 /// Work that fits, with all that a plan needs to know about it.
@@ -163,7 +166,6 @@ fn maintains(association: &str) -> bool {
 
 /// Checks that a maintainer offered the issue to agents, and that it still says what the maintainer read.
 fn offered(issue: &Issue, label: &str) -> Result<()> {
-    ensure!(issue.state == "OPEN", "the issue is not open");
     ensure!(
         issue.labels.nodes.iter().any(|known| known.name == label),
         "the issue has no label `{label}`, with which a maintainer offers it to agents"
@@ -199,8 +201,6 @@ fn offered(issue: &Issue, label: &str) -> Result<()> {
         !changed,
         "the issue changed after a maintainer offered it, so the label must be removed and added again"
     );
-    let problems = text::problems(&issue.title, &issue.body, false);
-    ensure!(problems.is_empty(), "in the issue, {}", problems.join("; "));
     Ok(())
 }
 
@@ -252,12 +252,24 @@ impl Contributor {
     }
 
     fn issue(&self, issue: &Issue, label: &str) -> Result<Work> {
-        offered(issue, label)?;
+        ensure!(issue.state == "OPEN", "the issue is not open");
+        let wrote = issue.author.as_ref().is_some_and(|actor| self.is(actor));
+        // Where nobody offers issues to agents, people can still send theirs to work on what they wrote.
+        if !(self.guest && wrote) {
+            offered(issue, label)?;
+        }
+        let problems = text::problems(&issue.title, &issue.body, false);
+        ensure!(problems.is_empty(), "in the issue, {}", problems.join("; "));
         if !self.rehearse {
             let assignees = &issue.assignees.nodes;
+            let assigned = assignees.iter().any(|actor| self.is(actor));
             ensure!(
-                assignees.is_empty() || assignees.iter().any(|actor| self.is(actor)),
+                assignees.is_empty() || assigned,
                 "the issue is assigned to someone else"
+            );
+            ensure!(
+                !self.guest || wrote || assigned || !self.wanted.is_empty(),
+                "the project has no rules for agents, so only its number can pick this issue"
             );
             let open = issue.solutions.nodes.iter();
             for pull in open.filter(|pull| pull.state == "OPEN") {

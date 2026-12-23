@@ -17,7 +17,7 @@ fn record() -> Value {
             "tokens": 1200, "requests": 2, "refused": 0, "failed": 0, "unmetered": 0,
             "models": [{"requested": "gemini-4-neon", "served": "gemini-4-neon-001", "requests": 2, "input": 1000, "cached": 100, "output": 200, "reasoning": 50}],
         },
-        "tests": {"command": "cargo test", "image": "i", "passed": true},
+        "tests": {"command": "cargo test", "image": "i", "passed": true}, "guest": false,
         "run": {"repository_id": 5, "run_id": 9, "attempt": 1, "actor": "someone", "actor_id": 3, "workflow": WORKFLOW_COMMIT},
     })
 }
@@ -197,6 +197,7 @@ fn a_forged_or_foreign_record_is_refused() {
     for (file, field, value, reason) in [
         ("record", "/use/simulated", json!(true), "rehearsal"),
         ("record", "/tests/passed", json!(false), "tests failed"),
+        ("record", "/guest", json!(true), "rules of the contributor"),
         (
             "record",
             "/use/models/0/requested",
