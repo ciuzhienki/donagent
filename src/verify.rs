@@ -5,13 +5,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use serde_json::json;
 
 use crate::{
     change::{Merge, sha256, subject},
-    policy::{Evidence, Policy, hex},
+    policy::{Evidence, Policy},
     record::{MARK, Means, RUNS, Record, Source, Summary, read},
+    versions,
 };
 
 mod changes;
@@ -158,8 +159,7 @@ fn judged(question: &str, good: &str, bad: &str, reasons: &[String]) -> String {
 pub fn run(options: &Options) -> Result<()> {
     let mut policy = Policy::read(&options.policy)?;
     if let Some(workflow) = &options.workflow {
-        ensure!(hex(workflow, 40), "`--workflow` takes a full commit hash");
-        policy.workflows.push(workflow.clone());
+        versions::accept(&mut policy, workflow)?;
     }
     let target = read::<Answer>(&options.pull)?.data.repository;
     let pull = &target.pull_request;

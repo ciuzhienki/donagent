@@ -346,12 +346,27 @@ fn only_an_approved_version_passes() {
         )
     };
     let reader = |pin: &str| intake(pin).replace("intake.yml", "evidence.yml");
+    // The version of the project knows which ones before it were good.
+    let earlier = |place: &str, commit: &str| {
+        format!("*repos/{place}*) printf '# {HEAD}\\n{commit} v0.1.0\\n' ;;\n")
+    };
+    let there = format!("ciuzhienki/donagent/contents/src/versions.txt?ref={other}");
     for (cases, listed, passes) in [
         (intake(HEAD), "", true),
         (intake(&other), "", false),
         (intake(&other), HEAD, true),
         (reader(HEAD), "", true),
         (reader(&other), "", false),
+        (earlier(&there, HEAD) + &intake(&other), "", true),
+        (earlier(&there, &other) + &intake(&other), "", false),
+        // Donagent itself has the list beside its own Intake.
+        (
+            earlier("example/sample/contents/src/versions.txt?ref=main", HEAD)
+                + "*intake.yml*) echo own ;;\n",
+            &other,
+            true,
+        ),
+        ("*intake.yml*) echo own ;;\n".into(), &other, false),
         // A branch could mean any commit, and without Intake nobody asks.
         (intake("main"), "", true),
         (String::new(), "", true),

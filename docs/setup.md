@@ -7,7 +7,7 @@ This guide takes a project from nothing to its first contribution. You work on t
 ## Before You Start
 
 - **Your project should be public.** GitHub signs records only for public repositories, and contributors cannot read a private one from their own account. In a private project, only people who can write to it can use Donagent, from the form of [step 5](#5-choose-what-else-you-want).
-- **Choose a version.** Open the [tags of Donagent](https://github.com/ciuzhienki/donagent/tags), take the newest `runs-` tag, and copy its full commit, which has 40 characters. Write it wherever this guide says `<commit>`. A tag or a branch in its place could change without you.
+- **Choose a version.** Open the newest [release of Donagent](https://github.com/ciuzhienki/donagent/releases). It lists a line for each workflow, with a full commit of 40 characters. Write that commit wherever this guide says `<commit>`. A tag or a branch in its place could change without you.
 
 | You Want | Steps |
 | --- | --- |
@@ -44,7 +44,7 @@ setup = "npm ci"
 test = "npm test"
 ```
 
-Agents may change only what `allow` lists. It needs the version `runs-9` or a newer one. The page of an image on Docker Hub shows its digest. The [guide for maintainers](maintainers.md#write-the-policy) lists all settings.
+Agents may change only what `allow` lists. The page of an image on Docker Hub shows its digest. The [guide for maintainers](maintainers.md#write-the-policy) lists all settings.
 
 ### If the Tests Fail
 
@@ -73,7 +73,7 @@ Add one of two files. Both judge each pull request by your policy, and neither r
 
 ### Only Read
 
-This needs the version `runs-9` or a newer one. Create `.github/workflows/evidence.yml`:
+Create `.github/workflows/evidence.yml`:
 
 ```yaml
 name: Evidence
@@ -147,11 +147,23 @@ This step lets a workflow push to your project, so read [what that means](submit
 | The workflow does not start, and GitHub says that it cannot find `ciuzhienki/donagent` | Check the commit. If your organization limits Actions, allow `ciuzhienki/donagent` |
 | GitHub says that a nested job asks for a permission | Copy the `permissions` of the example completely |
 | `unknown field` | Your commit of Donagent is older than that setting, so use a newer one |
-| A run says that the project accepts only another commit | The contributor writes your commit in their `donagent.yml`, or you add theirs to `workflows` |
+| A run says that the project accepts only another commit | The contributor has a newer version than you, so update yours, or let them write your commit in their `donagent.yml` |
 | Preflight fails, or the tests fail before an agent changed anything | See [above](#if-the-tests-fail) |
 
 ## Update or Remove Donagent
 
-**To update,** write the new commit in all your workflows at once. In the same commit, add the old one to `workflows` in the policy until the pull requests with its records are merged. Intake then grades the open ones again.
+**To update,** write the new commit in all your workflows at once. Intake then grades the open pull requests again. A version also accepts the records of the releases before it, unless someone could forge them, so work that began earlier still counts. To let Dependabot propose the updates, create `.github/dependabot.yml`:
+
+```yaml
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      donagent:
+        patterns: ["ciuzhienki/donagent/*"]
+```
 
 **To remove it,** follow the [README](../README.md#footprint-in-a-project).

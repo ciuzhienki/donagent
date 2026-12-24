@@ -23,6 +23,7 @@ mod submit;
 mod suggest;
 mod text;
 mod verify;
+mod versions;
 
 use std::{path::PathBuf, process::ExitCode};
 

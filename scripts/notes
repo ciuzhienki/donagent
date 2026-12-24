@@ -8,7 +8,7 @@ set -euo pipefail
   exit 2
 }
 project=ciuzhienki/donagent
-printf '%s\n\n' "Replace the commit in all your workflows at once, as the [guide to updates](https://github.com/$project/blob/main/docs/setup.md#update-or-remove-donagent) says:"
+printf '%s\n\n' "Use these lines in your workflows, all with the same commit. The [setup guide](https://github.com/$project/blob/main/docs/setup.md) has the rest of each file, and says [how to update](https://github.com/$project/blob/main/docs/setup.md#update-or-remove-donagent)."
 echo '```yaml'
 for file in "$(dirname "$0")"/../.github/workflows/*.yml; do
   # Those that others can call get the scripts of their own commit.

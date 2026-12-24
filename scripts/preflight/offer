@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/preflight/offer DIRECTORY PROJECT BRANCH COMMIT [PASSED]
-# Prints how to put the rules in DIRECTORY/donagent.toml to use, which PROJECT does not have on its default BRANCH. Each link opens a form of GitHub that holds a new file, so nobody has to copy one, and nothing changes before a person commits it. The workflows are those of the guides, with this COMMIT of Donagent. PASSED is true if the tests of the project have passed with these rules.
+# Prints how to put the rules in DIRECTORY/donagent.toml to use, which PROJECT does not have on its default BRANCH. Each link opens a form of GitHub that holds a new file, so nobody has to copy one, and nothing changes before a person commits it. The workflows are those of the guides, with this COMMIT of Donagent, which can have a comment behind it. PASSED is true if the tests of the project have passed with these rules.
 set -euo pipefail
 shopt -s inherit_errexit
 

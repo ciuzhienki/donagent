@@ -21,7 +21,7 @@ if (($# == 3)); then
   cp "$2" "$got/programs.tar.gz"
   cp "$3" "$got/programs.sigstore.json"
 else
-  tag=$(git ls-remote "https://github.com/$source.git" 'refs/tags/runs-*' |
+  tag=$(git ls-remote "https://github.com/$source.git" 'refs/tags/v*' |
     awk -v commit="$commit" '$1 == commit { tag = $2 } END { sub("^refs/tags/", "", tag); sub("\\^\\{\\}$", "", tag); print tag }')
   [[ $tag ]] || fail "no release has commit $commit"
   for file in programs.tar.gz programs.sigstore.json; do

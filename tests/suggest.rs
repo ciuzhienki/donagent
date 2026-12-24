@@ -48,12 +48,15 @@ fn a_plan_tells_whose_rules_there_are() {
     let brought =
         "*example/sample/contents/.github/donagent/other/project.toml*) cat policy.toml ;;\n";
     let form = format!(
-        "*donagent.yml*) echo ' uses: ciuzhienki/donagent/.github/workflows/contribute.yml@{pin} # x' ;;\n"
+        "*donagent.yml*) echo ' uses: ciuzhienki/donagent/.github/workflows/contribute.yml@{pin}' ;;\n"
     );
+    let tagged = format!("{pin} # v0.1.0");
     for (cases, rules, version) in [
         (own.to_owned() + brought + &form, "own", pin.as_str()),
         (brought.to_owned() + &form, "brought", &pin),
         (form.clone(), "none", &pin),
+        (form.replace(&pin, &tagged), "none", &tagged),
+        (form.replace(&pin, &format!("{pin} # x")), "none", &pin),
         (String::new(), "none", HEAD),
     ] {
         let cases = cases + project;

@@ -62,7 +62,7 @@ pub struct Policy {
     /// Whether a pull request without any sign of an agent passes. The least evidence is only for the others.
     #[serde(default = "yes")]
     pub ordinary: bool,
-    /// Commits of the workflow whose signed records count, besides the one that Intake itself runs from.
+    /// Commits of the workflow whose signed records count, besides the one that Intake itself runs from and the versions before it.
     #[serde(default)]
     pub workflows: Vec<String>,
     /// Models that may do any work here, all if empty. A final `*` stands for any ending.

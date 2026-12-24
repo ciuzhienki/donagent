@@ -44,11 +44,11 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 | `models` | The models that may do any work. A final `*` stands for any ending | All |
 | `providers` | The APIs that may serve the models: `gemini`, `anthropic`, `claude-subscription`, `openai`, and `openrouter` | All |
 | `simple` | Weaker `models`, and the `label` of the only work that they may do | None |
-| `allow` | The only paths that agents may change, from the version `runs-9` on | All but hidden ones |
+| `allow` | The only paths that agents may change | All but hidden ones |
 | `deny` | Paths that agents may not change, even if `allow` has them | None |
 | `tests` | Paths of tests. The comment then shows [what a change does to them](preflight.md#check-the-tests-of-a-change) | None |
 | `limits` | The most `files` and `lines` of a change, the most `minutes` for the agent and for the tests, and the most open `pulls` from agents for each person | 10, 400, 30, and no limit |
-| `workflows` | Further commits of Donagent whose records count | None |
+| `workflows` | Commits of Donagent whose records count, besides the one of your workflows and the releases before it | None |
 | `board` | The number of the issue that becomes the board | None |
 | `jobs` | Work for [machines instead of agents](compute.md#offer-a-job) | None |
 | `machines` | [Known machines](compute.md#add-a-known-machine), whose answers a job can accept | None |
@@ -59,8 +59,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 - **Closed files.** `.github/`, `.gitattributes`, and `.gitmodules` are always closed. Other hidden files, and `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md`, only open if `allow` has their own name, as in `allow = ["src/", ".gitignore"]`. A short `allow` is safer than a long `deny`, since it also closes files that do not exist yet.
 - **Owners.** GitHub asks the owners in `.github/CODEOWNERS` for a review of the files that they own. To enforce it, turn on Require review from Code Owners in the rules of the branch.
 - **Agents.** A pull request counts as the work of an agent if it has a record, the label of the policy, or a branch that starts with `donagent/`.
-- **Versions.** Intake accepts records of its own commit, so `workflows` stays empty while both workflows use the same one. After an update, list the old commit there until the pull requests with its records are merged.
-- **New settings.** An older version of Donagent stops at a setting that it does not know. Add the setting together with the new commit.
+- **Versions.** Contributors may use the version of your workflows or an older release, but not a newer one. So [keep yours up to date](setup.md#update-or-remove-donagent). An older version also stops at a setting that it does not know, so contributors have to update after you add one.
 
 ## Add the Workflows
 

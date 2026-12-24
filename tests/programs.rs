@@ -12,7 +12,7 @@ const CURL: &str = r#"
 while [ $# -gt 0 ]; do
   case $1 in
   --output) file=$2 && shift ;;
-  https://github.com/ciuzhienki/donagent/releases/download/runs-9/*) url=$1 ;;
+  https://github.com/ciuzhienki/donagent/releases/download/v0.1.0/*) url=$1 ;;
   esac
   shift
 done
@@ -69,7 +69,7 @@ fn prepare(home: &Path) {
         {git} add --all
         {git} commit --quiet --no-verify --message x
         {git} rev-parse HEAD >commit.txt
-        echo \"$(cat commit.txt) refs/tags/runs-9\" >tags.txt
+        echo \"$(cat commit.txt) refs/tags/v0.1.0\" >tags.txt
         tar --create --gzip --file release/programs.tar.gz --directory built donagent donagent-relay
         sha256sum <release/programs.tar.gz | cut -d ' ' -f 1 >release/programs.sigstore.json
         command -v git"
@@ -124,7 +124,7 @@ fn a_run_uses_signed_programs_of_its_commit_or_builds_them() {
             |home| {
                 let commit = std::fs::read_to_string(home.join("commit.txt")).unwrap();
                 let (commit, other) = (commit.trim(), "d".repeat(40));
-                let tags = format!("{other} refs/tags/runs-9\n{commit} refs/tags/runs-9^{{}}\n");
+                let tags = format!("{other} refs/tags/v0.1.0\n{commit} refs/tags/v0.1.0^{{}}\n");
                 std::fs::write(home.join("tags.txt"), tags).unwrap();
             },
             "",
@@ -196,4 +196,46 @@ fn a_run_uses_signed_programs_of_its_commit_or_builds_them() {
     assert!(output.status.success() && says == "built\n", "{output:?}");
     let built = std::fs::read_to_string(home.join("cargo.txt")).unwrap();
     assert!(built.contains("--example upstream"), "{built}");
+}
+
+#[test]
+fn a_release_is_known_by_its_commit() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (form, versions) = (".github/workflows/donagent.yml", "src/versions.txt");
+    for name in ["scripts/adopt", form, versions] {
+        std::fs::create_dir_all(home.join(name).parent().unwrap()).unwrap();
+        std::fs::copy(format!("{ROOT}/{name}"), home.join(name)).unwrap();
+    }
+    let shell = |text: &str| {
+        let git = "git() { command git -c user.name=x -c user.email=x@localhost \"$@\"; }";
+        let output = Command::new("bash")
+            .args(["-euc", &format!("{git}\n{text}")])
+            .current_dir(home)
+            .output()
+            .unwrap();
+        let printed = String::from_utf8(output.stdout).unwrap();
+        (output.status.success(), printed.trim().to_owned())
+    };
+    let save = "git add --all && git commit --quiet --no-verify --allow-empty -m x";
+    let (made, commit) = shell(&format!(
+        "git init --quiet && {save} && git tag -a v0.2.0 -m x && git tag next && git rev-parse HEAD && {save} && git tag v0.3.0 && git reset --quiet --hard HEAD~"
+    ));
+    assert!(made && commit.len() == 40, "{commit}");
+    // A tag that is no release, one that is not there, and one that is not among the commits here.
+    for tag in ["next", "v0.4.0", "v0.3.0", "v0.2.0 more"] {
+        assert!(!shell(&format!("scripts/adopt {tag}")).0, "{tag}");
+    }
+    let read = |name: &str| std::fs::read_to_string(home.join(name)).unwrap();
+    let before = read(form);
+    for _ in 0..2 {
+        assert!(shell("scripts/adopt v0.2.0").0);
+        let line = format!(
+            "    uses: ciuzhienki/donagent/.github/workflows/contribute.yml@{commit} # v0.2.0\n"
+        );
+        assert!(read(form).contains(&line), "{}", read(form));
+        assert_eq!(read(form).lines().count(), before.lines().count());
+        assert!(read(versions).ends_with(&format!("\n{commit} v0.2.0\n")));
+        assert_eq!(read(versions).matches(&commit).count(), 1);
+    }
 }

@@ -3,7 +3,7 @@ name: Programs
 
 on:
   push:
-    tags: [runs-*]
+    tags: [v*]
   workflow_dispatch:
 
 permissions: {}
@@ -74,7 +74,7 @@ jobs:
   # The only job that can write. It builds nothing.
   publish:
     needs: try
-    if: startsWith(github.ref, 'refs/tags/runs-')
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

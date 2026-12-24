@@ -10,6 +10,7 @@ use crate::{
     policy::{Evidence, Policy, hex},
     record::{Means, read},
     verify::{Project, Search},
+    versions,
 };
 
 /// Words with which GitHub skips the checks of a commit.
@@ -106,11 +107,7 @@ pub fn run(options: &Options) -> Result<()> {
         "this repository opens no pull requests for others, so open yours from a fork"
     );
     ensure!(policy.open, "this repository takes no work from agents now");
-    ensure!(
-        hex(&options.workflow, 40),
-        "`--workflow` takes a full commit hash"
-    );
-    policy.workflows.push(options.workflow.clone());
+    versions::accept(&mut policy, &options.workflow)?;
     let project = Project {
         id: options.repository_id,
         branch: options.default_branch.clone(),

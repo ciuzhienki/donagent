@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# usage: scripts/adopt TAG
+# Makes the runs that people start here use the release TAG, and later versions accept its records. Use it once the workflow Programs has published the release. It only changes files, for you to look at and commit.
+set -euo pipefail
+
+[[ $# == 1 && $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+cd "$(dirname "$0")/.."
+commit=$(git rev-parse --verify "refs/tags/$1^{commit}")
+git merge-base --is-ancestor "$commit" HEAD || {
+  echo "donagent: $1 is not among the commits here" >&2
+  exit 1
+}
+form=.github/workflows/donagent.yml versions=src/versions.txt
+text=$(sed "s|\(uses: ciuzhienki/donagent/\.github/workflows/contribute\.yml\)@.*|\1@$commit # $1|" "$form")
+echo "$text" >"$form"
+grep --quiet "^$commit " "$versions" || echo "$commit $1" >>"$versions"
+git diff --stat -- "$form" "$versions"

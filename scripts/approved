@@ -1,29 +1,39 @@
 #!/usr/bin/env bash
 # usage: scripts/approved PROJECT REFERENCE COMMIT POLICY
-# Fails with the reason if PROJECT accepts no records of runs with this COMMIT of the workflow. Intake, or Evidence in its place, approves the commit that it runs from and those of the policy, which POLICY has as JSON. REFERENCE is a commit or a branch of the project.
+# Fails with the reason if PROJECT accepts no records of runs with this COMMIT of the workflow. Intake, or Evidence in its place, approves the commit that it runs from, the versions before it that src/versions.txt lists there, and those of the policy, which POLICY has as JSON. REFERENCE is a commit or a branch of the project.
 set -euo pipefail
 
 [[ $# == 4 ]] || {
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }
-project=$1 reference=$2 commit=$3 policy=$4
-found=
-for name in intake evidence; do
-  if found=$(gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/workflows/$name.yml?ref=$reference" 2>&1); then break; fi
-  [[ $found == *'HTTP 404'* ]] || {
-    echo "donagent: $found" >&2
-    exit 1
-  }
-  found=
-done
+project=$1 reference=$2 commit=$3 policy=$4 source=ciuzhienki/donagent
+# Prints a file of a repository at a commit or a branch, or nothing if there is none.
+file() { # REPOSITORY REFERENCE FILE
+  local text
+  if text=$(gh api --header 'Accept: application/vnd.github.raw+json' "repos/$1/contents/$3?ref=$2" 2>&1); then
+    echo "$text"
+  elif [[ $text != *'HTTP 404'* ]]; then
+    echo "donagent: $text" >&2
+    return 1
+  fi
+}
+found=$(file "$project" "$reference" .github/workflows/intake.yml)
+[[ $found ]] || found=$(file "$project" "$reference" .github/workflows/evidence.yml)
 # Without either, nobody asks.
 [[ $found ]] || exit 0
-pins=$("$(dirname "$0")/pins" ciuzhienki/donagent <<<"$found")
+pins=$("$(dirname "$0")/pins" "$source" <<<"$found")
 approved=$(jq -r '.workflows[]' "$policy")
-known=" ${pins//$'\n'/ } ${approved//$'\n'/ } "
+[[ " ${pins//$'\n'/ } ${approved//$'\n'/ } " != *" $commit "* ]] || exit 0
+# Donagent itself has no pin, since its Intake runs from its own branch.
+if [[ ! $pins ]]; then
+  earlier=$(file "$project" "$reference" src/versions.txt)
+elif [[ $pins =~ ^[0-9a-f]{40}$ ]]; then
+  earlier=$(file "$source" "$pins" src/versions.txt)
+fi
+[[ $'\n'${earlier:-} != *$'\n'"$commit "* ]] || exit 0
 # Nobody can tell from here which commit a tag or a branch means.
-if [[ $pins$approved && ! $pins =~ [^0-9a-f[:space:]] && $known != *" $commit "* ]]; then
+if [[ $pins$approved && ! $pins =~ [^0-9a-f[:space:]] ]]; then
   echo "donagent: $project accepts no runs of the workflow commit $commit, so write another one in your donagent.yml: ${pins:-$approved}" >&2
   exit 1
 fi
