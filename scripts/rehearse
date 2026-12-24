@@ -30,21 +30,24 @@ touch "$directory/artifacts.txt" "$directory/branches.txt"
   --tokens 300000 --daily-tokens 300000 --requests 6 --day 20260101 --output "$directory"
 "$steps/prepare" "$directory"
 
-port=$((4200 + RANDOM % 1000))
-"$directory/bin/upstream" "$port" canary-key 'sh solve.sh' &
+key=canary-key-of-the-rehearsal port=$((4200 + RANDOM % 1000))
+"$directory/bin/upstream" "$port" "$key" 'sh solve.sh' &
 upstream=$!
 trap 'kill "$upstream"' EXIT
 
 if [[ $agent == hostile ]]; then
   mkdir -p "$directory/agent"
   install -m 755 /dev/null "$directory/agent/cli"
-  printf canary-key | "$steps/agent" "$directory" "$port" "$fixtures/hostile"
+  printf '%s' "$key" | "$steps/agent" "$directory" "$port" "$fixtures/hostile"
   "$fixtures/check-hostile" "$directory"
+  # The check at the end has to notice what the container should have prevented.
+  printf '%s' "$key" | base64 >"$directory/leak.txt"
+  if printf '%s' "$key" | "$directory/bin/donagent" guard "$directory/leak.txt"; then exit 1; fi
   exit
 fi
 
 "$steps/fetch" "$directory"
-printf canary-key | "$steps/agent" "$directory" "$port"
+printf '%s' "$key" | "$steps/agent" "$directory" "$port"
 "$directory/bin/donagent" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$directory/files" --answer "$directory/answer.txt" --output "$directory"
 
 # As in the job for tests, which starts from the base again.
@@ -58,6 +61,7 @@ git clone --quiet "$directory/base.git" "$directory/test/files"
 cp -R "$directory/bin" "$directory/test/bin"
 PASSED=true WORKFLOW_SHA=$base GITHUB_REPOSITORY_ID=1 GITHUB_RUN_ID=2 GITHUB_RUN_ATTEMPT=1 GITHUB_ACTOR=someone GITHUB_ACTOR_ID=3 "$steps/record" "$directory/test"
 jq --exit-status --arg model "${models[$agent]}" '.use.simulated and .use.tokens == 2000 and .use.requests == 2 and .use.models[0].served == $model and .change.files == 1 and .tests.passed' "$directory/test/record.json"
+printf '%s' "$key" | "$directory/bin/donagent" guard "$directory"/{change.patch,change.json,answer.md,answer.txt,agent.log,proxy.log,ledger.json} "$directory/test/record.json"
 if grep --recursive --files-with-matches canary-key "$directory/files" "$directory/home" "$directory"/*.{txt,log,json}; then
   echo 'donagent: the key left the proxy' >&2
   exit 1

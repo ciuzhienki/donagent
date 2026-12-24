@@ -5,6 +5,7 @@ mod board;
 mod change;
 mod content;
 mod gate;
+mod guard;
 mod key;
 mod ledger;
 mod meter;
@@ -40,6 +41,8 @@ enum Command {
     Marker(ledger::Marker),
     /// Check the files that an agent left, and save them as a patch
     Pack(pack::Options),
+    /// Fail if a file holds the API key, read from standard input, or a part of it, also if encoded
+    Guard(guard::Options),
     /// Join the facts of a run in one record
     Record(record::Options),
     /// List the commits of a pull request with the hashes that a record would have
@@ -70,6 +73,7 @@ async fn main() -> ExitCode {
             Ok(())
         }
         Command::Pack(options) => pack::run(&options),
+        Command::Guard(options) => guard::run(&options),
         Command::Record(options) => record::run(options),
         Command::Subjects(options) => verify::subjects(&options),
         Command::Verify(options) => verify::run(&options),
