@@ -3,6 +3,8 @@
 # Whether agents may start on issues that carry the label.
 open = true
 label = "donagent"
+# How many hours an issue belongs to the person who claims it with a comment, and nobody else can start on it.
+claim = 3
 # Whether to check the text of all issues and pull requests, also those that people write without an agent.
 text = true
 # Whether pull requests without a record may pass.
@@ -11,7 +13,10 @@ ordinary = true
 # The least evidence that the pull request of an agent needs: reported lets each one pass and only shows what is known, recorded asks for a run of the workflow in this repository, and attested for a signature of GitHub on an approved commit of the workflow.
 evidence = "reported"
 # The approved commits of the workflow, besides the one of Intake, which runs from the default branch here.
-workflows = ["94b2be42744caeb7866c286e3a58502115b35629"]
+workflows = [
+  "3821b0495e4f6fe2d4bc534306acbc127c62ddb7",
+  "94b2be42744caeb7866c286e3a58502115b35629",
+]
 
 # The APIs that may serve them, all if empty. This lists each one that Donagent knows, so remove what you do not want.
 providers = [
