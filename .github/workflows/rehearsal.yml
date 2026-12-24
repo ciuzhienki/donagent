@@ -13,8 +13,9 @@ on:
         description: The advice to rehearse
         type: choice
         options: [split, review]
+        default: review
       number:
-        description: The issue to split, or the pull request to review
+        description: The issue to split, or the pull request to review; without it, no advice
         type: string
 
 permissions:
@@ -96,7 +97,7 @@ jobs:
 
   # A review of the pull request, or a proposal to split the issue.
   advice:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: inputs.number || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
       issues: read
