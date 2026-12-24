@@ -19,25 +19,26 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Author of an issue, or an agent | Turn off the checks of the project with words such as `[skip ci]` | The commit and the text for the pull request get the words without their effect |
 | Contributor | Claim issues and never work on them | A claim ends on its own. Each person has one at a time, and waits a day before they can claim the same issue again |
 | Contributor | Have the project open a pull request for the run of someone else, or with another change | Submit asks for a signed record of the same person, computes the files again, and compares their hash with the record |
-| Contributor | Make Submit push something else, or to another branch | One job reads what the contributor sent and cannot push. Another one pushes, and runs only Git. It only makes new branches, and only adds to those that it made for the same person. Nothing is ever forced |
+| Contributor | Make Submit push something else, or to another branch | The job that reads what the contributor sent cannot push. The one that pushes runs only Git, makes new branches, and adds only to those that it made for the same person. Nothing is ever forced |
 | Contributor | Keep a grade from before the policy became stricter | A change of the policy makes every grade pending until Intake has judged the work again. If that fails, nothing passes |
 | Contributor | Send two submissions at once to get around `pulls` | Submit counts again once the pull request is open, and closes the later one |
 | Stranger | Instruct the agent in a comment | Only the author, maintainers, and installed apps are heard. The words of others count once one of these has replied after them |
 | Agent, or an issue that misleads it | Steal the key, spend too much, or send data out | The container has no network and no privileges. The proxy is the only way out, and it limits the address, the requests, the model, the fields, the kinds of content, and the total use |
-| Agent | Attack the machine that reads its files | A Git repository that the agent never saw computes the change. Links, submodules, hidden characters, likely credentials, and closed paths are refused |
+| Agent | Attack the machine that reads its files | Repositories among them are deleted, since their settings can name commands, and Git computes the change with one that the agent never saw. Links, hidden characters, likely credentials, and closed paths are refused |
 | Agent | Change what other tools do without a word, as with `.npmrc`, `.vscode/`, or `AGENTS.md` | Hidden files and those that instruct agents are closed unless the policy names them, and `allow` can close everything but a few directories |
 | Agent | Send data out through the tests | `setup` has network access but runs before the change is there. The tests have the change but no network, so a change cannot add a dependency |
-| Agent | Write to other repositories with the token for the push | Only the steps that check the access and push the change get the token, and they run no code from the agent. The token covers chosen repositories and only their contents, and a person approves the push. The token of GitHub for the run can only write in the one job that pushes to the same repository |
+| Agent | Write to other repositories with the token for the push | Only the steps that check the access and push get the token, and they run no code from the agent. It covers chosen repositories and only their contents, and a person approves the push. The token of GitHub can only write in the job that pushes to the same repository |
 | Project | Change its workflow to read the keys of contributors | The keys are in an environment that asks the contributor first, as the [guide for contributors](contributors.md) explains |
+| Project, or a package that it installs | Leave a trap for the machine with the key | `setup` runs in the same container, before the key is there. A repository that it leaves is deleted before Git runs outside |
 | Anyone who can change a release of Donagent, or the network on the way | Put other programs in the place of those that check and hold keys | A run only takes programs that GitHub signed for exactly the commit that it runs from. Without them, it compiles that commit itself |
 | Anyone | Wear out maintainers and reviewers with useless work | GitHub limits open pull requests, Intake keeps out blocked people before it checks anything, and people decide when a cloud review runs. See the [guide to abuse](moderation.md) |
 | Anyone | Talk Codex into blocking someone else | Codex can only block the author of the pull request that it reviews, and nobody with write access or merged work. Removing a label lifts the block |
 
-The Rehearsal workflow puts a hostile script in the place of an agent and lets it try the attacks on the container and the proxy. It also runs the three real agents against a stand-in for the provider.
+The Rehearsal workflow lets a hostile setup and a hostile agent try these attacks on the container, the proxy, and the machine. It also runs the three real agents against a stand-in for the provider.
 
 ## Automatic Checks for Leaks
 
-No step needs a person to look for keys. These checks run on their own:
+These checks run on their own:
 
 | When | What Is Checked |
 | --- | --- |
@@ -49,7 +50,7 @@ No step needs a person to look for keys. These checks run on their own:
 | In each change of an agent | A change that adds something like a credential is refused, whoever it belongs to |
 | In issues and pull requests | With `text = true`, Intake asks the author to remove a credential and to revoke it |
 
-The check at the end of a run also finds a key that is backwards, in hex, in Base64, or broken into lines, and any 20 letters and digits of it in a row. It cannot find a key that is encrypted or cut into shorter pieces. The container is what keeps the key from the agent, and this check only notices if something else fails.
+The check at the end of a run also finds a key that is backwards, in hex, in Base64, or broken into lines, and any 20 letters and digits of it in a row, but none that is encrypted or cut into shorter pieces. The container keeps the key from the agent, and this check only notices if that fails.
 
 If your repository is public, also turn on Secret Protection and Push protection under Settings → Advanced Security. GitHub then looks for the keys of many providers in all that is pushed.
 
@@ -72,6 +73,6 @@ A record belongs to a change, not to a commit. Its name is a hash of the number 
 - **Words of Submit.** The summary in such a pull request comes from the contributor. Mentions, links, and hidden text are taken out, but nobody checks if it is true.
 - **Evidence that disappears.** Contributors can delete their signatures and runs, and GitHub keeps runs for only 90 days by default. Check the evidence before the merge. The comment on the pull request stays.
 - **Undeclared agents.** A pull request without a record looks like any other. Set `ordinary = false` to accept only work with a record.
-- **Limits on pull requests.** `limits.pulls` counts what is open when a run starts. Someone can collect branches in a fork and then open many pull requests at once, which the limit of GitHub prevents. Submit counts again each time.
+- **Limits on pull requests.** `limits.pulls` counts what is open when a run starts, so someone can first collect branches in a fork. The limit of GitHub stops that, and Submit counts again each time.
 - **Private repositories.** `recorded` can be forged by anyone who can write to the repository, so use it only among people who trust each other.
 - **Codex.** It can be misled by the text that it reviews, and it reads `AGENTS.md` like any other file. Its verdict helps to sort out abuse, but does not replace a review.

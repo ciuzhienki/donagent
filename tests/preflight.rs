@@ -118,6 +118,46 @@ fn a_repeated_test_gets_the_files_of_the_merge() {
 }
 
 #[test]
+fn a_setup_runs_no_command_through_a_submodule() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let project = home.join("example/sample.git");
+    serve(&project);
+    let module = "1111111111111111111111111111111111111111";
+    let entry = format!("160000,{module},module");
+    save(&project, &[("a.txt", "one\n")]);
+    git(&project, &["update-index", "--add", "--cacheinfo", &entry]);
+    git(&project, &["commit", "--quiet", "--no-verify", "-m", "y"]);
+    let run = home.join("run");
+    program(&run);
+    git(
+        home,
+        &["clone", "--quiet", "example/sample.git", "run/files"],
+    );
+    std::fs::rename(run.join("files/.git"), run.join("base.git")).unwrap();
+    // Git misses the commit of the submodule, and would ask the other side for it.
+    let place = run.join("files/module/.git");
+    for name in ["objects", "refs"] {
+        std::fs::create_dir_all(place.join(name)).unwrap();
+    }
+    std::fs::write(place.join("HEAD"), module).unwrap();
+    let settings = "[core]\n\trepositoryformatversion = 1\n[extensions]\n\tpartialClone = origin\n[remote \"origin\"]\n\turl = /\n\tpromisor = true\n";
+    let command = format!(
+        "\tuploadpack = \"touch {}; false\"\n",
+        home.join("trap").display()
+    );
+    std::fs::write(place.join("config"), format!("{settings}{command}")).unwrap();
+    let output = script(home, "preflight/change", &["run"], "", &[]);
+    assert!(
+        output.status.success() && !home.join("trap").exists(),
+        "{output:?}"
+    );
+}
+
+#[test]
 fn only_the_tests_of_a_change_can_replace_files() {
     if !ready() {
         return;

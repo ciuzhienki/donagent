@@ -16,6 +16,7 @@ use crate::{
     text,
 };
 
+mod nested;
 mod words;
 
 pub use words::{answer, shown};
@@ -170,6 +171,7 @@ fn count_lines(counts: &str) -> Result<u64> {
 }
 
 fn pack(policy: &Policy, paths: Option<&[String]>, git: &Git) -> Result<(String, Change)> {
+    nested::clear(git.files)?;
     // A new index makes Git read every file again, whatever dates the agent gave them.
     git.run(&["read-tree", git.base])?;
     git.run(&["add", "--all", "--", "."])?;
@@ -235,6 +237,8 @@ mod tests {
     use super::*;
     use crate::policy::tests::policy;
 
+    const MODULE: &str = "1111111111111111111111111111111111111111";
+
     struct Sample {
         home: TempDir,
         base: String,
@@ -263,6 +267,10 @@ mod tests {
             };
             git(&["init", "--quiet"]);
             git(&["add", "--all"]);
+            // A run gets no submodules, only the empty places for them.
+            let module = format!("160000,{MODULE},module");
+            git(&["update-index", "--add", "--cacheinfo", &module]);
+            std::fs::create_dir(files.join("module")).unwrap();
             git(&[
                 "-c",
                 "user.name=x",
@@ -332,6 +340,25 @@ mod tests {
         assert!(
             patch.contains("+three") && patch.contains("b/src/lib.rs") && !patch.contains("target")
         );
+    }
+
+    #[test]
+    fn a_repository_in_the_files_runs_no_command() {
+        let sample = Sample::new();
+        let trap = sample.home.path().join("trap");
+        // Git misses the commit of the submodule, and would ask the other side for it.
+        sample.write("module/.git/HEAD", MODULE);
+        sample.write("module/.git/objects/x", "");
+        sample.write("module/.git/refs/x", "");
+        let settings = format!(
+            "[core]\n\trepositoryformatversion = 1\n[extensions]\n\tpartialClone = origin\n[remote \"origin\"]\n\turl = {}\n\tpromisor = true\n\tuploadpack = \"touch {}; false\"\n",
+            sample.home.path().display(),
+            trap.display()
+        );
+        sample.write("module/.git/config", &settings);
+        sample.write("a.txt", "one\n");
+        let change = sample.pack().map(|(_, change)| change.files);
+        assert!(!trap.exists() && matches!(change, Ok(1)), "{change:?}");
     }
 
     #[test]

@@ -14,7 +14,8 @@ if [[ $only ]]; then
   git -c core.hooksPath=/dev/null -c core.fsmonitor=false read-tree -u --reset HEAD
   git -c core.fsmonitor=false clean --quiet --force -d
 fi
-left=$(git -c core.fsmonitor=false status --porcelain)
+# In the place of a submodule, Git would obey the settings of whatever the setup put there, so it only compares its commit.
+left=$(git -c core.fsmonitor=false status --porcelain --ignore-submodules=dirty)
 [[ -z $left ]] || {
   printf 'donagent: the setup changes files that Git does not ignore, so they would become part of each change:\n%s\n' "$left" >&2
   exit 1

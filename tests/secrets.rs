@@ -71,6 +71,32 @@ fn an_output_with_the_key_is_not_shown() {
 }
 
 #[test]
+fn a_repository_that_the_setup_left_runs_nothing_beside_the_key() {
+    if Command::new("jq").arg("--version").output().is_err() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let trap = home.path().join("trap");
+    let command = format!("touch {}", trap.display());
+    let left = home.path().join("run/files/.git");
+    std::fs::create_dir_all(left.join("hooks")).unwrap();
+    std::fs::write(
+        left.join("config"),
+        format!("[core]\n\tfsmonitor = \"{command}\"\n"),
+    )
+    .unwrap();
+    for name in ["post-commit", "post-index-change", "reference-transaction"] {
+        let hook = left.join("hooks").join(name);
+        std::fs::write(&hook, format!("#!/bin/sh\n{command}\n")).unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let (passed, printed) = run_agent(home.path(), "All done.");
+    assert!(passed && !trap.exists(), "{printed}");
+    // The agent still gets a repository to compare files with.
+    assert!(left.join("HEAD").exists());
+}
+
+#[test]
 fn only_known_steps_get_a_secret() {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(format!("{ROOT}/.github/workflows")).unwrap() {
