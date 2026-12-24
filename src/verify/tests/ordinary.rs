@@ -92,3 +92,21 @@ fn a_workflow_can_open_the_pull_request_for_a_person() {
         assert!(description.contains("who did not open"), "{description}");
     }
 }
+
+#[test]
+fn the_words_of_a_stranger_are_no_markup() {
+    let mut case = Case::new();
+    case.workflow = Some(WORKFLOW_COMMIT.into());
+    // Anyone can sign a record that makes no sense, and the reason against it repeats their words.
+    let mut record = record();
+    record["change"] = json!("[x](//y) @a");
+    case.write(&format!("{COMMIT}.attested.json"), &attested(&record));
+    let (state, _, comment) = case.grade();
+    assert_eq!(state, "failure");
+    let line = comment.lines().nth(1).unwrap();
+    assert!(
+        line.starts_with("Not accepted: `") && line.ends_with('`'),
+        "{line}"
+    );
+    assert_eq!(line.matches('`').count(), 2, "{line}");
+}

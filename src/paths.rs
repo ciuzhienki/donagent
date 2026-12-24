@@ -8,10 +8,18 @@ use anyhow::Result;
 
 use crate::policy::Policy;
 
-/// Paths that decide what runs or what reviewers see. No policy can open them to agents.
-const PROTECTED: [&str; 4] = [".github/", ".gitattributes", ".gitmodules", ".git/"];
+/// Paths that decide what runs, what reviewers see, or who reviews. No policy can open them to agents.
+const PROTECTED: [&str; 5] = [
+    ".github/",
+    ".gitattributes",
+    ".gitmodules",
+    ".git/",
+    "CODEOWNERS",
+];
 /// Files that instruct agents, so whoever writes them steers the next one.
 const INSTRUCTIONS: [&str; 3] = ["agents.md", "claude.md", "gemini.md"];
+/// Files that decide what others download or run when they build a project.
+const BUILD: &str = include_str!("build-files");
 
 #[derive(clap::Args)]
 pub struct Tests {
@@ -40,10 +48,36 @@ pub fn denied(deny: &[String], path: &str) -> bool {
     known.any(|pattern| covers(pattern, path, |_| true))
 }
 
-/// Whether agents may change a path: `allow` opens it, and nothing closes it. A pattern does not open what is easy to overlook unless it has the name of that.
+/// Whether agents may change a path: `allow` opens it, and nothing closes it. A pattern does not open what has power over others unless it has the name of that.
 pub fn open(policy: &Policy, path: &str) -> bool {
     let mut allow = policy.allow.iter();
     !denied(&policy.deny, path) && allow.any(|pattern| covers(pattern, path, |place| place.says()))
+}
+
+/// The reason why a run may not change a path, unless it may. What the policy opens is for agents, since a job has paths of its own.
+pub fn refusal(policy: &Policy, path: &str, job: bool) -> Option<String> {
+    let closed = denied(&policy.deny, path);
+    if !closed && (job || open(policy, path)) {
+        return None;
+    }
+    let near = !closed && policy.allow.iter().any(|pattern| reaches(pattern, path));
+    let more = if near {
+        " unless the policy names it"
+    } else {
+        ""
+    };
+    Some(format!("agents may not change {path}{more}"))
+}
+
+/// Whether a file has power over people or programs that do not look at it: a hidden one, or one that they build with or take instructions from.
+pub fn powerful(path: &str) -> bool {
+    let path = path.to_lowercase();
+    path.split('/').any(special) || path.rsplit('/').next().is_some_and(builds)
+}
+
+/// Whether a pattern fits a path, which says nothing about whether it opens the path to agents.
+pub fn reaches(pattern: &str, path: &str) -> bool {
+    covers(pattern, path, |_| true)
 }
 
 /// Whether a path belongs to the tests of the project.
@@ -60,19 +94,28 @@ struct Place<'a> {
 }
 
 impl Place<'_> {
-    /// Whether the pattern names each special part of the path itself. All that is in a special directory goes with it.
+    /// Whether the pattern itself names each special part of the path, and the file if others build with it. All that is in a special directory goes with it.
     fn says(&self) -> bool {
         let mut pairs = self.names.iter().zip(self.fitting);
-        let whole = self.names.last().is_some_and(|name| special(name));
+        let last = self.names.last().copied().unwrap_or_default();
+        let file = self.below.last().or(self.fitting.last());
+        let named = !file.is_some_and(|file| builds(file)) || self.below.is_empty() && builds(last);
         pairs.all(|(name, part)| special(name) || !special(part))
             && !self.above.iter().any(|part| special(part))
-            && (whole || !self.below.iter().any(|part| special(part)))
+            && (special(last) || named && !self.below.iter().any(|part| special(part)))
     }
 }
 
 /// Whether a name is easy to overlook in a change but decides what tools do: a hidden one, or one that instructs agents.
 fn special(name: &str) -> bool {
     name.starts_with('.') || INSTRUCTIONS.contains(&name)
+}
+
+/// Whether others build with a file of this name in lower case. A pattern for such files is itself such a name.
+fn builds(name: &str) -> bool {
+    let lines = BUILD.lines().filter(|line| !line.starts_with('#'));
+    let mut names = lines.flat_map(str::split_whitespace);
+    names.any(|pattern| fits(pattern, name).is_some())
 }
 
 /// As in a `.gitignore`, a pattern covers all that is in a directory, a slash at its end means only a directory, one with no other slash matches at any depth, and a star stands for any text in a name. Case does not matter, as it does not on many machines. The pattern may fit in more than one place, and one that `good` accepts is enough.
@@ -132,6 +175,7 @@ mod checks {
             ("AGENTS.md/x", true),
             ("agents.MD", true),
             (".GitHub/x", true),
+            ("docs/CODEOWNERS", true),
             ("my-scripts/build", false),
             ("lib/src/main.rs", false),
             ("src/main.rs.bak", false),
@@ -161,6 +205,14 @@ mod checks {
             ("docs/.hidden/a.md", false),
             ("CLAUDE.md", false),
             ("docs/Gemini.md", false),
+            ("package.json", false),
+            ("app/Dockerfile.dev", false),
+            ("docs/requirements-dev.txt", false),
+            ("app/vite.config.ts", false),
+            ("app/config.ts", true),
+            // Only files have these names, and not what is in a directory.
+            ("build/a.c", true),
+            ("package.json/a.txt", true),
         ] {
             assert_eq!(open(&["*"], path), expected, "{path}");
         }
@@ -181,6 +233,15 @@ mod checks {
             ("gemini.md", "docs/GEMINI.md", true),
             ("apps/*/src/", "apps/a/src/b.ts", true),
             ("apps/*/src/", "apps/.a/src/b.ts", false),
+            // The same goes for files that others build with.
+            ("apps/", "apps/a/package.json", false),
+            ("*.json", "package.json", false),
+            ("package.json", "apps/a/package.json", true),
+            ("apps/*/package.json", "apps/a/package.json", true),
+            ("/package.json", "apps/a/package.json", false),
+            ("requirements*.txt", "requirements-dev.txt", true),
+            ("package.json/", "package.json/package.json", false),
+            (".config/", ".config/a/package.json", true),
             // No pattern opens what is protected or denied.
             (".github/", ".github/workflows/ci.yml", false),
             ("AGENTS.md", "AGENTS.md", false),
@@ -189,6 +250,53 @@ mod checks {
             assert_eq!(open(&[allow], path), expected, "{allow} {path}");
         }
         assert!(open(&["src/", "docs/"], "docs/a.md"));
+    }
+
+    #[test]
+    fn a_reason_tells_what_would_open_a_path() {
+        let policy = policy();
+        for (path, reason) in [
+            ("src/lib.rs", None),
+            (
+                "Cargo.toml",
+                Some("agents may not change Cargo.toml unless the policy names it"),
+            ),
+            ("AGENTS.md", Some("agents may not change AGENTS.md")),
+            ("src/main.rs", Some("agents may not change src/main.rs")),
+        ] {
+            assert_eq!(refusal(&policy, path, false).as_deref(), reason);
+        }
+        assert!(refusal(&policy, "Cargo.toml", true).is_none());
+        assert!(refusal(&policy, "src/main.rs", true).is_some());
+        let policy = Policy {
+            allow: vec!["src/".into()],
+            ..policy
+        };
+        let reason = refusal(&policy, "Cargo.toml", false).unwrap();
+        assert_eq!(reason, "agents may not change Cargo.toml");
+    }
+
+    #[test]
+    fn files_with_power_are_known() {
+        for (path, expected) in [
+            ("a/Cargo.toml", true),
+            ("a/.npmrc", true),
+            (".vscode/tasks.json", true),
+            ("docs/AGENTS.md", true),
+            ("App.csproj", true),
+            ("Makefile", true),
+            ("src/make.rs", false),
+            ("cargo.toml/a.rs", false),
+            ("README.md", false),
+        ] {
+            assert_eq!(powerful(path), expected, "{path}");
+        }
+        for name in BUILD.lines().filter(|line| !line.starts_with('#')) {
+            for name in name.split_whitespace() {
+                assert!(name == name.to_lowercase() && !name.contains('/'), "{name}");
+                assert!(!name.starts_with('.') && builds(name), "{name}");
+            }
+        }
     }
 
     #[test]

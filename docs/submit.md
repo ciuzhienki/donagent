@@ -36,6 +36,6 @@ If the project opens pull requests itself, the summary shows a comment such as `
 
 3. Add `submit = true` to the policy.
 
-The branch is in your project, so **its checks can read the secrets of your project** and run code that an agent wrote. GitHub therefore waits until a maintainer approves them. Read the change before you do. Look first at changes to tests and build scripts. Submit itself runs nothing of the change.
+The branch is in your project, so **its checks can read the secrets of your project** and run code that an agent wrote. GitHub therefore waits until a maintainer approves them. Read the change before you do, and begin with changes to tests and with the files that the comment puts first. Submit itself runs nothing of the change.
 
 Submit always asks for a record, whatever `evidence` says, and holds each person to `pulls` when it opens a pull request. It judges the change by the policy of that moment, not by the one of the run. If its author no longer answers, close it, or push to the branch yourself. Submit cleans up after itself: the next time it opens a pull request, it deletes the branches of those that are closed. The page of a closed pull request can restore its branch.

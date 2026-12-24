@@ -11,7 +11,7 @@ use crate::{
     change::sha256,
     gate::{Means, Plan},
     job,
-    paths::{denied, open},
+    paths::refusal,
     policy::Policy,
     text,
 };
@@ -139,11 +139,9 @@ fn count_files(
             path.split('/').all(bare),
             "{path} has a name that ends in a dot or a space"
         );
-        let free = match paths {
-            Some(_) => !denied(&policy.deny, path),
-            None => open(policy, path),
-        };
-        ensure!(free, "agents may not change {path}");
+        if let Some(reason) = refusal(policy, path, paths.is_some()) {
+            bail!(reason);
+        }
         ensure!(
             paths.is_none_or(|paths| job::holds(paths, path)),
             "{path} is not among the paths of the job"

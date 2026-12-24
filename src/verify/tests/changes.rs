@@ -43,6 +43,26 @@ fn weaker_tests_are_shown() {
 }
 
 #[test]
+fn files_with_power_come_first() {
+    let mut renamed = file("old.txt", "renamed", "");
+    renamed["previous_filename"] = json!(".npmrc");
+    let comment = shown(&json!([
+        file("src/a.rs", "modified", "+a"),
+        file("app/Package.json", "modified", "+a"),
+        renamed,
+    ]));
+    let (_, list) = comment.split_once("## Look at these files first").unwrap();
+    assert!(list.contains("do:\n\n- `app/Package.json`\n- `old.txt`\n\n## Changes"));
+    let plain = shown(&json!([file("src/a.rs", "modified", "+a")]));
+    assert!(!plain.contains("first"), "{plain}");
+    let many: Vec<_> = (0..25)
+        .map(|n| file(&format!("{n}/Dockerfile"), "added", "+a"))
+        .collect();
+    assert!(shown(&json!(many)).contains("- and 5 more\n"));
+    assert!(Case::new().grade().2.contains("did not list"));
+}
+
+#[test]
 fn what_github_leaves_out_is_named() {
     let mut large = file("tests/large.txt", "modified", "-one");
     large["deletions"] = json!(9);
@@ -70,14 +90,15 @@ fn what_github_leaves_out_is_named() {
 #[test]
 fn the_tests_alone_only_inform() {
     let mut case = Case::new();
-    assert!(!case.grade().2.contains("## Changes to tests"));
     case.policy.tests = vec!["tests/".into()];
-    assert!(case.grade().2.contains("did not list"));
     let files = [
         file("tests/a.rs", "added", "+a"),
         file("src/a.rs", "added", "+a"),
     ];
     case.write("files.json", &json!(files));
+    let tests = std::mem::take(&mut case.policy.tests);
+    assert!(!case.grade().2.contains("## Changes to tests"));
+    case.policy.tests = tests;
     case.workflow = Some(WORKFLOW_COMMIT.into());
     let merge = json!({"base": "b", "head": COMMIT, "tree": "merged"});
     case.write("merge.json", &merge);

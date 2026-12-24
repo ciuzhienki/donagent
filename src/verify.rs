@@ -337,12 +337,12 @@ pub fn run(options: &Options) -> Result<()> {
     }
     origin.dedup();
     against.dedup();
-    let description = match origin.first().or(against.first()) {
-        Some(reason) => format!("Not accepted: {reason}"),
+    let describe = |show: fn(&str) -> String| match origin.first().or(against.first()) {
+        Some(reason) => format!("Not accepted: {}", show(reason)),
         None if claimed => summary.to_string(),
         None => "No agent record, so review it like any other pull request".into(),
     };
-    let description: String = description.chars().take(140).collect();
+    let description: String = describe(str::to_owned).chars().take(140).collect();
     let good = origin.is_empty() && against.is_empty();
     let state = if good { "success" } else { "failure" };
     let status =
@@ -355,7 +355,7 @@ pub fn run(options: &Options) -> Result<()> {
     let first = if known > 0 && origin.is_empty() {
         summary.to_string()
     } else {
-        description
+        describe(quote)
     };
     let mut text = format!(
         "{MARK}{first}\n{RUNS}{} -->\n\n{table}\n{}{}",
@@ -380,7 +380,7 @@ pub fn run(options: &Options) -> Result<()> {
     if known > 0 && evidence == Evidence::Reported {
         text += "\nNo commit of the workflow is approved, so a changed workflow could have signed this.\n";
     }
-    text += &changes::section(&policy, &options.proofs, retest.as_ref())?;
+    text += &changes::sections(&policy, &options.proofs, retest.as_ref())?;
     text += "\nThis shows where the change comes from, not whether it is right.\n";
     std::fs::write(options.output.join("status.json"), status.to_string())?;
     std::fs::write(options.output.join("comment.md"), text)?;

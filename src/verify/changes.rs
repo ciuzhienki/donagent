@@ -1,11 +1,15 @@
-//! Shows what a pull request does to the tests of the project. It only informs, as no program can tell a better test from a weaker one.
+//! Shows which files of a pull request deserve the first look, and what it does to the tests of the project. It only informs, as no program can tell a better test from a weaker one.
 use std::{collections::HashMap, path::Path};
 
 use anyhow::Result;
 use serde::Deserialize;
 
 use super::{Retest, cell, quote};
-use crate::{paths::tested, policy::Policy, record::read};
+use crate::{
+    paths::{powerful, tested},
+    policy::Policy,
+    record::read,
+};
 
 /// How many files and lines the comment shows. The page of the pull request has the rest.
 const FILES: usize = 30;
@@ -41,10 +45,9 @@ struct File {
 }
 
 impl File {
-    fn tests(&self, policy: &Policy) -> bool {
-        let names = [Some(&self.filename), self.previous_filename.as_ref()];
-        let mut names = names.into_iter().flatten();
-        names.any(|name| tested(&policy.tests, name))
+    /// Whether this is so for its name, or for the one that it had before.
+    fn is(&self, good: impl Fn(&str) -> bool) -> bool {
+        good(&self.filename) || self.previous_filename.as_deref().is_some_and(good)
     }
 
     /// The lines that the change adds with `+`, or removes with `-`.
@@ -101,21 +104,45 @@ fn alone(policy: &Policy, retest: Option<&Retest>) -> Result<&'static str> {
     )
 }
 
-/// The part of the comment about tests, if the policy says which files those are.
-pub fn section(policy: &Policy, proofs: &Path, retest: Option<&Retest>) -> Result<String> {
-    if policy.tests.is_empty() {
-        return Ok(String::new());
-    }
-    let title = "\n## Changes to tests\n\n";
+/// The parts of the comment about the changed files. The one about tests needs a policy that says which files those are.
+pub fn sections(policy: &Policy, proofs: &Path, retest: Option<&Retest>) -> Result<String> {
     let Ok(files) = read::<Vec<File>>(&proofs.join("files.json")) else {
-        return Ok(format!("{title}GitHub did not list the changed files.\n"));
+        return Ok("\nGitHub did not list the changed files, so look at all of them.\n".into());
     };
-    let all = files.len();
-    let files: Vec<_> = files.iter().filter(|file| file.tests(policy)).collect();
-    let mut text = title.to_owned();
-    if all >= LISTED {
-        text += "GitHub does not list all files of such a large change, so some may be missing here.\n\n";
+    let mut text = String::new();
+    if files.len() >= LISTED {
+        text += "\nGitHub does not list all files of such a large change, so some may be missing here.\n";
     }
+    text += &first(&files);
+    if !policy.tests.is_empty() {
+        text += &tests(policy, &files, retest)?;
+    }
+    Ok(text)
+}
+
+/// Names the files that have power over people and programs that do not look at them.
+fn first(files: &[File]) -> String {
+    let files: Vec<_> = files.iter().filter(|file| file.is(powerful)).collect();
+    if files.is_empty() {
+        return String::new();
+    }
+    let mut text = String::from(
+        "\n## Look at these files first\n\nThey decide what others download or run, or what other agents do:\n\n",
+    );
+    for file in files.iter().take(LINES) {
+        text += &format!("- {}\n", quote(&file.filename));
+    }
+    if let Some(more) = files.len().checked_sub(LINES).filter(|&more| more > 0) {
+        text += &format!("- and {more} more\n");
+    }
+    text
+}
+
+fn tests(policy: &Policy, files: &[File], retest: Option<&Retest>) -> Result<String> {
+    let all = files.len();
+    let mut text = String::from("\n## Changes to tests\n\n");
+    let known = |name: &str| tested(&policy.tests, name);
+    let files: Vec<_> = files.iter().filter(|file| file.is(known)).collect();
     if files.is_empty() {
         return Ok(text + "The change has no tests.\n");
     }

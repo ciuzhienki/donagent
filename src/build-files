@@ -1,0 +1,22 @@
+# Names of files that decide what others download or run when they install, build, or deploy a project. Agents may change one only if `allow` has its name, and reviewers hear of each change. A star stands for any text, and case does not matter. Hidden files need no entry, since they are closed in the same way.
+
+# JavaScript
+package.json package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml pnpm-workspace.yaml bun.lock bun.lockb bunfig.toml deno.json deno.jsonc deno.lock *.config.*js *.config.*ts
+
+# Python
+pyproject.toml setup.py setup.cfg *requirements*.txt constraints*.txt pipfile pipfile.lock uv.lock poetry.lock pdm.lock pylock*.toml environment.y*ml noxfile.py tox.ini
+
+# Rust, Go, Zig, and Nix
+cargo.toml cargo.lock build.rs rust-toolchain rust-toolchain.toml go.mod go.sum go.work go.work.sum build.zig build.zig.zon *.nix flake.lock
+
+# Ruby, PHP, Elixir, Haskell, Dart, and Swift
+gemfile gemfile.lock *.gemspec rakefile composer.json composer.lock mix.exs mix.lock *.cabal stack.yaml pubspec.yaml pubspec.lock package.swift package.resolved podfile podfile.lock
+
+# Java, Kotlin, Scala, and .NET
+pom.xml *.gradle *.gradle.kts gradle.properties gradle.lockfile gradle-wrapper.* gradlew* mvnw* *.versions.toml build.sbt *.*proj *.props *.targets packages.config packages.lock.json nuget.config global.json
+
+# C, C++, and Bazel
+makefile* gnumakefile *.mk cmakelists.txt cmakepresets.json *.cmake configure configure.ac meson.build conanfile.* vcpkg.json build build.bazel workspace workspace.bazel module.bazel* *.bzl
+
+# Tasks, containers, and deployments
+justfile taskfile.y*ml mise.toml mise.lock procfile jenkinsfile dockerfile* *.dockerfile containerfile* compose*.y*ml docker-compose*.y*ml docker-bake.hcl action.y*ml azure-pipelines*.y*ml cloudbuild.y*ml buildspec.y*ml netlify.toml vercel.json wrangler.toml fly.toml *.tf renovate.json

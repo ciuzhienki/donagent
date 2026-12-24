@@ -74,7 +74,7 @@ pub struct Policy {
     /// What weaker models may do, if anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub simple: Option<Simple>,
-    /// The only paths that agents may change. Hidden files and those that instruct agents need a pattern with their name.
+    /// The only paths that agents may change. Hidden files, those that instruct agents, and those that others build with need a pattern with their name.
     #[serde(default = "everything")]
     pub allow: Vec<String>,
     /// Paths that agents may not change, besides the protected ones, even if they are among those above.

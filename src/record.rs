@@ -163,8 +163,11 @@ pub struct Summary {
 
 impl fmt::Display for Summary {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // GitHub allows 140 characters in all.
-        let models: String = self.models.join(" + ").chars().take(70).collect();
+        // GitHub allows 140 characters in all. The line also starts a comment, where the name of a model must not be markup.
+        let plain = |c: char| c.is_ascii_alphanumeric() || " +-._/:".contains(c);
+        let models = self.models.join(" + ");
+        let models = models.chars().map(|c| if plain(c) { c } else { '?' });
+        let models: String = models.take(70).collect();
         let tests = if self.passed { "passed" } else { "failed" };
         f.write_str(self.evidence.name())?;
         if let Some((known, total)) = self.share {
@@ -255,6 +258,8 @@ mod tests {
         let text = summary.to_string();
         assert!(text.starts_with("attested for 1 of 3 commits: openai/"));
         assert_eq!(text.parse::<Summary>().unwrap(), summary);
+        summary.models = vec!["[a](//b) <!-- @c".into()];
+        assert!(summary.to_string().contains(": ?a??//b? ??-- ?c, "));
         for text in [
             "no agent record",
             "reported: m, 1 tokens, tests passed",

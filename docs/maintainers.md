@@ -4,7 +4,7 @@ Donagent works from outside your project and needs no GitHub App. Add only the f
 
 ## Decide How Much to Add
 
-Go down this list only as far as you need. Each step asks for more than the one before.
+Go down this list only as far as you need, since each step asks for more.
 
 | In Your Project | What You Get | What It May Do |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 | `models` | The models that may do any work. A final `*` stands for any ending | All |
 | `providers` | The APIs that may serve the models: `gemini`, `anthropic`, `claude-subscription`, `openai`, and `openrouter` | All |
 | `simple` | Weaker `models`, and the `label` of the only work that they may do | None |
-| `allow` | The only paths that agents may change | All but hidden ones |
+| `allow` | The only paths that agents may change | All but the closed files below |
 | `deny` | Paths that agents may not change, even if `allow` has them | None |
 | `tests` | Paths of tests. The comment then shows [what a change does to them](preflight.md#check-the-tests-of-a-change) | None |
 | `limits` | The most `files` and `lines` of a change, the most `minutes` for the agent and for the tests, and the most open `pulls` from agents for each person | 10, 400, 30, and 3 |
@@ -56,7 +56,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 | `environment` | The `image` with its digest, a `setup` with network access, a `test` without it, and `variables` | Required |
 
 - **Paths.** `allow`, `deny`, and `tests` work like `.gitignore`. A star stands for any text in one name, and other wildcards have no meaning. A slash at the end means a directory. A pattern with no other slash matches at any depth, and a slash at the start means the root. Case does not matter.
-- **Closed files.** `.github/`, `.gitattributes`, and `.gitmodules` are always closed. Other hidden files, and `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md`, only open if `allow` has their own name, as in `allow = ["src/", ".gitignore"]`. A short `allow` is safer than a long `deny`, since it also closes files that do not exist yet.
+- **Closed files.** `.github/`, `.gitattributes`, `.gitmodules`, and `CODEOWNERS` are always closed. Other hidden files, those that instruct agents, such as `AGENTS.md`, and [those that others build with](../src/build-files), such as manifests, lock files, and `Dockerfile`, only open if `allow` has their own name, as in `allow = ["src/", "package.json"]`. A short `allow` is safer than a long `deny`, since it also closes files that do not exist yet.
 - **Owners.** GitHub asks the owners in `.github/CODEOWNERS` for a review of the files that they own. To enforce it, turn on Require review from Code Owners in the rules of the branch.
 - **Agents.** A pull request counts as the work of an agent if it has a record, the label of the policy, or a branch that starts with `donagent/`.
 - **Versions.** Contributors may use the version of your workflows or an older release, but not a newer one. So [keep yours up to date](setup.md#update-or-remove-donagent). An older version also stops at a setting that it does not know, so contributors have to update after you add one.
@@ -69,11 +69,11 @@ If `text` is `true`, the result for a pull request shows among its checks, and t
 
 ## Match Models to the Work
 
-Donagent checks the model twice: before a run uses any tokens, and again from the signed record of the pull request. The record also says whether the work had the label for simple work at the time.
+Donagent checks the model twice: before a run uses any tokens, and again from the signed record of the pull request.
 
 A weaker model needs an issue that has the label for simple work as well as the one that offers it. To go on with a pull request, the pull request itself needs the label for simple work.
 
-Choose models by independent tests, not by the numbers of their makers. This repository uses the Coding Agent Index of [Artificial Analysis](https://artificialanalysis.ai/), which measures models together with an agent on programming tasks. Models with 50 or more may do any work, and those with 40 to 49 only simple work. The [API of OpenRouter](https://openrouter.ai/api/v1/models) lists the same scores. People update the lists, so that no other website decides what your project accepts.
+Choose models by independent tests, not by the numbers of their makers. This repository uses the Coding Agent Index of [Artificial Analysis](https://artificialanalysis.ai/), which the [API of OpenRouter](https://openrouter.ai/api/v1/models) lists too: models with 50 or more may do any work, and those with 40 to 49 only simple work. People update the lists, so that no other website decides what your project accepts.
 
 Write each name as its maker does. `anthropic/claude-opus-5.6` at OpenRouter counts as `claude-opus-5-6`. Names of other makers, and endings such as `:free`, have to be complete.
 
@@ -100,10 +100,10 @@ Work with a record gets a comment that lists the model, the tokens, and the test
 - A job of the run used a machine outside GitHub, or GitHub no longer knows the run.
 - The tests failed, or the model is not accepted.
 - The change is larger than `limits` allows, or has a path that is closed to agents.
-- The tests ran in another environment than that of the policy, or an old record does not name its environment.
+- The tests ran in another environment than that of the policy.
 - Preflight repeated the tests, and they failed.
 
-The comment answers two questions apart. **Origin** says whether the record is genuine, which stays true. **Policy** says whether the change fits your rules of today. After you change the policy, Intake holds all open pull requests until each has a new grade, and old evidence stays readable in the comment. Merged work keeps its grade. If only the environment has changed, [Preflight](preflight.md#repeat-the-tests-of-a-pull-request) repeats the tests without a model.
+The comment answers two questions apart. **Origin** says whether the record is genuine, which stays true. **Policy** says whether the change fits your rules of today. The comment also names the files to look at first, such as a manifest. After you change the policy, Intake holds all open pull requests until each has a new grade, and old evidence stays readable. Merged work keeps its grade. If only the environment has changed, [Preflight](preflight.md#repeat-the-tests-of-a-pull-request) repeats the tests without a model.
 
 Write your feedback in the pull request, and the contributor can let an agent go on with it. Each run leaves a record for its own commit. Commits by hand, and merges from the Update branch button, have none. With `evidence = "reported"`, the status then says how many commits have a record. With a higher grade, the whole pull request fails.
 
