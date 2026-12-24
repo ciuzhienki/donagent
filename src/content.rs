@@ -57,7 +57,9 @@ fn gemini(object: &Map<String, Value>) -> Result<u64, String> {
 
 /// Reads a turn, or a block of one.
 fn messages(object: &Map<String, Value>) -> Result<u64, String> {
-    let Some(kind) = object.get("type") else {
+    // No block has a role, so a type beside one must not keep the content of a turn from this check.
+    let role = object.contains_key("role");
+    let Some(kind) = object.get("type").filter(|_| !role) else {
         return turn(Wire::Messages, object);
     };
     match kind.as_str().unwrap_or_default() {
@@ -81,12 +83,9 @@ fn responses(object: &Map<String, Value>) -> Result<u64, String> {
     };
     match kind.as_str().unwrap_or_default() {
         "input_text" | "output_text" | "refusal" | "reasoning" => Ok(0),
-        "function_call"
-        | "custom_tool_call"
-        | "local_shell_call"
-        | "local_shell_call_output"
-        | "tool_search_call"
-        | "tool_search_output" => Ok(0),
+        "function_call" | "custom_tool_call" | "local_shell_call" | "tool_search_call" => Ok(0),
+        // The model can call what a search found, so the same rules hold as for a field of the request.
+        "tool_search_output" => provider::tools(Wire::Responses, object.get("tools")).map(|()| 0),
         // GPT-6 gets its tools here rather than in a field of the request, and the same rules hold for them.
         "additional_tools" => {
             let known = ["id", "role", "tools", "type"];
@@ -96,7 +95,7 @@ fn responses(object: &Map<String, Value>) -> Result<u64, String> {
             provider::tools(Wire::Responses, object.get("tools")).map(|()| 0)
         }
         "message" | "agent_message" => walk(Wire::Responses, object.get("content")),
-        "function_call_output" | "custom_tool_call_output" => {
+        "function_call_output" | "custom_tool_call_output" | "local_shell_call_output" => {
             walk(Wire::Responses, object.get("output"))
         }
         "input_image" => {
@@ -184,6 +183,8 @@ mod tests {
                         {"type": "reasoning", "summary": [], "encrypted_content": "x"},
                         {"type": "custom_tool_call", "input": "https://example.org"},
                         {"type": "function_call", "arguments": "{\"file_id\":1}"},
+                        {"type": "tool_search_output", "execution": "client", "status": "completed", "tools": [{"type": "function", "name": "wait", "defer_loading": true}]},
+                        {"type": "local_shell_call_output", "output": "x"},
                         {"type": "function_call_output", "output": "x"},
                         {"type": "custom_tool_call_output", "output": [{"type": "input_text", "text": "x"}]},
                     ],
@@ -279,6 +280,25 @@ mod tests {
                 Wire::Responses,
                 item(json!({"type": "additional_tools"})),
                 "not a list",
+            ),
+            (
+                Wire::Responses,
+                item(
+                    json!({"type": "tool_search_output", "tools": [{"type": "mcp", "server_url": link}]}),
+                ),
+                "only tools that the agent runs itself",
+            ),
+            (
+                Wire::Responses,
+                item(
+                    json!({"type": "local_shell_call_output", "output": [{"type": "input_file", "file_url": link}]}),
+                ),
+                "input_file",
+            ),
+            (
+                Wire::Messages,
+                json!({"messages": [{"type": "text", "role": "user", "content": [{"type": "document"}]}]}),
+                "document",
             ),
             (
                 Wire::Messages,

@@ -24,7 +24,7 @@ Before you add a feature, describe the maintenance problem that it solves in an 
 - `src/gate.rs` chooses the work and plans the run, `src/policy.rs` reads the policy, `src/paths.rs` matches paths with it, and `src/text.rs` checks text from strangers.
 - `src/claim.rs` decides which claims on issues count. `scripts/claims` reads them from the comments, and `scripts/claim` answers people.
 - `src/job.rs` has the rules for jobs, which a machine does instead of an agent. `scripts/contribute/compute` gets the answer, and all later steps are the same.
-- `src/pack.rs` turns the files that an agent left into a patch, `src/change.rs` names a change, and `src/record.rs` joins the facts of a run.
+- `src/pack.rs` turns the files that an agent left into a patch, `src/pack/words.rs` makes its words safe to show, `src/change.rs` names a change, and `src/record.rs` joins the facts of a run.
 - `src/guard.rs` looks for the key in everything that a run is about to publish.
 - `src/verify.rs` grades the evidence of a pull request. `src/verify/rules.rs` keeps the origin of a change apart from its fit to the policy of today. `src/verify/changes.rs` shows what a change does to tests. `scripts/merge` makes the merge that repeated tests are for, and `scripts/rules` tells which policy and version of Intake count now. `scripts/regrade` grades all open pull requests, and `scripts/preflight/` tries a policy or repeats tests. `src/submit.rs` checks what Submit may open, and `src/board.rs` writes the board.
 - `crates/relay` is the only program of Donagent inside the container. It connects a local port to the socket of the proxy. It has no dependencies and links into one static file, so it runs in any image.

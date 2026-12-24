@@ -35,7 +35,7 @@ fn hidden(c: char) -> bool {
                 | '\u{17b5}'
         )
         || matches!(c, '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
-        || matches!(c, '\u{3164}' | '\u{fe00}'..='\u{fe0e}' | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+        || matches!(c, '\u{3164}' | '\u{fe00}'..='\u{fe0e}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// Whether a reader sees all of the text.
@@ -224,6 +224,8 @@ mod tests {
             "a\u{e0101}b",
             "a\u{fe01}b",
             "a\u{3164}b",
+            "a\u{fff0}b",
+            "a\u{1d173}b",
             "// a\rb()",
             "// a\u{2028}b()",
             "a\u{85}b",

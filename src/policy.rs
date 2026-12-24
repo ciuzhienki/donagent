@@ -229,6 +229,11 @@ impl Policy {
             digest.is_some_and(|(name, digest)| !name.is_empty() && hex(digest, 64)),
             "`environment.image` needs a digest, as in name@sha256:..."
         );
+        // An empty command always succeeds, and so would the tests of any change.
+        ensure!(
+            !self.environment.test.trim().is_empty(),
+            "`environment.test` is empty"
+        );
         ensure!(
             self.workflows.iter().all(|commit| hex(commit, 40)),
             "`workflows` takes full commit hashes"
@@ -254,8 +259,10 @@ impl Policy {
         );
         ensure!(
             self.environment.variables.keys().all(|name| {
-                name.chars()
-                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                name.starts_with(|c: char| c.is_ascii_uppercase() || c == '_')
+                    && name
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
             }),
             "`environment.variables` takes names in upper case"
         );
@@ -358,9 +365,10 @@ pub mod tests {
         };
         claimed.validate().unwrap();
         type Case = (fn(&mut Policy), &'static str);
-        let cases: [Case; 11] = [
+        let cases: [Case; 13] = [
             (|p| p.label = " ".into(), "label"),
             (|p| p.environment.image = "rust:latest".into(), "digest"),
+            (|p| p.environment.test = " ".into(), "test"),
             (|p| p.workflows = vec!["main".into()], "commit"),
             (|p| p.simple = Some(simple("donagent")), "simple"),
             (
@@ -378,6 +386,12 @@ pub mod tests {
             (
                 |p| {
                     p.environment.variables = [("a b".to_owned(), String::new())].into();
+                },
+                "variables",
+            ),
+            (
+                |p| {
+                    p.environment.variables = [(String::new(), "x".to_owned())].into();
                 },
                 "variables",
             ),

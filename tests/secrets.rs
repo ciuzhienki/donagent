@@ -11,7 +11,7 @@ fn run_agent(home: &Path, says: &str) -> (bool, String) {
     let plan = json!({
         "agent": "claude", "provider": "anthropic", "model": "claude-sonnet-5-6", "effort": "low", "prompt": "Work", "keep": 5,
         "limits": {"tokens": 1000, "requests": 1},
-        "policy": {"environment": {"image": "sample", "variables": {}}, "limits": {"minutes": 1}},
+        "policy": {"environment": {"image": "sample", "variables": {"LINES": "one\nKEY_OF_HOST"}}, "limits": {"minutes": 1}},
     });
     std::fs::create_dir_all(home.join("run/files")).unwrap();
     std::fs::create_dir_all(home.join("run/bin")).unwrap();
@@ -22,7 +22,10 @@ fn run_agent(home: &Path, says: &str) -> (bool, String) {
     let docker = home.join("bin/docker");
     std::fs::write(
         &docker,
-        format!("#!/bin/sh\n[ \"$1\" != run ] || echo '{says}'\n"),
+        format!(
+            "#!/bin/sh\n[ \"$1\" != run ] || {{ echo '{says}'; printf '%s\\0' \"$@\" >'{}'; }}\n",
+            home.join("arguments").display()
+        ),
     )
     .unwrap();
     std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -53,6 +56,10 @@ fn an_output_with_the_key_is_not_shown() {
     let home = tempfile::tempdir().unwrap();
     let (passed, printed) = run_agent(home.path(), "All done.");
     assert!(passed && printed.contains("| All done."), "{printed}");
+    // A second line of a value must not become the name of a variable of the machine.
+    let arguments = std::fs::read_to_string(home.path().join("arguments")).unwrap();
+    assert!(arguments.contains("--env\0LINES=one\nKEY_OF_HOST\0"));
+    assert!(!arguments.contains("--env\0KEY_OF_HOST"));
 
     let backwards: String = KEY.chars().rev().collect();
     for says in [KEY, &backwards] {

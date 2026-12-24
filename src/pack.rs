@@ -16,6 +16,10 @@ use crate::{
     text,
 };
 
+mod words;
+
+pub use words::{answer, shown};
+
 #[derive(clap::Args)]
 pub struct Options {
     #[arg(long)]
@@ -46,9 +50,6 @@ pub struct Change {
 
 /// The most bytes in one file, since a few long lines could be of any size.
 const LARGEST_FILE: u64 = 1024 * 1024;
-
-/// The most characters for the words of the agent in the link that opens the pull request. GitHub refuses links of about 7000, and the check of a description more than 4000 without the encoding.
-const LINK: usize = 3600;
 
 struct Git<'a> {
     directory: &'a Path,
@@ -196,57 +197,6 @@ fn pack(policy: &Policy, paths: Option<&[String]>, git: &Git) -> Result<(String,
         lines,
     };
     Ok((patch, change))
-}
-
-/// The words of the agent, fit for the description of a pull request that a person reads and opens.
-pub fn answer(text: &str) -> String {
-    shown(text, LINK)
-}
-
-/// The words of an agent without what GitHub would act on, and at most as many characters as fit in a link with this much room.
-pub fn shown(text: &str, mut room: usize) -> String {
-    let text = text.trim();
-    if text.is_empty() || !text::visible(text) || text::secret(text) {
-        return "The agent left no summary that can be shown.".into();
-    }
-    let lines: Vec<_> = text
-        .lines()
-        .map(|line| line.trim_start_matches(['#', ' ']))
-        .collect();
-    let mut safe = String::new();
-    let text = lines.join("\n");
-    let mut rest = text.chars().peekable();
-    while let Some(c) = rest.next() {
-        let number = rest.peek().is_some_and(char::is_ascii_digit);
-        // On GitHub, these signs call people, and link or close issues, as in `@someone`, `#12`, and `GH-12`.
-        let start = safe.len().checked_sub(2).and_then(|at| safe.get(at..));
-        match c {
-            '@' => safe.push_str("(at)"),
-            '#' if number => safe.push_str("no. "),
-            '-' if number && start.is_some_and(|start| start.eq_ignore_ascii_case("gh")) => {
-                safe.push(' ');
-            }
-            c => safe.push(c),
-        }
-    }
-    // Links do the same, images can tell who looks at them, and a comment hides what follows.
-    let safe = safe.replace("<!--", "< !--").replace("://", ":// ");
-    let fits = |c: &char| {
-        let length = if c.is_ascii_alphanumeric() {
-            1
-        } else {
-            3 * c.len_utf8()
-        };
-        let left = room.checked_sub(length);
-        room = left.unwrap_or(0);
-        left.is_some()
-    };
-    let short: String = safe.chars().take_while(fits).collect();
-    if short.len() < safe.len() {
-        short + "…"
-    } else {
-        safe
-    }
 }
 
 pub fn run(options: &Options) -> Result<()> {
@@ -441,31 +391,5 @@ mod tests {
             let error = format!("{:#}", sample.pack().unwrap_err());
             assert!(error.contains(reason), "{error}");
         }
-    }
-
-    #[test]
-    fn the_words_of_an_agent_are_made_safe() {
-        let none = "The agent left no summary that can be shown.";
-        for (text, expected) in [
-            (
-                "Fixed it.\n\n## Tests\nAll pass, @someone\n",
-                "Fixed it.\n\nTests\nAll pass, (at)someone",
-            ),
-            (
-                "Closes #12, see ![x](https://example.org) in C#",
-                "Closes no. 12, see ![x](https:// example.org) in C#",
-            ),
-            (
-                "Fixes gh-12 on 字-1, a<<!--!-- b",
-                "Fixes gh 12 on 字-1, a<< !--!-- b",
-            ),
-            ("", none),
-            ("a\u{200b}b", none),
-        ] {
-            assert_eq!(answer(text), expected);
-        }
-        assert_eq!(answer(&"x".repeat(LINK)), "x".repeat(LINK));
-        assert_eq!(answer(&"x ".repeat(LINK)), "x ".repeat(LINK / 4) + "…");
-        assert_eq!(answer(&"字".repeat(LINK)), "字".repeat(LINK / 9) + "…");
     }
 }
