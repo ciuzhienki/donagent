@@ -6,10 +6,12 @@ use std::{
 };
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+/// Where the scripts and the workflows are.
+const PLACES: [&str; 2] = ["scripts", ".github/workflows"];
 
-/// Every script and workflow, with its name.
-fn sources() -> Vec<(String, String)> {
-    let mut folders = vec!["scripts".to_owned(), ".github/workflows".to_owned()];
+/// The files in these folders and below, with their names.
+fn sources(folders: &[&str]) -> Vec<(String, String)> {
+    let mut folders: Vec<_> = folders.iter().map(|&name| name.to_owned()).collect();
     let mut found = Vec::new();
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(Path::new(ROOT).join(&folder)).unwrap() {
@@ -93,7 +95,7 @@ fn known(command: &str) -> Option<String> {
 #[test]
 fn every_call_of_the_program_fits_it() {
     let mut commands = BTreeMap::new();
-    for (name, text) in sources() {
+    for (name, text) in sources(&PLACES) {
         for line in text.lines().filter(|line| !line.trim().starts_with('#')) {
             for call in line.split("bin/donagent").skip(1) {
                 let call = call.trim_start_matches('"');
@@ -145,7 +147,8 @@ fn anchor(heading: &str) -> String {
 #[test]
 fn every_link_to_a_guide_leads_there() {
     let mut found = 0;
-    for (name, text) in sources() {
+    // The program writes some of the links itself.
+    for (name, text) in sources(&[&PLACES[..], &["src"]].concat()) {
         for (index, _) in text.match_indices(".md#") {
             let (before, after) = text.split_at(index);
             let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';

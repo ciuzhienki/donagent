@@ -31,6 +31,7 @@ fn weaker_tests_are_shown() {
         ),
     ]));
     for part in [
+        "\n<summary>Files with tests: 2, with 3 new lines and 4 removed</summary>\n\n| File |",
         "| `tests/a.rs` | modified | 3 | 3 |",
         "| `b_test.go` | removed | 0 | 1 |",
         "gone from tests:\n\n- `tests/a.rs`: `assert_eq!(sum(1, 2), 3);`\n- `b_test.go`: `t.Fatal( x ) @someone`\n\n",
@@ -51,8 +52,8 @@ fn files_with_power_come_first() {
         file("app/Package.json", "modified", "+a"),
         renamed,
     ]));
-    let (_, list) = comment.split_once("## Look at these files first").unwrap();
-    assert!(list.contains("do:\n\n- `app/Package.json`\n- `old.txt`\n\n## Changes"));
+    let (_, list) = comment.split_once("### Look at these files first").unwrap();
+    assert!(list.contains("do:\n\n- `app/Package.json`\n- `old.txt`\n\nThe change has no tests."));
     let plain = shown(&json!([file("src/a.rs", "modified", "+a")]));
     assert!(!plain.contains("first"), "{plain}");
     let many: Vec<_> = (0..25)
@@ -97,7 +98,7 @@ fn the_tests_alone_only_inform() {
     ];
     case.write("files.json", &json!(files));
     let tests = std::mem::take(&mut case.policy.tests);
-    assert!(!case.grade().2.contains("## Changes to tests"));
+    assert!(!case.grade().2.contains("### Changes to tests"));
     case.policy.tests = tests;
     case.workflow = Some(WORKFLOW_COMMIT.into());
     let merge = json!({"base": "b", "head": COMMIT, "tree": "merged"});

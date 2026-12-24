@@ -4,7 +4,7 @@ use std::{collections::HashMap, path::Path};
 use anyhow::Result;
 use serde::Deserialize;
 
-use super::{Retest, cell, quote};
+use super::{Retest, cell, comment::fold, quote};
 use crate::{
     paths::{powerful, tested},
     policy::Policy,
@@ -127,7 +127,7 @@ fn first(files: &[File]) -> String {
         return String::new();
     }
     let mut text = String::from(
-        "\n## Look at these files first\n\nThey decide what others download or run, or what other agents do:\n\n",
+        "\n### Look at these files first\n\nThey decide what others download or run, or what other agents do:\n\n",
     );
     for file in files.iter().take(LINES) {
         text += &format!("- {}\n", quote(&file.filename));
@@ -140,17 +140,18 @@ fn first(files: &[File]) -> String {
 
 fn tests(policy: &Policy, files: &[File], retest: Option<&Retest>) -> Result<String> {
     let all = files.len();
-    let mut text = String::from("\n## Changes to tests\n\n");
     let known = |name: &str| tested(&policy.tests, name);
     let files: Vec<_> = files.iter().filter(|file| file.is(known)).collect();
     if files.is_empty() {
-        return Ok(text + "The change has no tests.\n");
+        return Ok("\nThe change has no tests.\n".into());
     }
-    text += "| File | Change | Lines added | Lines removed |\n| --- | --- | --- | --- |\n";
+    let mut table = String::from(
+        "| File | Change | Lines added | Lines removed |\n| --- | --- | --- | --- |\n",
+    );
     for file in files.iter().take(FILES) {
         let from = file.previous_filename.as_ref();
         let from = from.map_or(String::new(), |name| format!(" from {}", cell(name)));
-        text += &format!(
+        table += &format!(
             "| {} | {}{from} | {} | {} |\n",
             cell(&file.filename),
             file.status.replace(|c: char| !c.is_ascii_lowercase(), " "),
@@ -159,8 +160,19 @@ fn tests(policy: &Policy, files: &[File], retest: Option<&Retest>) -> Result<Str
         );
     }
     if let Some(more) = files.len().checked_sub(FILES).filter(|&more| more > 0) {
-        text += &format!("\nAnd {more} more files.\n");
+        table += &format!("\nAnd {more} more files.\n");
     }
+    let sum = |count: fn(&File) -> usize| {
+        let counts = files.iter().map(|file| count(file));
+        counts.fold(0, usize::saturating_add)
+    };
+    let title = format!(
+        "Files with tests: {}, with {} new lines and {} removed",
+        files.len(),
+        sum(|file| file.additions),
+        sum(|file| file.deletions)
+    );
+    let mut text = format!("\n### Changes to tests\n{}", fold(&title, &table));
 
     // A line that only moved is not gone.
     let mut added = HashMap::<_, usize>::new();

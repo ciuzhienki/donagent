@@ -109,7 +109,7 @@ fn a_grade_under_an_older_policy_is_replaced() {
     for _ in 0..2 {
         let comment = std::fs::read_to_string(home.join("run/comment.md")).unwrap();
         assert!(comment.contains("nothing proves it"), "{comment}");
-        let (_, earlier) = comment.split_once("## Earlier evidence\n").unwrap();
+        let (_, earlier) = comment.split_once("### Earlier evidence\n").unwrap();
         assert!(
             earlier.contains("| old |") && !earlier.contains("more"),
             "{earlier}"

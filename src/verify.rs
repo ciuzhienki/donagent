@@ -16,10 +16,12 @@ use crate::{
 };
 
 mod changes;
+mod comment;
 mod facts;
 mod proof;
 mod rules;
 
+use comment::{END, fold, judged, vouched};
 pub use facts::Project;
 use facts::{Answer, Commit, Node, Parent, Pull, Repeated, Target};
 pub use proof::Search;
@@ -157,16 +159,6 @@ impl Retest {
         let told = self.status.word("snapshot:");
         self.status.state == "success" && told.is_some() && told == snapshot.as_deref()
     }
-}
-
-/// Lists the reasons under one of the two questions.
-fn judged(question: &str, good: &str, bad: &str, reasons: &[String]) -> String {
-    let answer = if reasons.is_empty() { good } else { bad };
-    let mut text = format!("- **{question}:** {answer}\n");
-    for reason in reasons {
-        text += &format!("  - {}\n", quote(reason));
-    }
-    text
 }
 
 pub fn run(options: &Options) -> Result<()> {
@@ -361,19 +353,15 @@ pub fn run(options: &Options) -> Result<()> {
     } else {
         describe(quote)
     };
+    let proven = if known > 0 {
+        vouched(evidence)
+    } else {
+        "nothing proves it"
+    };
     let mut text = format!(
-        "{MARK}{first}\n{RUNS}{} -->\n\n{table}\n{}{}",
+        "{MARK}{first}\n{RUNS}{} -->\n\n{}{}",
         json!(sources),
-        judged(
-            "Origin",
-            if known > 0 {
-                "proven as far as the table says"
-            } else {
-                "nothing proves it"
-            },
-            "not to be trusted",
-            &origin
-        ),
+        judged("Origin", proven, "not to be trusted", &origin),
         judged(
             "Policy",
             "the change fits the rules of today",
@@ -381,11 +369,11 @@ pub fn run(options: &Options) -> Result<()> {
             &against
         ),
     );
-    if known > 0 && evidence == Evidence::Reported {
-        text += "\nNo commit of the workflow is approved, so a changed workflow could have signed this.\n";
+    if known > 0 {
+        text += &fold("Record of each commit", &table);
     }
     text += &changes::sections(&policy, &options.proofs, retest.as_ref())?;
-    text += "\nThis shows where the change comes from, not whether it is right.\n";
+    text += END;
     std::fs::write(options.output.join("status.json"), status.to_string())?;
     std::fs::write(options.output.join("comment.md"), text)?;
     Ok(())
