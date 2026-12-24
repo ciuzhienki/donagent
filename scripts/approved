@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/approved PROJECT REFERENCE COMMIT POLICY
-# Fails with the reason if PROJECT accepts no records of runs with this COMMIT of the workflow. Intake approves the commit that it runs from and those of the policy, which POLICY has as JSON. REFERENCE is a commit or a branch of the project.
+# Fails with the reason if PROJECT accepts no records of runs with this COMMIT of the workflow. Intake, or Evidence in its place, approves the commit that it runs from and those of the policy, which POLICY has as JSON. REFERENCE is a commit or a branch of the project.
 set -euo pipefail
 
 [[ $# == 4 ]] || {
@@ -8,13 +8,18 @@ set -euo pipefail
   exit 2
 }
 project=$1 reference=$2 commit=$3 policy=$4
-if ! intake=$(gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/workflows/intake.yml?ref=$reference" 2>&1); then
-  # Without Intake, nobody asks.
-  [[ $intake != *'HTTP 404'* ]] || exit 0
-  echo "donagent: $intake" >&2
-  exit 1
-fi
-pins=$(sed -n 's|.*uses:.*ciuzhienki/donagent/\.github/workflows/intake\.yml@\([^[:space:]"'"'"']*\).*|\1|p' <<<"$intake")
+found=
+for name in intake evidence; do
+  if found=$(gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/workflows/$name.yml?ref=$reference" 2>&1); then break; fi
+  [[ $found == *'HTTP 404'* ]] || {
+    echo "donagent: $found" >&2
+    exit 1
+  }
+  found=
+done
+# Without either, nobody asks.
+[[ $found ]] || exit 0
+pins=$("$(dirname "$0")/pins" ciuzhienki/donagent <<<"$found")
 approved=$(jq -r '.workflows[]' "$policy")
 known=" ${pins//$'\n'/ } ${approved//$'\n'/ } "
 # Nobody can tell from here which commit a tag or a branch means.

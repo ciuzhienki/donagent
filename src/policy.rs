@@ -74,7 +74,10 @@ pub struct Policy {
     /// What weaker models may do, if anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub simple: Option<Simple>,
-    /// Paths that agents may not change, besides the protected ones.
+    /// The only paths that agents may change. Hidden files and those that instruct agents need a pattern with their name.
+    #[serde(default = "everything")]
+    pub allow: Vec<String>,
+    /// Paths that agents may not change, besides the protected ones, even if they are among those above.
     #[serde(default)]
     pub deny: Vec<String>,
     /// Paths of tests. Intake shows what a change does to them, and Preflight runs them without the rest of the change.
@@ -162,6 +165,10 @@ fn label() -> String {
     "donagent".into()
 }
 
+fn everything() -> Vec<String> {
+    vec!["*".into()]
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Environment {
@@ -233,6 +240,10 @@ impl Policy {
         ensure!(
             !self.environment.test.trim().is_empty(),
             "`environment.test` is empty"
+        );
+        ensure!(
+            !self.allow.is_empty(),
+            "`allow` is empty, so agents could change nothing, and `open = false` says that better"
         );
         ensure!(
             self.workflows.iter().all(|commit| hex(commit, 40)),
@@ -375,7 +386,8 @@ pub mod tests {
         };
         claimed.validate().unwrap();
         type Case = (fn(&mut Policy), &'static str);
-        let cases: [Case; 13] = [
+        let cases: [Case; 14] = [
+            (|p| p.allow.clear(), "allow"),
             (|p| p.label = " ".into(), "label"),
             (|p| p.environment.image = "rust:latest".into(), "digest"),
             (|p| p.environment.test = " ".into(), "test"),

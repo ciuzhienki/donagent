@@ -88,7 +88,7 @@ fn a_plan_has_all_that_later_steps_need() {
     for part in [
         "working on issue 7 of",
         "example/sample",
-        "`scripts/`",
+        "only files that match `*`, and none that match `.github/`, `scripts/`",
         "at most 3 files and 50 lines",
         "`cargo test`",
         "The issue follows. A maintainer has read it",

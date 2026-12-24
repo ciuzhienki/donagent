@@ -13,7 +13,8 @@ This guide takes a project from nothing to its first contribution. You work on t
 | --- | --- |
 | Help from agents, without any file | None. Contributors [bring the rules](contributors.md#help-a-project-without-a-policy) |
 | Your own rules | 1 and 2 |
-| Checked evidence, claims, and a board | 1 to 3 |
+| Checked evidence, and nothing that can write | 1, 2, and the [first half of 3](#only-read) |
+| Also claims, comments, and a board | 1 to 3 |
 | Pull requests without forks | 1 to 4 |
 
 ## 1. Write the Policy
@@ -24,7 +25,7 @@ Create `.github/donagent.toml` on the default branch. It says how to test your p
 label = "donagent"
 evidence = "attested"
 claim = 3
-deny = ["AGENTS.md", "CLAUDE.md", "LICENSE"]
+allow = ["src/", "test/", "docs/", "README.md"]
 
 [limits]
 files = 10
@@ -38,7 +39,7 @@ setup = "npm ci"
 test = "npm test"
 ```
 
-Leave out `claim` if you skip step 3, since Intake hands out the claims. The `image` needs its digest, which the page of the image on Docker Hub shows. These commands are a start for other languages:
+Agents may change only what `allow` lists. It needs the version `runs-9` or a newer one. Leave out `claim` without Intake, which hands out the claims. The `image` needs its digest, which the page of the image on Docker Hub shows. These commands are a start for other languages:
 
 | Language | `setup`, with Network | `test`, without Network |
 | --- | --- | --- |
@@ -71,7 +72,38 @@ Before you offer any work, let [Preflight](preflight.md) try the policy. It need
 
 Contributors can start now. Point them to the [guide for contributors](contributors.md), for example from your `CONTRIBUTING.md`.
 
-## 3. Add Intake
+## 3. Check the Evidence
+
+Add one of two files. Both judge each pull request by your policy, and neither runs its code.
+
+| File | What You Get | What It May Do |
+| --- | --- | --- |
+| `evidence.yml` | A check that passes or fails | Only read |
+| `intake.yml` | Also a comment with the evidence, claims, new grades when the policy changes, a way to block people, and the board | Write comments, labels, and statuses, and close what blocked people open |
+
+### Only Read
+
+This needs the version `runs-9` or a newer one. Create `.github/workflows/evidence.yml`:
+
+```yaml
+name: Evidence
+on:
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize]
+permissions: {}
+jobs:
+  evidence:
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      attestations: read
+    uses: ciuzhienki/donagent/.github/workflows/evidence.yml@<commit>
+```
+
+The check has the name `evidence / check`, and its summary shows the evidence. To enforce it, require it in the rules of the default branch. Nothing starts it again after you change the policy, so do that yourself on the page of its run before you merge. After a change of the version, close the pull request and open it again.
+
+### Add Intake
 
 Create `.github/workflows/intake.yml`:
 
@@ -106,7 +138,7 @@ Leave out `issue_comment` if you use no claims and Codex should not block anyone
 
 Then start Intake once by hand under Actions. If it succeeds, the policy is valid, and the summary shows an empty board. To keep the board in an issue, create one and write its number in the policy, as in `board = 12`.
 
-To enforce the evidence, require the check `donagent/evidence` in the rules of the default branch. Do this last, once you have seen it on the pull request of an agent. Then start Intake by hand once more, since other pull requests only get this status while a rule asks for it.
+To enforce the evidence, require the check `donagent/evidence` in the rules of the default branch. Do this last, once you have seen it on the pull request of an agent. Then start Intake by hand once more, since other pull requests only get this status while a rule asks for it. If you had `evidence.yml` before, stop requiring its check, and delete the file.
 
 ## 4. Take Pull Requests without Forks
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/rules REFERENCE [COMMIT]
-# Prints two lines about what decides a grade in GITHUB_REPOSITORY at REFERENCE: the hash of the policy, and the version of Intake. That is the commit in its intake.yml, or in the repository of Donagent itself, the hashes of the files. With COMMIT, it prints nothing, and fails if Intake runs from another version than this commit of the workflow.
+# Prints two lines about what decides a grade in GITHUB_REPOSITORY at REFERENCE: the hash of the policy, and the version of Intake. That is the commit in its intake.yml, or in evidence.yml if it only has that one, or in the repository of Donagent itself, the hashes of the files. With COMMIT, it prints nothing, and fails if Intake runs from another version than this commit of the workflow.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -8,7 +8,7 @@ shopt -s inherit_errexit
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }
-project=$GITHUB_REPOSITORY problem=$(mktemp)
+project=$GITHUB_REPOSITORY here=$(dirname "$0") problem=$(mktemp)
 trap 'rm -f "$problem"' EXIT
 # Only a file that is not there may be missing.
 read_file() {
@@ -21,9 +21,11 @@ read_file() {
   fi
 }
 version() {
-  local intake pins
-  intake=$(read_file .github/workflows/intake.yml "$1" --header 'Accept: application/vnd.github.raw+json')
-  pins=$(sed -n 's|.*uses:.*/donagent/\.github/workflows/intake\.yml@\([^[:space:]"'"'"']*\).*|\1|p' <<<"$intake")
+  local name intake='' pins
+  for name in intake evidence; do
+    [[ $intake ]] || intake=$(read_file ".github/workflows/$name.yml" "$1" --header 'Accept: application/vnd.github.raw+json')
+  done
+  pins=$("$here/pins" <<<"$intake")
   if [[ $pins || -z $intake ]]; then
     echo "${pins//$'\n'/ }"
   else
@@ -37,7 +39,7 @@ if (($# == 1)); then
   echo "$now"
   exit
 fi
-# Nobody can tell which commit a tag or a branch means, and without intake.yml, there is no version to ask for.
+# Nobody can tell which commit a tag or a branch means, and without such a file, there is no version to ask for.
 [[ $now && " $now " != *" $2 "* ]] || exit 0
 for name in $now; do
   [[ $name =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || exit 0

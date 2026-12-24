@@ -120,7 +120,9 @@ fn only_known_steps_get_a_secret() {
         |name: &str| std::fs::read_to_string(format!("{ROOT}/.github/workflows/{name}")).unwrap();
     let workflows = read("contribute.yml") + &read("advise.yml");
     // Not even a mistake in a script can change something on GitHub from there.
-    assert!(!read("advise.yml").contains(": write") && !read("duty.yml").contains(": write"));
+    for name in ["advise.yml", "duty.yml", "evidence.yml"] {
+        assert!(!read(name).contains(": write"), "{name}");
+    }
     // The job that runs a change again cannot write either. Another one reports the result.
     let preflight = read("preflight.yml");
     let (check, _) = preflight.split_once("\n  report:\n").unwrap();

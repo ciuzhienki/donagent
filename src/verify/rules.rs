@@ -2,7 +2,7 @@
 use crate::{
     job::{self, Machine, Signer},
     ledger::{ModelUse, Report},
-    paths::denied,
+    paths::{denied, open},
     policy::Policy,
     record::{Means, Record},
 };
@@ -126,10 +126,15 @@ fn closed(policy: &Policy, record: &Record, paths: Option<&[String]>) -> Option<
     let Some(paths) = paths.filter(|paths| paths.len() >= record.change.files) else {
         return Some("nobody could tell which files the change has".into());
     };
-    if let Some(path) = paths.iter().find(|path| denied(&policy.deny, path)) {
+    let job = job(record);
+    let free = |path: &str| match job {
+        Some(_) => !denied(&policy.deny, path),
+        None => open(policy, path),
+    };
+    if let Some(path) = paths.iter().find(|path| !free(path)) {
         return Some(format!("agents may not change {path}"));
     }
-    let job = policy.jobs.get(job(record)?)?;
+    let job = policy.jobs.get(job?)?;
     let other = paths.iter().find(|path| !job::holds(&job.paths, path))?;
     Some(format!("{other} is not among the paths of the job"))
 }

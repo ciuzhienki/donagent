@@ -4,17 +4,17 @@ Donagent works from outside your project and needs no GitHub App. Add only the f
 
 ## Decide How Much to Add
 
-| In Your Project | What You Get |
-| --- | --- |
-| Nothing | People run agents in their own repositories. A pull request says which agent, model, and tests it used, links to the run, and has a signed record if that run was in a public repository |
-| `.github/donagent.toml` | You decide which models to accept, how large a change may be, which paths are closed, and how to test |
-| Also `intake.yml` | Each pull request gets a grade for its evidence, blocked people stay out, and the board stays up to date |
-| Also `submit.yml` | Contributors need no fork, as the project opens the pull requests for their runs. This workflow can push to your project |
-| Also `duty.yml` | A [list of facts](duty.md) about open work, and advice from a model if you turn that on |
-| Also `preflight.yml` | You can [repeat the tests](preflight.md) of a pull request without a model |
-| Also `donagent.yml` | People can start runs from a fork of your project, without a fork of Donagent |
+Go down this list only as far as you need. Each step asks for more than the one before.
 
-Runs only create branches in the repositories of contributors. Intake writes comments, statuses, labels, and the board, and closes what blocked people open. It has no permission to push code. Only Submit has that.
+| In Your Project | What You Get | What It May Do |
+| --- | --- | --- |
+| Nothing | A pull request says which agent, model, and tests it used, and links to the run and its signed record | Nothing |
+| `donagent.toml` | You decide which models, paths, and sizes to accept, and how to test | Nothing |
+| Also `evidence.yml` | Each pull request gets a check of its evidence | Only read |
+| `intake.yml` in its place | Also claims, comments, the board, and a way to block people | Write to issues and pull requests, but not push code |
+| Also `submit.yml` | Contributors need no fork, as the project opens the pull requests | Push code to branches of its own |
+
+The other files add forms that only people with write access can start: `duty.yml` for a [list of facts](duty.md) about open work, `preflight.yml` to [repeat tests](preflight.md), and `donagent.yml` for runs from a fork of your project.
 
 ## Write the Policy
 
@@ -44,7 +44,8 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 | `models` | The models that may do any work. A final `*` stands for any ending | All |
 | `providers` | The APIs that may serve the models: `gemini`, `anthropic`, `claude-subscription`, `openai`, and `openrouter` | All |
 | `simple` | Weaker `models`, and the `label` of the only work that they may do | None |
-| `deny` | Paths that agents may not change | None |
+| `allow` | The only paths that agents may change, from the version `runs-9` on | All but hidden ones |
+| `deny` | Paths that agents may not change, even if `allow` has them | None |
 | `tests` | Paths of tests. The comment then shows [what a change does to them](preflight.md#check-the-tests-of-a-change) | None |
 | `limits` | The most `files` and `lines` of a change, the most `minutes` for the agent and for the tests, and the most open `pulls` from agents for each person | 10, 400, 30, and no limit |
 | `workflows` | Further commits of Donagent whose records count | None |
@@ -54,7 +55,8 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 | `duty` | What the [duty agent](duty.md) may do besides listing facts | Nothing |
 | `environment` | The `image` with its digest, a `setup` with network access, a `test` without it, and `variables` | Required |
 
-- **Paths.** `deny` and `tests` work like `.gitignore`. A star stands for any text in one name, and other wildcards have no meaning. A slash at the end means a directory. A pattern with no other slash matches at any depth, and a slash at the start means the root. Case does not matter. `.github/`, `.gitattributes`, and `.gitmodules` are always closed.
+- **Paths.** `allow`, `deny`, and `tests` work like `.gitignore`. A star stands for any text in one name, and other wildcards have no meaning. A slash at the end means a directory. A pattern with no other slash matches at any depth, and a slash at the start means the root. Case does not matter.
+- **Closed files.** `.github/`, `.gitattributes`, and `.gitmodules` are always closed. Other hidden files, and `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md`, only open if `allow` has their own name, as in `allow = ["src/", ".gitignore"]`. A short `allow` is safer than a long `deny`, since it also closes files that do not exist yet.
 - **Owners.** GitHub asks the owners in `.github/CODEOWNERS` for a review of the files that they own. To enforce it, turn on Require review from Code Owners in the rules of the branch.
 - **Agents.** A pull request counts as the work of an agent if it has a record, the label of the policy, or a branch that starts with `donagent/`.
 - **Versions.** Intake accepts records of its own commit, so `workflows` stays empty while both workflows use the same one. After an update, list the old commit there until the pull requests with its records are merged.
@@ -62,7 +64,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 
 ## Add the Workflows
 
-The [setup guide](setup.md#3-add-intake) has the file `intake.yml` and its triggers. To let your project open the pull requests, so that nobody needs a fork, [add `submit.yml`](submit.md#set-up-a-project).
+The [setup guide](setup.md#3-check-the-evidence) has the files `evidence.yml` and `intake.yml` with their triggers. To let your project open the pull requests, so that nobody needs a fork, [add `submit.yml`](submit.md#set-up-a-project).
 
 If `text` is `true`, the result for a pull request shows among its checks, and the author of an issue gets a comment, which changes once the text is right. Pull requests from bots are exempt.
 
@@ -98,7 +100,7 @@ Work with a record gets a comment that lists the model, the tokens, and the test
 - The record belongs to someone else's run, to a rehearsal, or to a commit of the workflow that is not approved.
 - A job of the run used a machine outside GitHub, or GitHub no longer knows the run.
 - The tests failed, or the model is not accepted.
-- The change is larger than `limits` allows, or has a path that `deny` closes.
+- The change is larger than `limits` allows, or has a path that is closed to agents.
 - The tests ran in another environment than that of the policy, or an old record does not name its environment.
 - Preflight repeated the tests, and they failed.
 
@@ -126,4 +128,4 @@ The board only counts pull requests for the default branch that have the label o
 
 ## Open Up Step by Step
 
-A public project should start with `evidence = "attested"`, small `limits`, and a long `deny`. Allow more lines, models, and paths once you have merged some work and know what to expect. If reviews pile up, lower `pulls` first. People at the limit cannot start on new issues, but can still answer your feedback.
+A public project should start with `evidence = "attested"`, small `limits`, and a short `allow`. Allow more lines, models, and paths once you have merged some work and know what to expect. If reviews pile up, lower `pulls` first. People at the limit cannot start on new issues, but can still answer your feedback.

@@ -186,6 +186,65 @@ fn an_ordinary_pull_request_gets_a_status_only_if_someone_waits_for_it() {
 }
 
 #[test]
+fn a_check_that_can_only_read_changes_nothing() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    std::fs::create_dir_all(home.join("run/bin")).unwrap();
+    std::os::unix::fs::symlink(
+        env!("CARGO_BIN_EXE_donagent"),
+        home.join("run/bin/donagent"),
+    )
+    .unwrap();
+    // An old status and a rule that asks for one make no difference.
+    let cases = "*graphql*) cat pull.json ;;\n*commits/main*) echo m ;;\n*donagent.toml*--jq*) cksum <policy.toml ;;\n*donagent.toml*) cat policy.toml ;;\n*/statuses?*) echo '[[{\"context\": \"donagent/evidence\", \"state\": \"pending\", \"creator\": {\"login\": \"github-actions[bot]\"}}]]' ;;\n*rules/branches*) echo donagent/evidence ;;\n";
+    for (branch, more, passes, says) in [
+        ("topic", "", true, "No agent record, so review it"),
+        (
+            "topic",
+            "ordinary = false",
+            false,
+            "::error::Not accepted: ",
+        ),
+        (
+            "donagent/issue-1-2",
+            "",
+            true,
+            "**Origin:** nothing proves it",
+        ),
+        (
+            "donagent/issue-1-2",
+            "evidence = \"attested\"",
+            false,
+            "::error::Not accepted: ",
+        ),
+    ] {
+        let policy = format!(
+            "{more}\n[environment]\nimage = \"a@sha256:{}\"\ntest = \"true\"\n",
+            "a".repeat(64)
+        );
+        std::fs::write(home.join("policy.toml"), policy).unwrap();
+        let pull = serde_json::json!({"data": {"repository": {"databaseId": 1, "visibility": "PUBLIC", "defaultBranchRef": {"name": "main"}, "pullRequest": {
+            "headRefOid": HEAD, "headRefName": branch, "baseRefName": "main", "labels": {"nodes": []}, "author": {"databaseId": 3},
+            "commits": {"totalCount": 1, "nodes": [{"commit": {"oid": HEAD, "tree": {"oid": "t"}, "parents": {"nodes": [{"oid": "b", "tree": {"oid": "s"}}]}}}]},
+        }}}});
+        std::fs::write(home.join("pull.json"), pull.to_string()).unwrap();
+        let facts = [("WORKFLOW_SHA", HEAD)];
+        let output = script(home, "intake", &["run", "7", "--read"], cases, &facts);
+        assert_eq!(output.status.success(), passes, "{output:?}");
+        let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
+        assert_eq!(calls, "", "{branch} {more}");
+        let printed = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert!(printed.contains(says), "{printed}");
+    }
+    // Any other word is a mistake, and must not turn into a run that writes.
+    let output = script(home, "intake", &["run", "7", "--raed"], cases, &[]);
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
 fn a_push_without_new_rules_only_concerns_repeated_tests() {
     if !ready() {
         return;
@@ -236,6 +295,17 @@ fn only_the_version_of_today_may_grade() {
             "*intake.yml*) echo '  uses: a/donagent/.github/workflows/intake.yml@{pin} # x' ;;\n"
         )
     };
+    // A project that only lets Donagent read has another file.
+    let reader = |pin: &str| {
+        format!(
+            "*evidence.yml*) echo '  uses: \"a/donagent/.github/workflows/evidence.yml@{pin}\"' ;;\n"
+        )
+    };
+    let comment = |old: &str| {
+        format!(
+            "*intake.yml*) echo '# uses: a/donagent/.github/workflows/intake.yml@{old}'; echo ' uses: a/donagent/.github/workflows/intake.yml@{HEAD}' ;;\n"
+        )
+    };
     // The project itself, whose files change from one commit to the next.
     let own = |now: &str| {
         format!(
@@ -246,6 +316,9 @@ fn only_the_version_of_today_may_grade() {
         (pin(HEAD), true),
         (pin(&other), false),
         (pin("main"), true),
+        (reader(HEAD), true),
+        (reader(&other), false),
+        (comment(&other), true),
         (String::new(), true),
         (own(&other), true),
         (own(&"e".repeat(40)), false),
@@ -272,10 +345,13 @@ fn only_an_approved_version_passes() {
             "*intake.yml*) echo '    uses: ciuzhienki/donagent/.github/workflows/intake.yml@{pin} # x' ;;\n"
         )
     };
+    let reader = |pin: &str| intake(pin).replace("intake.yml", "evidence.yml");
     for (cases, listed, passes) in [
         (intake(HEAD), "", true),
         (intake(&other), "", false),
         (intake(&other), HEAD, true),
+        (reader(HEAD), "", true),
+        (reader(&other), "", false),
         // A branch could mean any commit, and without Intake nobody asks.
         (intake("main"), "", true),
         (String::new(), "", true),

@@ -215,11 +215,15 @@ fn prompt(plan: &Plan, text: &str) -> String {
             "The pull request follows, with the feedback that still needs an answer. The files already hold its changes. Answer each point of the feedback, and do not start over.",
         ),
     };
-    let deny = plan.policy.deny.iter().map(String::as_str);
-    let closed: Vec<_> = [".github/"].into_iter().chain(deny).collect();
+    let list = |start: &[&str], patterns: &[String]| {
+        let more = patterns.iter().map(String::as_str);
+        let all: Vec<_> = start.iter().copied().chain(more).collect();
+        all.join("`, `")
+    };
     let head = PROMPT
         .replace("{repository}", &plan.repository.name)
-        .replace("{closed}", &closed.join("`, `"))
+        .replace("{open}", &list(&[], &plan.policy.allow))
+        .replace("{closed}", &list(&[".github/"], &plan.policy.deny))
         .replace("{files}", &plan.policy.limits.files.to_string())
         .replace("{lines}", &plan.policy.limits.lines.to_string())
         .replace("{test}", &plan.policy.environment.test)

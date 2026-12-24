@@ -11,7 +11,7 @@ use crate::{
     change::sha256,
     gate::{Means, Plan},
     job,
-    paths::denied,
+    paths::{denied, open},
     policy::Policy,
     text,
 };
@@ -138,7 +138,11 @@ fn count_files(
             path.split('/').all(bare),
             "{path} has a name that ends in a dot or a space"
         );
-        ensure!(!denied(&policy.deny, path), "agents may not change {path}");
+        let free = match paths {
+            Some(_) => !denied(&policy.deny, path),
+            None => open(policy, path),
+        };
+        ensure!(free, "agents may not change {path}");
         ensure!(
             paths.is_none_or(|paths| job::holds(paths, path)),
             "{path} is not among the paths of the job"
@@ -236,6 +240,7 @@ mod tests {
         base: String,
         /// The paths of a job, if the change is the answer to one.
         paths: Option<Vec<String>>,
+        policy: Policy,
     }
 
     impl Sample {
@@ -275,6 +280,7 @@ mod tests {
                 home,
                 base,
                 paths: None,
+                policy: policy(),
             }
         }
 
@@ -291,7 +297,7 @@ mod tests {
                 index: self.home.path().join("index"),
                 base: &self.base,
             };
-            pack(&policy(), self.paths.as_deref(), &git)
+            pack(&self.policy, self.paths.as_deref(), &git)
         }
     }
 
@@ -300,7 +306,9 @@ mod tests {
         let mut sample = Sample::new();
         sample.paths = Some(vec!["answers/".into()]);
         sample.write("answers/1.txt", "42\n");
-        assert_eq!(sample.pack().unwrap().1.files, 1);
+        // The project named the place itself.
+        sample.write("answers/.seed", "7\n");
+        assert_eq!(sample.pack().unwrap().1.files, 2);
         sample.write("a.txt", "one\n");
         let error = sample.pack().unwrap_err().to_string();
         assert!(error.contains("a.txt is not among the paths"), "{error}");
@@ -328,7 +336,8 @@ mod tests {
 
     #[test]
     fn attributes_that_nobody_would_see_do_not_count() {
-        let sample = Sample::new();
+        let mut sample = Sample::new();
+        sample.policy.allow.push(".gitignore".into());
         sample.write(".gitignore", "/target/\n.gitattributes\n");
         sample.write(".gitattributes", "* text\n");
         sample.write("a.txt", "one\r\ntwo\r\n");
@@ -340,8 +349,13 @@ mod tests {
     #[test]
     fn a_change_outside_the_rules_is_refused() {
         type Case = (fn(&Sample), &'static str);
-        let cases: [Case; 15] = [
+        let cases: [Case; 17] = [
             (|_| {}, "changed nothing"),
+            (|s| s.write(".npmrc", "x\n"), "may not change .npmrc"),
+            (
+                |s| s.write("docs/CLAUDE.md", "x\n"),
+                "may not change docs/CLAUDE.md",
+            ),
             (
                 |s| s.write("scripts/build", "x\n"),
                 "may not change scripts/build",

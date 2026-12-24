@@ -1,0 +1,45 @@
+# Checks the evidence behind a pull request, and can only read. Its check passes or fails, and its summary has the details. It is for projects that want nothing else from Donagent. Intake does this too, so nobody needs both. It runs from the default branch and never runs code of a pull request.
+name: Evidence
+
+on:
+  workflow_call:
+    inputs:
+      number:
+        description: The pull request; without one, that of the event
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: donagent-evidence-${{ inputs.number || github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+      - run: tool/scripts/contribute/build run/bin
+      - run: tool/scripts/intake run "$NUMBER" --read >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ inputs.number || github.event.pull_request.number }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      - if: "!cancelled() && github.event.pull_request"
+        run: run/bin/donagent check --policy run/donagent.toml "$GITHUB_EVENT_PATH"

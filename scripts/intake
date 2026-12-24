@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# usage: scripts/intake DIRECTORY NUMBER
-# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status donagent/evidence of the last commit and in a comment, and prints the comment. A pull request without any sign of an agent gets neither, unless the rules of the branch below ask for the status. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. WORKFLOW_SHA is the commit of this workflow, whose records count too. It grades again if the policy, the branch below, or the repeated tests change in the meantime, and gives up if Intake has a new version. DIRECTORY/bin has the programs.
+# usage: scripts/intake DIRECTORY NUMBER [--read]
+# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status donagent/evidence of the last commit and in a comment, and prints the comment. A pull request without any sign of an agent gets neither, unless the rules of the branch below ask for the status. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. WORKFLOW_SHA is the commit of this workflow, whose records count too. It grades again if the policy, the branch below, or the repeated tests change in the meantime, and gives up if Intake has a new version. With --read, it changes nothing on GitHub, and fails after the comment if the evidence is not enough. DIRECTORY/bin has the programs.
 set -euo pipefail
 shopt -s inherit_errexit
 
-[[ $# == 2 ]] || {
+[[ $# == 2 || ($# == 3 && $3 == --read) ]] || {
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }
-directory=$1 number=$2 project=$GITHUB_REPOSITORY here=$(dirname "$0")
+directory=$1 number=$2 read=${3:-} project=$GITHUB_REPOSITORY here=$(dirname "$0")
 proofs=$directory/proofs
 mkdir -p "$proofs"
 
@@ -53,6 +53,7 @@ facts() {
 status() { gh api --method POST "repos/$project/statuses/$commit" --input - --silent; }
 # Whether the status is due: it says something, someone waits for it, or it replaces another one.
 due() {
+  [[ ! $read ]] || return 1
   [[ $(jq .news "$directory/status.json") != false ]] ||
     [[ $(jq 'any(.context == "donagent/evidence")' "$directory/statuses.json") != false ]] ||
     [[ $("$here/required" "$(jq -r .data.repository.pullRequest.baseRefName "$directory/pull.json")") != false ]]
@@ -75,6 +76,15 @@ while true; do
   before=$now now=$(facts)
   [[ $now != "$before" ]] || break
 done
+
+if [[ $read ]]; then
+  cat "$directory/comment.md"
+  [[ $(jq -r .status.state "$directory/status.json") == success ]] || {
+    echo "::error::$(jq -r .status.description "$directory/status.json"). The summary of this run says more."
+    exit 1
+  } >&2
+  exit
+fi
 
 # GitHub deletes the status after some months, but not the comment, so the board reads that. Work without a record gets none.
 new=()
