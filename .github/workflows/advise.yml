@@ -48,6 +48,8 @@ on:
         value: ${{ jobs.think.outputs.comment }}
 
 permissions: {}
+# The builds of the project trust its caches, so nothing here can reach them.
+cache-mode: none
 
 concurrency:
   group: donagent-advise-${{ inputs.rehearse && format('{0}-{1}', github.run_id, inputs.task) || github.repository }}

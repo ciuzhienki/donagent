@@ -9,6 +9,8 @@ on:
   workflow_call:
 
 permissions: {}
+# The builds of the project trust its caches, so nothing here can reach them.
+cache-mode: none
 
 # Each request counts, so none ends another. GitHub refuses a second push for the same run.
 concurrency:

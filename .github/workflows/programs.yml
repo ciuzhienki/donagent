@@ -7,6 +7,8 @@ on:
   workflow_dispatch:
 
 permissions: {}
+# Other workflows could have written to a cache.
+cache-mode: none
 
 concurrency:
   group: donagent-programs-${{ github.ref }}
@@ -17,7 +19,6 @@ defaults:
     shell: bash
 
 jobs:
-  # There is no cache, since other workflows could have written to it.
   build:
     if: "!github.event.repository.fork"
     runs-on: ubuntu-24.04

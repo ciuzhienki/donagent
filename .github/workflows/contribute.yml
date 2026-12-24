@@ -65,6 +65,8 @@ on:
         required: false
 
 permissions: {}
+# Nothing here uses a cache, so nothing can leave a trap in one.
+cache-mode: none
 
 # One run at a time, so that the limit of the day holds.
 concurrency:

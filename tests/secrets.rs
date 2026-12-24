@@ -170,6 +170,23 @@ fn only_known_steps_get_a_secret() {
 }
 
 #[test]
+fn no_run_can_reach_a_cache() {
+    let mut found = 0;
+    for entry in std::fs::read_dir(format!("{ROOT}/.github/workflows")).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        // Projects and contributors call these, and the programs are what they trust. One of the template only serves the checks here.
+        let called = text.contains("\n  workflow_call:") && !path.ends_with("passed.yml");
+        if called || path.ends_with("programs.yml") {
+            assert!(text.contains("\ncache-mode: none\n"), "{}", path.display());
+            assert_eq!(text.matches("cache-mode:").count(), 1, "{}", path.display());
+            found += 1;
+        }
+    }
+    assert!(found > 6, "{found}");
+}
+
+#[test]
 fn no_script_prints_its_commands() {
     let mut folders = vec![
         format!("{ROOT}/scripts/contribute"),

@@ -10,6 +10,8 @@ on:
         default: ""
 
 permissions: {}
+# The builds of the project trust its caches, so nothing here can reach them.
+cache-mode: none
 
 concurrency:
   group: donagent-evidence-${{ inputs.number || github.event.pull_request.number || github.run_id }}
