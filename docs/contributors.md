@@ -84,8 +84,8 @@ If the project opened the pull request for you, [submit the run](submit.md). Oth
 
 A project does not have to add any file. You bring the rules yourself:
 
-1. On the default branch of your fork of Donagent, create `.github/donagent/<owner>/<name>.toml` for the project. Describe the environment for the tests, as in the [guide for maintainers](maintainers.md#write-the-policy).
-2. Set `label` to the label with which the project asks for help, such as `help wanted`.
+1. In your fork of Donagent, start [Preflight](preflight.md#get-a-first-policy) with the name of the project. It suggests rules, tries them, and links to a form that creates `.github/donagent/<owner>/<name>.toml` in your fork.
+2. In that form, set `label` to the label with which the project asks for help, such as `help wanted`.
 3. Start a run, and enter the project under `project`.
 
 This file stays in your repository. The agent starts from the commit of the project, so the file never shows up in a pull request.

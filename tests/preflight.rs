@@ -239,7 +239,12 @@ fn a_second_job_keeps_to_the_commits_of_the_first() {
     let cases = format!(
         "*donagent.toml?ref={base}*) cat policy.toml ;;\n*pulls/7*) echo open main new ;;\n*commits/main*) echo new ;;\n*sample\\ --jq*) echo example/sample main ;;\n"
     );
-    let mut facts = vec![("PROJECT", ""), ("NUMBER", "7"), ("JOB", "")];
+    let mut facts = vec![
+        ("PROJECT", ""),
+        ("NUMBER", "7"),
+        ("JOB", ""),
+        ("WORKFLOW_SHA", HEAD),
+    ];
     // The branch below has another policy by now, or here none.
     assert!(
         !script(home, "preflight/plan", &["run"], &cases, &facts)

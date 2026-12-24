@@ -59,7 +59,7 @@ A signature proves where a change comes from, not that it is right, so every cha
 
 **To contribute**, fork this repository once and store a key in your fork. You can then help any public project, and choose it each time you start a run. The [guide for contributors](docs/contributors.md) has the steps.
 
-**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, follow the [setup guide](docs/setup.md), which goes from one file to a full setup in small steps. [Preflight](docs/preflight.md) then tries your rules without an agent or a key. The [guide for maintainers](docs/maintainers.md) explains every choice.
+**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, follow the [setup guide](docs/setup.md), which goes from one file to a full setup in small steps. [Preflight](docs/preflight.md) writes and tries the first rules, without an agent or a key. The [guide for maintainers](docs/maintainers.md) explains every choice.
 
 To see it work first, follow the [quick start](#quick-start). Everything happens on the pages of GitHub, and nobody has to install a program. The one exception is a Claude subscription, whose token comes from running `claude setup-token` once.
 
@@ -69,7 +69,7 @@ Donagent works from outside. A run works on a copy in the account of the contrib
 
 | File in `.github/` | What It Does | What It Changes in the Project |
 | --- | --- | --- |
-| None | Contributors bring the rules | Nothing, but the pull request and its commit message name the agent, the model, and the run |
+| None | Contributors [bring the rules](docs/contributors.md#help-a-project-without-a-policy) | Nothing, but the pull request and its commit message name the agent, the model, and the run |
 | `donagent.toml` | Sets the tests, models, limits, and paths | Nothing more |
 | `workflows/evidence.yml` | Checks the evidence, for projects that want nothing else | Adds one check to each pull request. It can only read |
 | `workflows/intake.yml` | Checks evidence, also again after you change the policy, answers claims, blocks people, and updates the board | Sets a status on the pull requests of agents, and on others only if a rule of the branch asks for it. It can write comments, labels, and the board, and close and lock what blocked people open, but not push code |

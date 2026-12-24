@@ -20,6 +20,7 @@ mod proxy;
 mod quota;
 mod record;
 mod submit;
+mod suggest;
 mod text;
 mod verify;
 
@@ -38,6 +39,8 @@ enum Command {
     },
     /// Check the policy of a repository, and print it as JSON
     Policy { file: PathBuf },
+    /// Print first rules for a project that has none, from its files. The image still needs its digest
+    Suggest(suggest::Options),
     /// Print the policy and the hash of its environment, to test a change without an agent
     Environment(policy::Tested),
     /// Print those paths of standard input that are tests, each with a zero byte at its end
@@ -97,6 +100,7 @@ async fn main() -> ExitCode {
         Command::Policy { file } => {
             policy::Policy::read(&file).map(|policy| println!("{}", serde_json::json!(policy)))
         }
+        Command::Suggest(options) => suggest::run(&options),
         Command::Environment(options) => policy::tested(&options),
         Command::Tests(options) => paths::tests(&options),
         Command::Snapshot {

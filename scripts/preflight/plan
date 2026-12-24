@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/preflight/plan DIRECTORY
-# Reads the policy of PROJECT, or of this repository without one, and prints project= and base= for later steps, where base is the commit of the project that has this policy. DIRECTORY gets plan.json, with which the scripts of a contribution prepare and test. NUMBER is the pull request whose tests to repeat, if any, and only the project itself can do that. Then it also prints head=, the last commit of it. A later job of the same run gives BASE and HEAD, the commits of the first, so that both test the same. JOB names the job whose check stands for the tests. They come from the environment, as people type them into a form.
+# Reads the policy of PROJECT, or of this repository without one, and prints project=, branch=, and base= for later steps, where base is the commit of the project that has this policy, on its default branch. DIRECTORY gets plan.json, with which the scripts of a contribution prepare and test. It also prints rules=own, or rules=brought if only this repository has a policy for the project, or rules=none if there is none and scripts/preflight/suggest has to make one, and pin=, the version of Donagent that runs from here use, which is WORKFLOW_SHA if there are none. NUMBER is the pull request whose tests to repeat, if any, and only the project itself can do that. Then it also prints head=, the last commit of it. A later job of the same run gives BASE and HEAD, the commits of the first, so that both test the same. JOB names the job whose check stands for the tests. They come from the environment, as people type them into a form.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -21,25 +21,31 @@ read -r project branch <<<"$facts"
 base=${BASE:-$(gh api "repos/$project/commits/$branch" --jq .sha)}
 
 file() { gh api --header 'Accept: application/vnd.github.raw+json' "repos/$1/contents/$3?ref=$2" 2>"$directory/problem.txt"; }
-policy=$directory/donagent.toml own=true
+# Only a file that is not there may be missing.
+missing() { grep --quiet 'HTTP 404' "$directory/problem.txt" || stop "$(<"$directory/problem.txt")"; }
+policy=$directory/donagent.toml rules=own
 if ! file "$project" "$base" .github/donagent.toml >"$policy"; then
-  grep --quiet 'HTTP 404' "$directory/problem.txt" || stop "$(<"$directory/problem.txt")"
-  own=
-  file "$GITHUB_REPOSITORY" "$GITHUB_SHA" ".github/donagent/$project.toml" >"$policy" ||
-    stop "$project has no .github/donagent.toml on the branch $branch, and this repository has no .github/donagent/$project.toml"
+  missing
+  rules=brought
+  if ! file "$GITHUB_REPOSITORY" "$GITHUB_SHA" ".github/donagent/$project.toml" >"$policy"; then
+    missing
+    [[ ! $NUMBER && ! $JOB ]] || stop "$project has no .github/donagent.toml on the branch $branch"
+    rules=none
+  fi
 fi
-"$directory/bin/donagent" environment --policy "$policy" ${JOB:+"--job=$JOB"} >"$directory/plan.json"
+[[ $rules == none ]] || "$directory/bin/donagent" environment --policy "$policy" ${JOB:+"--job=$JOB"} >"$directory/plan.json"
+pin=
+if form=$(file "$GITHUB_REPOSITORY" "$GITHUB_SHA" .github/workflows/donagent.yml); then
+  pin=$(sed -n 's|.*uses:.*ciuzhienki/donagent/\.github/workflows/contribute\.yml@\([0-9a-f]\{40\}\).*|\1|p' <<<"$form")
+fi
 
 if [[ $NUMBER ]]; then
   [[ ${project,,} == "${GITHUB_REPOSITORY,,}" ]] || stop 'only the project itself can repeat the tests of a pull request'
   read -r state target head < <(gh api "repos/$project/pulls/$NUMBER" --jq '"\(.state) \(.base.ref) \(.head.sha)"')
   [[ $state == open && $target == "$branch" ]] || stop "pull request $NUMBER is not open for the branch $branch"
   echo "head=${HEAD:-$head}"
-elif [[ $own ]] && form=$(file "$GITHUB_REPOSITORY" "$GITHUB_SHA" .github/workflows/donagent.yml); then
-  # The version of the runs that people start here.
+elif [[ $rules == own && $pin ]]; then
   "$directory/bin/donagent" policy "$policy" >"$directory/policy.json"
-  pin=$(sed -n 's|.*uses:.*ciuzhienki/donagent/\.github/workflows/contribute\.yml@\([0-9a-f]\{40\}\).*|\1|p' <<<"$form")
-  [[ -z $pin ]] || "$here/../approved" "$project" "$base" "$pin" "$directory/policy.json"
+  "$here/../approved" "$project" "$base" "$pin" "$directory/policy.json"
 fi
-echo "project=$project"
-echo "base=$base"
+printf '%s\n' "project=$project" "branch=$branch" "base=$base" "rules=$rules" "pin=${pin:-$WORKFLOW_SHA}"

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# usage: scripts/preflight/suggest DIRECTORY
+# Writes first rules for the project in DIRECTORY/files, which has none, to DIRECTORY/donagent.toml, and DIRECTORY/plan.json from them, with which the scripts of a contribution prepare and test. The image gets the digest that its name has today.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1
+policy=$("$directory/bin/donagent" suggest "$directory/files")
+image=$(sed -n 's/^image = "\(.*\)"$/\1/p' <<<"$policy")
+docker pull --quiet "$image" >&2
+digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+echo "${policy/"image = \"$image\""/"image = \"$image@${digest#*@}\""}" >"$directory/donagent.toml"
+"$directory/bin/donagent" environment --policy "$directory/donagent.toml" >"$directory/plan.json"

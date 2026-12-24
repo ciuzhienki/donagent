@@ -4,11 +4,18 @@ The workflow Preflight runs the tests of a project the way a contribution would,
 
 | What You Want | What to Enter |
 | --- | --- |
-| Try the policy of any public project | The `project`, in a fork of Donagent |
+| Get a first policy for a public project without one | The `project`, in a fork of Donagent |
+| Try the policy of any public project | The same |
 | Try the policy of your own project | Nothing, in your project |
 | Repeat the tests of a pull request | Its `number`, in the project itself |
 | See if the tests of a pull request depend on its change | Its `number`, with `tests` in the policy |
 | Run the check of a [job](compute.md) instead of the tests | Also the `job` |
+
+## Get a First Policy
+
+If the project has no `.github/donagent.toml`, Preflight looks at the names of its files, writes a policy for its language, and tries that one. It knows Rust, Go, Python with `pip`, `uv`, or `poetry`, and JavaScript with `npm`, `pnpm`, `yarn`, or `bun`. The policy opens only the directories that usually hold code, tests, and documents.
+
+The summary shows the policy, and whether the tests pass with it. Its links lead to forms of GitHub that hold the new files, so nobody has to copy anything, and nothing changes before a person commits. Maintainers put the policy into the project. Contributors, or maintainers who want to change it a few times first, keep it in their fork of Donagent as `.github/donagent/<owner>/<name>.toml`, where Preflight finds it the next time.
 
 ## Try a Policy
 
@@ -20,7 +27,7 @@ Open Actions → Preflight → Run workflow. The run stops at the first problem:
 4. `setup` leaves nothing behind that Git does not ignore.
 5. `test` succeeds without network access.
 
-It cannot see the settings of the repository. Whether GitHub Actions may open pull requests, for example, only shows with the first use of [Submit](submit.md). To try a policy for a project that has none, put it in your fork as `.github/donagent/<owner>/<name>.toml`.
+It cannot see the settings of the repository. Whether GitHub Actions may open pull requests, for example, only shows with the first use of [Submit](submit.md).
 
 ## Repeat the Tests of a Pull Request
 

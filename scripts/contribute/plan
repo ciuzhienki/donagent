@@ -67,7 +67,7 @@ if ! file "$project" "$reference" .github/donagent.toml >"$policy"; then
   if [[ $fork != "$GITHUB_REPOSITORY" ]] && file "$GITHUB_REPOSITORY" "$GITHUB_SHA" ".github/donagent/$project.toml" >"$policy"; then
     :
   elif [[ $project == "$fork" ]] || ! file "$fork" "$branch" .github/donagent.toml >"$policy"; then
-    stop "$project has no .github/donagent.toml, so write one for it, as the guide for contributors explains"
+    stop "$project has no .github/donagent.toml, so start Preflight for it, which suggests one that you can keep in this repository"
   fi
 fi
 "$directory/bin/donagent" policy "$policy" >"$directory/policy.json"

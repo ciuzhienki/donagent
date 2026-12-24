@@ -1,4 +1,4 @@
-# Tries the rules of a project without an agent, a key, or a model: the policy, the image, the setup, and the tests. In the project itself, it can also repeat the tests of a pull request after the environment of the policy has changed. The guide in docs/preflight.md says more.
+# Tries the rules of a project without an agent, a key, or a model: the policy, the image, the setup, and the tests. If the project has no rules, it suggests some, tries those, and links to forms that hold the new files. In the project itself, it can also repeat the tests of a pull request after the environment of the policy has changed. The guide in docs/preflight.md says more.
 name: Preflight
 run-name: Preflight${{ inputs.number && format(' of {0}', inputs.number) || '' }}${{ inputs.project && format(' for {0}', inputs.project) || '' }}
 
@@ -57,6 +57,7 @@ jobs:
           PROJECT: ${{ inputs.project }}
           NUMBER: ${{ inputs.number }}
           JOB: ${{ inputs.job }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
       - &files
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,6 +65,9 @@ jobs:
           ref: ${{ steps.plan.outputs.base }}
           path: run/files
           persist-credentials: false
+      - id: suggest
+        if: steps.plan.outputs.rules == 'none'
+        run: tool/scripts/preflight/suggest run
       - run: tool/scripts/contribute/prepare run
       - id: change
         run: tool/scripts/preflight/change run "$HEAD" >>"$GITHUB_OUTPUT"
@@ -73,9 +77,18 @@ jobs:
           WORKFLOW_SHA: ${{ job.workflow_sha }}
       - id: test
         run: tool/scripts/contribute/test run >>"$GITHUB_OUTPUT"
+      # Also if they do not work yet, since a person can change them in the form.
+      - if: "!cancelled() && (steps.plan.outputs.rules == 'brought' || steps.suggest.outcome == 'success')"
+        run: tool/scripts/preflight/offer run "$PROJECT" "$BRANCH" "$PIN" "$PASSED" >>"$GITHUB_STEP_SUMMARY"
+        env:
+          PROJECT: ${{ steps.plan.outputs.project }}
+          BRANCH: ${{ steps.plan.outputs.branch }}
+          PIN: ${{ steps.plan.outputs.pin }}
+          PASSED: ${{ steps.test.outputs.passed }}
       - if: steps.test.outputs.passed != 'true'
-        run: echo '::error::The tests failed. The log of the step before shows why.' && exit 1
-      - run: echo 'The policy, the image, the setup, and the tests without network work.' >>"$GITHUB_STEP_SUMMARY"
+        run: echo '::error::The tests failed. The log of the step that ran them shows why.' && exit 1
+      - if: steps.plan.outputs.rules == 'own'
+        run: echo 'The policy, the image, the setup, and the tests without network work.' >>"$GITHUB_STEP_SUMMARY"
 
   # The changed tests without the rest of the change, on a machine that has seen nothing else of it.
   before:
@@ -103,6 +116,7 @@ jobs:
           JOB: ""
           BASE: ${{ needs.check.outputs.base }}
           HEAD: ${{ needs.check.outputs.head }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
       - *files
       - run: tool/scripts/contribute/prepare run
       # If the tests of the branch below fail by themselves, a failure of the changed ones says nothing.

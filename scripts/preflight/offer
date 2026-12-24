@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# usage: scripts/preflight/offer DIRECTORY PROJECT BRANCH COMMIT [PASSED]
+# Prints how to put the rules in DIRECTORY/donagent.toml to use, which PROJECT does not have on its default BRANCH. Each link opens a form of GitHub that holds a new file, so nobody has to copy one, and nothing changes before a person commits it. The workflows are those of the guides, with this COMMIT of Donagent. PASSED is true if the tests of the project have passed with these rules.
+set -euo pipefail
+shopt -s inherit_errexit
+
+(($# == 4 || $# == 5)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 project=$2 branch=$3 commit=$4 passed=${5:-} guides=$(realpath "$(dirname "$0")/../../docs")
+rules=$(<"$directory/donagent.toml")
+
+encode() { jq -Rrs '@uri' < <(printf '%s' "$1"); }
+# Prints a link to the form for a new file in a repository. A name of a branch keeps its slashes.
+form() { # REPOSITORY BRANCH FILE TEXT
+  local place
+  place=$(encode "$2")
+  echo "$GITHUB_SERVER_URL/$1/new/${place//%2F//}?filename=$(encode "$3")&value=$(encode "$4")"
+}
+# Prints the example of a workflow in the guides.
+example() { # NAME
+  local text name
+  text=$(awk -v name="/workflows/$1@<commit>" '
+    !inside && /^ *```yaml$/ { inside = 1; text = ""; indent = index($0, "`") - 1; next }
+    inside && /^ *```$/ { inside = 0; if (index(text, name)) { printf "%s", text; found = 1; exit } next }
+    inside { text = text substr($0, indent + 1) "\n" }
+    END { exit !found }' "$guides"/*.md)
+  name=$branch
+  [[ $name =~ ^[A-Za-z][A-Za-z0-9/._-]*$ ]] || name=$(jq -n --arg name "$name" '$name')
+  text=${text//"<commit>"/"$commit"}
+  echo "${text//"branches: [main]"/"branches: [$name]"}"
+}
+
+if [[ $passed == true ]]; then
+  echo "These rules work for \`$project\`: the image starts, the setup succeeds, and the tests pass without network. Nothing in the project has changed."
+else
+  echo "With these rules, the setup or the tests of \`$project\` fail, and the log of this job shows why. Often the image lacks a tool, or a test needs the network. Change the commands, and start Preflight again."
+  [[ ! -e $directory/files/.gitmodules ]] || printf '\n%s\n' 'This project has submodules, and a run does not get their files.'
+fi
+printf '\n~~~~toml\n%s\n~~~~\n' "$rules"
+
+here() {
+  [[ ${project,,} != "${GITHUB_REPOSITORY,,}" ]] || return 0
+  printf '\n## %s\n\n' "$1"
+  echo "[Keep the rules in \`$GITHUB_REPOSITORY\`]($(form "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" ".github/donagent/$project.toml" "$rules")), $2"
+}
+[[ $passed == true ]] || here 'Try Again' 'where you can change them as often as you like. Preflight reads that file as long as the project has none.'
+cat <<END
+
+## If You Maintain the Project
+
+Each link opens a form of GitHub with the new file in it. Nothing changes before you commit it there.
+
+1. [Create \`donagent.toml\`]($(form "$project" "$branch" .github/donagent.toml "$rules")), which holds the rules. After that, each issue with the label \`donagent\` is open to agents.
+2. [Create \`evidence.yml\`]($(form "$project" "$branch" .github/workflows/evidence.yml "$(example evidence.yml)")) if you want to have the evidence of each pull request checked. It can only read. To get claims, comments, and a board as well, [create \`intake.yml\`]($(form "$project" "$branch" .github/workflows/intake.yml "$(example intake.yml)")) in its place.
+
+The [setup guide]($GITHUB_SERVER_URL/ciuzhienki/donagent/blob/main/docs/setup.md) explains both, and what else there is.
+END
+[[ $passed != true ]] || here 'If You Want to Contribute' 'write the label by which the project asks for help, such as "help wanted", and start a run for the project. The file never becomes part of the project.'
