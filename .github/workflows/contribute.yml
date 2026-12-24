@@ -172,12 +172,12 @@ jobs:
           path: run/plan.json
           retention-days: 2
       - if: inputs.rehearse
-        run: run/bin/upstream 4190 rehearsal 'echo "A rehearsal wrote this line." >>README.md' &
+        run: run/bin/upstream 4190 "rehearsal-$GITHUB_RUN_ID" 'echo "A rehearsal wrote this line." >>README.md' &
       - id: agent
         run: printf '%s' "$KEY" | env --unset KEY tool/scripts/contribute/agent run ${{ inputs.rehearse && '4190' || '' }}
-        env:
+        env: &key
           # Each term asks for the provider, so that no key goes to another one if its own is missing.
-          KEY: ${{ inputs.rehearse && 'rehearsal' || needs.plan.outputs.provider == 'gemini' && secrets.gemini || needs.plan.outputs.provider == 'anthropic' && secrets.anthropic || needs.plan.outputs.provider == 'claude-subscription' && secrets.claude-subscription || needs.plan.outputs.provider == 'openai' && secrets.openai || needs.plan.outputs.provider == 'openrouter' && secrets.openrouter || '' }}
+          KEY: ${{ inputs.rehearse && format('rehearsal-{0}', github.run_id) || needs.plan.outputs.provider == 'gemini' && secrets.gemini || needs.plan.outputs.provider == 'anthropic' && secrets.anthropic || needs.plan.outputs.provider == 'claude-subscription' && secrets.claude-subscription || needs.plan.outputs.provider == 'openai' && secrets.openai || needs.plan.outputs.provider == 'openrouter' && secrets.openrouter || '' }}
       - id: use
         if: always() && steps.agent.outcome != 'skipped'
         run: |
@@ -195,6 +195,9 @@ jobs:
           run/bin/donagent pack --plan run/plan.json --git run/base.git --files run/files --answer run/answer.txt --output run
           echo "change=$(<run/change.json)" >>"$GITHUB_OUTPUT"
           echo "answer=$(jq --raw-input --slurp . run/answer.md)" >>"$GITHUB_OUTPUT"
+      # What goes on to the other jobs and the pull request. A failure here ends the run, and nothing of it is published.
+      - run: printf '%s' "$KEY" | env --unset KEY run/bin/donagent guard run/change.patch run/change.json run/answer.md
+        env: *key
       - if: failure() && steps.pack.outcome == 'failure'
         run: printf '## Nothing to publish\n\nThe log of the agent job says why. The agent wrote:\n\n%s\n' "$(<run/answer.md)" >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

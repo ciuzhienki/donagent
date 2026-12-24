@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/agent DIRECTORY [PORT [LAUNCH]] <KEY
-# Runs the agent of DIRECTORY/plan.json on DIRECTORY/files. Only the proxy gets the key. The container has no network, so the proxy, whose budget the plan sets, is all that the agent reaches. PORT is that of a test server which stands in for the provider, and LAUNCH a script which stands in for the one of the agent.
+# Runs the agent of DIRECTORY/plan.json on DIRECTORY/files. Only the proxy gets the key, and then a check that no output holds it. The container has no network, so the proxy, whose budget the plan sets, is all that the agent reaches. PORT is that of a test server which stands in for the provider, and LAUNCH a script which stands in for the one of the agent.
 set -euo pipefail
 
 (($# >= 1 && $# <= 3)) || {
@@ -10,21 +10,24 @@ set -euo pipefail
 directory=$(realpath "$1") port=${2:-}
 here=$(realpath "$(dirname "$0")")
 plan() { jq -r "$1" "$directory/plan.json"; }
+guard() { printf '%s' "$key" | "$directory/bin/donagent" guard "$@"; }
 launch=$(realpath "${3:-$here/../../agents/$(plan .agent)}")
 
+# Never exported, so that no other program finds it in its environment.
+key=$(cat)
+exec </dev/null
 mkdir -p "$directory/proxy"
-"$directory/bin/donagent" proxy --provider "$(plan .provider)" --model "$(plan .model)" \
+printf '%s' "$key" | "$directory/bin/donagent" proxy --provider "$(plan .provider)" --model "$(plan .model)" \
   --tokens "$(plan .limits.tokens)" --requests "$(plan .limits.requests)" --keep "$(plan .keep)" \
   --socket "$directory/proxy/socket" --ledger "$directory/ledger.json" \
-  ${port:+--test-upstream "http://127.0.0.1:$port"} <&0 2>"$directory/proxy.log" &
+  ${port:+--test-upstream "http://127.0.0.1:$port"} 2>"$directory/proxy.log" &
 proxy=$!
-exec </dev/null
 for _ in {1..100}; do
   if [[ -S $directory/proxy/socket ]] || ! kill -0 "$proxy" 2>/dev/null; then break; fi
   sleep 0.1
 done
 [[ -S $directory/proxy/socket ]] || {
-  cat "$directory/proxy.log" >&2
+  guard "$directory/proxy.log" && cat "$directory/proxy.log" >&2
   exit 1
 }
 
@@ -43,6 +46,12 @@ code=0
 kill -TERM "$proxy" || true
 wait "$proxy" || code=$?
 
-"$here/show" "$directory/proxy.log" "$directory/agent.log" "$directory/answer.txt"
+written=("$directory/proxy.log" "$directory/agent.log" "$directory/answer.txt")
+if guard "${written[@]}"; then "$here/show" "${written[@]}"; else code=1; fi
+# A later step publishes the ledger even if this one fails.
+guard "$directory/ledger.json" || {
+  rm -f "$directory/ledger.json"
+  exit 1
+}
 jq . "$directory/ledger.json"
 exit "$code"

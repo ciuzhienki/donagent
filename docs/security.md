@@ -26,6 +26,23 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 
 The Rehearsal workflow puts a hostile script in the place of an agent and lets it try the attacks on the container and the proxy. It also runs the three real agents against a stand-in for the provider.
 
+## Automatic Checks for Leaks
+
+No step needs a person to look for keys. These checks run on their own:
+
+| When | What Is Checked |
+| --- | --- |
+| Before each commit, and in CI | `gitleaks` looks for credentials in the staged changes, and then in the whole history |
+| In each test run | A test lists every step of a workflow that gets a secret, and fails if there is a new one. Another one lets an agent print the key, and expects that the log does not show it |
+| In each rehearsal | A hostile script looks for a test key in the environment, the processes, and the files that it can reach |
+| At the end of each run | The real key is compared with the logs, the answer, the count of tokens, and the change before any of them is published |
+| In each change of an agent | A change that adds something like a credential is refused, whoever it belongs to |
+| In issues and pull requests | With `text = true`, Intake asks the author to remove a credential and to revoke it |
+
+The check at the end of a run also finds a key that is backwards, in hex, in Base64, or broken into lines, and any 20 letters and digits of it in a row. It cannot find a key that is encrypted or cut into shorter pieces. The container is what keeps the key from the agent, and this check only notices if something else fails.
+
+If your repository is public, also turn on Secret Protection and Push protection under Settings → Advanced Security. GitHub then looks for the keys of many providers in all that is pushed.
+
 ## What a Record Contains
 
 A record belongs to a change, not to a commit. Its name is a hash of the number of the project, the commit that the work started from, and the resulting tree of files, so anyone can compute it from the pull request. It holds the number of the issue or pull request, a hash of the task, the version of the agent, the model that the provider named, the tokens, the command and result of the tests, and the run with the person who started it.

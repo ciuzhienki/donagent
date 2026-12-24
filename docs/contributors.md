@@ -84,6 +84,8 @@ Once the project adds a policy, that one applies, and runs under your rules no l
 
 Only the proxy in your run gets the key. It connects to the official address of the provider alone, and only lets requests through that generate or count tokens. It refuses what could leak content or raise the price, such as web searches, remote files, and priority service. Images may go along with a request, but documents and recordings may not, because even a small file can count for many tokens. The container of the agent has no network and only sees a placeholder.
 
+At the end, the run compares your key with everything that it is about to publish. If it finds the key, it publishes nothing and asks you to revoke it. The [security notes](security.md#automatic-checks-for-leaks) list all these checks.
+
 `DONAGENT_FORK_TOKEN` goes only to the steps that check the access and push the change. Neither runs code from the agent.
 
 Keep these rules:
