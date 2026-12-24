@@ -5,6 +5,8 @@ open = true
 label = "donagent"
 # How many hours an issue belongs to the person who claims it with a comment, and nobody else can start on it.
 claim = 3
+# Whether the workflow Submit opens the pull requests for runs, so that contributors need no fork of this repository.
+submit = true
 # Whether to check the text of all issues and pull requests, also those that people write without an agent.
 text = true
 # Whether pull requests without a record may pass.
@@ -14,6 +16,7 @@ ordinary = true
 evidence = "reported"
 # The approved commits of the workflow, besides the one of Intake, which runs from the default branch here.
 workflows = [
+  "291a7c7549ca5e7722abb6e115c145de99474e9e",
   "3821b0495e4f6fe2d4bc534306acbc127c62ddb7",
   "94b2be42744caeb7866c286e3a58502115b35629",
 ]
