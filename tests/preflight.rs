@@ -109,6 +109,35 @@ fn a_repeated_test_gets_the_files_of_the_merge() {
 }
 
 #[test]
+fn the_words_about_a_policy_need_no_labels() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let run = home.join("run");
+    program(&run);
+    serve(&run.join("files"));
+    save(
+        &run.join("files"),
+        &[("a.txt", "a"), ("Makefile", "all:\n")],
+    );
+    let labels = "*repos/other/project/labels*) printf 'bug\\nhelp wanted\\n' ;;\n";
+    for (cases, there) in [(labels, true), ("", false)] {
+        let arguments = ["run", "other/project"];
+        let output = script(home, "preflight/explain", &arguments, cases, &[]);
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            text.contains("- **Files:** 1 of 2. Open as a whole: `a.txt`.\n"),
+            "{text}"
+        );
+        assert!(text.contains("`tests` has no file for `tests/`."), "{text}");
+        assert_eq!(text.contains("has no label `donagent`,"), there, "{text}");
+    }
+}
+
+#[test]
 fn only_the_tests_of_a_change_can_replace_files() {
     if !ready() {
         return;

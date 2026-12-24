@@ -69,6 +69,12 @@ jobs:
           ref: ${{ steps.plan.outputs.base }}
           path: run/files
           persist-credentials: false
+      - name: Say what the policy accepts
+        if: steps.plan.outputs.rules == 'own' && !inputs.number
+        run: tool/scripts/preflight/explain run "$PROJECT" >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ steps.plan.outputs.project }}
       - name: Suggest rules
         id: suggest
         if: steps.plan.outputs.rules == 'none'
@@ -99,7 +105,7 @@ jobs:
         run: echo '::error::The tests failed. The log of the step that ran them shows why.' && exit 1
       - name: Show that all works
         if: steps.plan.outputs.rules == 'own'
-        run: echo 'The policy, the image, the setup, and the tests without network work.' >>"$GITHUB_STEP_SUMMARY"
+        run: printf '\nThe policy, the image, the setup, and the tests without network work.\n' >>"$GITHUB_STEP_SUMMARY"
 
   # The changed tests without the rest of the change, on a machine that has seen nothing else of it.
   before:

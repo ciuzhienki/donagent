@@ -6,6 +6,7 @@ mod change;
 mod claim;
 mod content;
 mod duty;
+mod explain;
 mod gate;
 mod guard;
 mod job;
@@ -40,6 +41,8 @@ enum Command {
     },
     /// Check the policy of a repository, and print it as JSON
     Policy { file: PathBuf },
+    /// Say in plain words what a policy accepts, and name mistakes that the file alone does not show
+    Explain(explain::Options),
     /// Print first rules for a project that has none, from its files. The image still needs its digest
     Suggest(suggest::Options),
     /// Print the policy and the hash of its environment, to test a change without an agent
@@ -101,6 +104,7 @@ async fn main() -> ExitCode {
         Command::Policy { file } => {
             policy::Policy::read(&file).map(|policy| println!("{}", serde_json::json!(policy)))
         }
+        Command::Explain(options) => explain::run(&options),
         Command::Suggest(options) => suggest::run(&options),
         Command::Environment(options) => policy::tested(&options),
         Command::Tests(options) => paths::tests(&options),

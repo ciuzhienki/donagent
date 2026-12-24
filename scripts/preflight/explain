@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# usage: scripts/preflight/explain DIRECTORY PROJECT
+# Prints in plain words what the policy in DIRECTORY/donagent.toml accepts from the agents that work on PROJECT, whose repository is in DIRECTORY/files, and what looks like a mistake there.
+set -euo pipefail
+
+[[ $# == 2 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 project=$2
+git -C "$directory/files" ls-files -z >"$directory/files.txt"
+facts=(--files "$directory/files.txt")
+# Without the labels, the rest is still true.
+if gh api --paginate "repos/$project/labels?per_page=100" --jq '.[].name' >"$directory/labels.txt"; then
+  facts+=(--labels "$directory/labels.txt")
+fi
+"$directory/bin/donagent" explain "$directory/donagent.toml" "${facts[@]}"
