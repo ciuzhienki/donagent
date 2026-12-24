@@ -78,18 +78,29 @@ fn the_tests_alone_only_inform() {
         file("src/a.rs", "added", "+a"),
     ];
     case.write("files.json", &json!(files));
+    let merge = json!({"base": "b", "head": COMMIT, "tree": "merged"});
+    case.write("merge.json", &merge);
+    let digest = case.policy.environment.digest().unwrap();
     for (result, part) in [
-        ("failed", "the changed tests fail, so"),
+        ("failed", "the changed tests fail, while"),
         ("passed", "the changed tests pass too"),
-        ("unknown", "Preflight can tell"),
+        ("broken", "fail even without this change"),
+        ("unknown", "Not checked"),
     ] {
-        let description = format!("Without the rest of the change, the changed tests {result}");
         case.write(
-            "before.json",
-            &json!({"state": "success", "description": description}),
+            "tests.json",
+            &stale::retest("success", result, &merge, &digest),
         );
         let (state, _, comment) = case.grade();
         assert_eq!(state, "success");
         assert!(comment.contains(part), "{comment}");
     }
+    // An answer for another merge is no answer.
+    let answer = stale::retest("success", "failed", &merge, &digest);
+    case.write("tests.json", &answer);
+    case.write(
+        "merge.json",
+        &json!({"base": "c", "head": COMMIT, "tree": "merged"}),
+    );
+    assert!(case.grade().2.contains("Not checked"));
 }

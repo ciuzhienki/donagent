@@ -78,7 +78,8 @@ fn a_change_needs_a_list_of_all_its_files() {
     answer["machine"] = json!("github");
     answer["seconds"] = json!(1);
     answer["rehearsal"] = json!(false);
-    answer["tests"]["command"] = json!("sh check.sh");
+    let environment = case.policy.environment(Some("search")).unwrap();
+    answer["tests"]["environment"] = json!(environment.digest().unwrap());
     case.policy.jobs.get_mut("search").unwrap().machines.clear();
     case.write(&format!("{COMMIT}.attested.json"), &attested(&answer));
     case.changes(COMMIT, "answers/1.txt\n");
@@ -87,36 +88,86 @@ fn a_change_needs_a_list_of_all_its_files() {
     assert!(case.grade().1.contains("answers/1.txt is not among"));
 }
 
+/// The merge of the pull request with a commit of the branch below.
+fn merge(base: &str) -> Value {
+    json!({"base": base, "head": COMMIT, "tree": "merged"})
+}
+
+/// The status that Preflight leaves for a merge in an environment.
+pub fn retest(state: &str, alone: &str, merge: &Value, environment: &str) -> Value {
+    let merge: Merge = serde_json::from_value(merge.clone()).unwrap();
+    let snapshot = merge.snapshot(environment);
+    json!({"state": state, "description": format!("Tests: {state}, changed tests alone: {alone}, snapshot: {snapshot}")})
+}
+
 #[test]
-fn repeated_tests_count_for_the_environment_of_today_only() {
+fn repeated_tests_count_for_one_snapshot_only() {
     let mut case = graded();
     let old = case.policy.environment.digest().unwrap();
-    // Newer records have the hash, which also covers the setup and the variables.
-    let mut known = record();
-    known["tests"]["environment"] = json!(old);
-    case.write(&format!("{COMMIT}.attested.json"), &attested(&known));
     assert_eq!(case.grade().0, "success");
     case.policy.environment.setup = "cargo fetch --locked".into();
     let digest = case.policy.environment.digest().unwrap();
     assert_ne!(digest, old);
-    assert!(case.grade().1.contains("another environment"));
+    assert!(case.grade().1.contains("environment has changed"));
 
-    for (state, hash, passes) in [
-        ("success", &digest, true),
-        ("success", &old, false),
-        ("failure", &digest, false),
-        ("pending", &digest, false),
+    let (first, second) = (merge("first"), merge("second"));
+    for (state, tested, hash, now, passes) in [
+        ("success", &first, &digest, Some(&first), true),
+        ("success", &first, &old, Some(&first), false),
+        // The branch below has moved on, or there are conflicts with it now.
+        ("success", &first, &digest, Some(&second), false),
+        ("success", &first, &digest, None, false),
+        ("failure", &first, &digest, Some(&first), false),
+        ("pending", &first, &digest, Some(&first), false),
     ] {
-        let description = format!("The tests ran again in the environment {hash}");
+        case.write("tests.json", &retest(state, "unknown", tested, hash));
+        case.write("merge.json", now.unwrap_or(&Value::Null));
+        let (found, reason, _) = case.grade();
+        assert_eq!(found == "success", passes, "{state} {hash} {reason}");
+    }
+    for description in [json!(null), json!("snapshot:"), json!("old words")] {
+        case.write("merge.json", &first);
         case.write(
             "tests.json",
-            &json!({"state": state, "description": description}),
+            &json!({"state": "success", "description": description}),
         );
-        assert_eq!(case.grade().0 == "success", passes, "{state} {hash}");
+        assert_eq!(case.grade().0, "failure");
     }
-    case.write(
-        "tests.json",
-        &json!({"state": "success", "description": null}),
-    );
+}
+
+#[test]
+fn a_new_failure_counts_even_if_the_record_is_still_good() {
+    let case = graded();
+    let digest = case.policy.environment.digest().unwrap();
+    let (first, second) = (merge("first"), merge("second"));
+    case.write("tests.json", &retest("failure", "unknown", &first, &digest));
+    // A push to the branch below does not turn a failure into a success.
+    for now in [&first, &second] {
+        case.write("merge.json", now);
+        let (state, description, comment) = case.grade();
+        assert_eq!(state, "failure");
+        assert!(description.contains("failed when Preflight ran them again"));
+        assert!(comment.contains("- **Origin:** proven"), "{comment}");
+    }
+    case.write("tests.json", &retest("success", "unknown", &first, &digest));
+    assert_eq!(case.grade().0, "success");
+    // The same holds for work without a record.
+    std::fs::remove_file(case.home.path().join(format!("{COMMIT}.attested.json"))).unwrap();
+    assert_eq!(case.grade().0, "success");
+    case.write("tests.json", &retest("failure", "unknown", &first, &digest));
     assert_eq!(case.grade().0, "failure");
+}
+
+#[test]
+fn an_older_record_does_not_tell_its_environment() {
+    let case = graded();
+    let mut older = record();
+    older["tests"]
+        .as_object_mut()
+        .unwrap()
+        .remove("environment");
+    case.write(&format!("{COMMIT}.attested.json"), &attested(&older));
+    let (state, _, comment) = case.grade();
+    assert_eq!(state, "failure");
+    assert!(comment.contains("- **Origin:** proven") && comment.contains("with Preflight"));
 }

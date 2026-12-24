@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # usage: scripts/intake DIRECTORY NUMBER
-# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status donagent/evidence of the last commit and in a comment, and prints the comment. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. WORKFLOW_SHA is the commit of this workflow, whose records count too. DIRECTORY has the policy, and DIRECTORY/bin the programs.
+# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status donagent/evidence of the last commit and in a comment, and prints the comment. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. WORKFLOW_SHA is the commit of this workflow, whose records count too. It grades again if the policy, the branch below, or the repeated tests change in the meantime, and gives up if Intake has a new version. DIRECTORY/bin has the programs.
 set -euo pipefail
+shopt -s inherit_errexit
 
 [[ $# == 2 ]] || {
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }
-directory=$1 number=$2 project=$GITHUB_REPOSITORY
+directory=$1 number=$2 project=$GITHUB_REPOSITORY here=$(dirname "$0")
 proofs=$directory/proofs
 mkdir -p "$proofs"
 
@@ -21,7 +22,7 @@ visibility=$(jq -r .data.repository.visibility "$directory/pull.json")
 "$directory/bin/donagent" subjects --pull "$directory/pull.json" --output "$proofs" >"$directory/subjects.txt"
 
 while read -r commit digest; do
-  "$(dirname "$0")/proof" "$directory" "$commit" "$digest" "$visibility" "${owners[@]}"
+  "$here/proof" "$directory" "$commit" "$digest" "$visibility" "${owners[@]}"
   # The policy may close other paths now than at the time of the run. Without the list, the work is refused.
   if compgen -G "$proofs/$commit.*.json" >/dev/null; then
     gh api --paginate "repos/$project/commits/$commit?per_page=100" --jq '.files[] | .filename, (select(.status == "renamed") | .previous_filename)' >"$proofs/$commit.paths" || rm "$proofs/$commit.paths"
@@ -29,22 +30,41 @@ while read -r commit digest; do
 done <"$directory/subjects.txt"
 # What the change does to tests, only for people to look at.
 gh api --paginate --slurp "repos/$project/pulls/$number/files?per_page=100" | jq 'add // []' >"$proofs/files.json" || rm "$proofs/files.json"
-# Preflight may have repeated the tests on the last commit. Only a workflow of the project can write these statuses under this name.
+
 commit=$(jq -r .data.repository.pullRequest.headRefOid "$directory/pull.json")
-gh api --paginate "repos/$project/commits/$commit/statuses?per_page=100" --jq '.[] | select(.creator.login == "github-actions[bot]")' >"$proofs/statuses.json"
-for name in tests before; do
-  jq --slurp --arg context "donagent/$name" '[.[] | select(.context == $context)][0] // empty' "$proofs/statuses.json" >"$proofs/$name.json"
-done
+branch=$(jq -r .data.repository.defaultBranchRef.name "$directory/pull.json")
+# Reads all that can change while this runs, and prints it for a comparison.
+facts() {
+  local main merge=
+  main=$(gh api "repos/$project/commits/$branch" --jq .sha)
+  "$here/rules" "$main"
+  gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml?ref=$main" >"$directory/donagent.toml"
+  # Preflight may have repeated the tests on the last commit. Only a workflow of the project can write this status under this name.
+  gh api --paginate "repos/$project/commits/$commit/statuses?per_page=100" --jq '.[] | select(.context == "donagent/tests" and .creator.login == "github-actions[bot]")' |
+    jq --slurp '.[0] // empty' >"$proofs/tests.json"
+  # The result is for one merge. Without a merge, as with conflicts, it does not count.
+  if [[ -s $proofs/tests.json ]]; then
+    merge=$(git init --quiet --bare "$directory/merge.git" && GIT_DIR=$directory/merge.git "$here/merge" "$main" "$commit") || merge=
+  fi
+  if [[ $merge ]]; then echo "$merge" >"$proofs/merge.json"; else rm -f "$proofs/merge.json"; fi
+  cat "$proofs/tests.json"
+  echo "$merge"
+}
+status() { gh api --method POST "repos/$project/statuses/$commit" --input - --silent; }
 
 link=$GITHUB_SERVER_URL/$project/actions/runs/$GITHUB_RUN_ID
+now=$(facts)
+"$here/rules" "$branch" "$WORKFLOW_SHA"
 while true; do
   "$directory/bin/donagent" verify --policy "$directory/donagent.toml" --pull "$directory/pull.json" --proofs "$proofs" --workflow "$WORKFLOW_SHA" --output "$directory"
-  jq --arg link "$link" '.status + {target_url: $link}' "$directory/status.json" |
-    gh api --method POST "repos/$project/statuses/$commit" --input - --silent
-  # A run that began under an older policy must not have the last word.
-  gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml" >"$directory/newer.toml"
-  ! cmp --silent "$directory/donagent.toml" "$directory/newer.toml" || break
-  mv "$directory/newer.toml" "$directory/donagent.toml"
+  jq --arg link "$link" '.status + {target_url: $link}' "$directory/status.json" | status
+  # A run that began under older rules must not have the last word. If its own version is out of date, nobody knows whether the newer one was here before.
+  "$here/rules" "$branch" "$WORKFLOW_SHA" || {
+    jq --null-input --arg link "$link" '{state: "pending", context: "donagent/evidence", description: "Intake has a new version, so start it again by hand", target_url: $link}' | status
+    exit 1
+  }
+  before=$now now=$(facts)
+  [[ $now != "$before" ]] || break
 done
 
 # GitHub deletes the status after some months, but not the comment, so the board reads that. Work without a record gets none.
@@ -64,5 +84,5 @@ if grep --quiet --line-regexp --fixed-strings '<!-- donagent runs [] -->' "$dire
   fi
   [[ -z $earlier ]] || printf '\n%s\n' "$earlier" >>"$directory/comment.md"
 fi
-"$(dirname "$0")/comment" "$number" "$directory/comment.md" "${new[@]}"
+"$here/comment" "$number" "$directory/comment.md" "${new[@]}"
 cat "$directory/comment.md"

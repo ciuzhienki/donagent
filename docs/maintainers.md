@@ -99,7 +99,8 @@ Work with a record gets a comment that lists the model, the tokens, and the test
 - A job of the run used a machine outside GitHub, or GitHub no longer knows the run.
 - The tests failed, or the model is not accepted.
 - The change is larger than `limits` allows, or has a path that `deny` closes.
-- The tests ran in another environment than that of the policy.
+- The tests ran in another environment than that of the policy, or an old record does not name its environment.
+- Preflight repeated the tests, and they failed.
 
 The comment answers two questions apart. **Origin** says whether the record is genuine, which stays true. **Policy** says whether the change fits your rules of today. After you change the policy, Intake holds all open pull requests until each has a new grade, and old evidence stays readable in the comment. Merged work keeps its grade. If only the environment has changed, [Preflight](preflight.md#repeat-the-tests-of-a-pull-request) repeats the tests without a model.
 

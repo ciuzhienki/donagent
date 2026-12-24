@@ -26,7 +26,7 @@ pub fn record() -> Value {
             "tokens": 1200, "requests": 2, "refused": 0, "failed": 0, "unmetered": 0,
             "models": [{"requested": "gemini-4-neon", "served": "gemini-4-neon-001", "requests": 2, "input": 1000, "cached": 100, "output": 200, "reasoning": 50}],
         },
-        "tests": {"command": "cargo test", "image": policy().environment.image, "passed": true}, "guest": false,
+        "tests": {"command": "cargo test", "image": policy().environment.image, "environment": policy().environment.digest().unwrap(), "passed": true}, "guest": false,
         "run": {"repository_id": 5, "run_id": 9, "attempt": 1, "actor": "someone", "actor_id": 3, "workflow": WORKFLOW_COMMIT},
     })
 }

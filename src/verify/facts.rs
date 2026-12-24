@@ -182,12 +182,21 @@ pub struct Workflow {
     pub sha: String,
 }
 
-/// A status with which a workflow of the project tells what came of repeated tests, on the last commit of a pull request.
+/// The status with which a workflow of the project tells what came of repeated tests, on the last commit of a pull request.
 #[derive(Deserialize)]
 pub struct Repeated {
     pub state: String,
-    /// It ends with the hash of the environment, or with the result of the tests without the rest of the change.
+    /// It names the snapshot that the tests ran on, and what the changed tests did without the rest of the change.
     pub description: Option<String>,
+}
+
+impl Repeated {
+    /// The word of the description that follows another one.
+    pub fn word(&self, name: &str) -> Option<&str> {
+        let mut words = self.description.as_deref()?.split(' ');
+        words.find(|word| *word == name)?;
+        words.next().map(|word| word.trim_end_matches(','))
+    }
 }
 
 /// The jobs of all attempts of a run, as GitHub lists them.

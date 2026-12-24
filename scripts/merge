@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# usage: scripts/merge BASE HEAD
+# Merges commit HEAD into commit BASE of GITHUB_REPOSITORY within the Git directory GIT_DIR, and prints both with the resulting tree as JSON. The merge that GitHub keeps for a pull request can be many commits behind the branch below, so nobody could tell what it stands for. This runs nothing of the files, and Git reads no settings of theirs.
+set -euo pipefail
+
+[[ $# == 2 && $1 =~ ^[0-9a-f]{40}$ && $2 =~ ^[0-9a-f]{40}$ && ${GIT_DIR:-} ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+base=$1 head=$2 project=$GITHUB_REPOSITORY
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+ancestor=$(gh api "repos/$project/compare/$base...$head?per_page=1" --jq .merge_base_commit.sha)
+git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$project.git" "$base" "$head" "$ancestor"
+code=0
+tree=$(git merge-tree --write-tree --no-messages --merge-base="$ancestor" "$base" "$head") || code=$?
+((code == 0)) || {
+  ((code != 1)) || echo "donagent: commit $head has conflicts with commit $base" >&2
+  exit "$code"
+}
+jq --null-input --compact-output --arg base "$base" --arg head "$head" --arg tree "$tree" '{$base, $head, $tree}'

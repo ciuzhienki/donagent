@@ -9,6 +9,24 @@ pub struct Repository {
     pub id: u64,
 }
 
+/// What tests ran on: a pull request merged into the branch below, as `scripts/merge` prints it.
+#[derive(Deserialize)]
+pub struct Merge {
+    pub base: String,
+    pub head: String,
+    pub tree: String,
+}
+
+impl Merge {
+    /// The hash that stands for this merge in the environment with the given hash. A result counts for nothing else.
+    pub fn snapshot(&self, environment: &str) -> String {
+        let Self { base, head, tree } = self;
+        sha256(format!(
+            "donagent snapshot v1\nbase {base}\nhead {head}\ntree {tree}\nenvironment {environment}\n"
+        ))
+    }
+}
+
 /// The text whose SHA-256 hash GitHub signs.
 pub fn subject(repository: u64, base: &str, tree: &str) -> String {
     format!("donagent change v1\nrepository {repository}\nbase {base}\ntree {tree}\n")

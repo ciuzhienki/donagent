@@ -1,9 +1,10 @@
 //! Shows what a pull request does to the tests of the project. It only informs, as no program can tell a better test from a weaker one.
 use std::{collections::HashMap, path::Path};
 
+use anyhow::Result;
 use serde::Deserialize;
 
-use super::{cell, facts::Repeated};
+use super::{Retest, cell};
 use crate::{paths::tested, policy::Policy, record::read};
 
 /// How many files and lines the comment shows. The page of the pull request has the rest.
@@ -78,32 +79,36 @@ fn list(title: &str, lines: &[(&str, &str)]) -> String {
     text
 }
 
-/// What Preflight found when it ran the changed tests without the rest of the change.
-fn before(proofs: &Path) -> &'static str {
-    let found = read::<Repeated>(&proofs.join("before.json")).ok();
-    let description = found.and_then(|found| found.description);
-    match description
-        .as_deref()
-        .and_then(|text| text.split(' ').next_back())
-    {
-        Some("failed") => {
-            "Without the rest of the change, the changed tests fail, so they depend on it."
-        }
-        Some("passed") => {
-            "**Without the rest of the change, the changed tests pass too,** so they do not show that it works. That is normal if the change should not alter what the program does."
-        }
-        _ => "Preflight can tell if the changed tests fail without the rest of the change.",
-    }
+/// What Preflight found when it ran the changed tests without the rest of the change. An older result says nothing about the merge of today.
+fn alone(policy: &Policy, retest: Option<&Retest>) -> Result<&'static str> {
+    let environment = policy.environment.digest()?;
+    let retest = retest.filter(|retest| retest.passed(&environment));
+    Ok(
+        match retest.and_then(|retest| retest.status.word("alone:")) {
+            Some("failed") => {
+                "Without the rest of the change, the changed tests fail, while the old ones pass. So the changed ones depend on it."
+            }
+            Some("passed") => {
+                "**Without the rest of the change, the changed tests pass too,** so they do not show that it works. That is normal if the change should not alter what the program does."
+            }
+            Some("broken") => {
+                "The tests of the default branch fail even without this change, so nobody can tell if the changed tests depend on it."
+            }
+            _ => {
+                "Not checked for the default branch as it is now. Preflight can tell if the changed tests fail without the rest of the change."
+            }
+        },
+    )
 }
 
 /// The part of the comment about tests, if the policy says which files those are.
-pub fn section(policy: &Policy, proofs: &Path) -> String {
+pub fn section(policy: &Policy, proofs: &Path, retest: Option<&Retest>) -> Result<String> {
     if policy.tests.is_empty() {
-        return String::new();
+        return Ok(String::new());
     }
     let title = "\n## Changes to tests\n\n";
     let Ok(files) = read::<Vec<File>>(&proofs.join("files.json")) else {
-        return format!("{title}GitHub did not list the changed files.\n");
+        return Ok(format!("{title}GitHub did not list the changed files.\n"));
     };
     let all = files.len();
     let files: Vec<_> = files.iter().filter(|file| file.tests(policy)).collect();
@@ -112,7 +117,7 @@ pub fn section(policy: &Policy, proofs: &Path) -> String {
         text += "GitHub does not list all files of such a large change, so some may be missing here.\n\n";
     }
     if files.is_empty() {
-        return text + "The change has no tests.\n";
+        return Ok(text + "The change has no tests.\n");
     }
     text += "| File | Change | Lines added | Lines removed |\n| --- | --- | --- | --- |\n";
     for file in files.iter().take(FILES) {
@@ -164,7 +169,7 @@ pub fn section(policy: &Policy, proofs: &Path) -> String {
         }
     }
     if files.len() < all {
-        text += &format!("\n{}\n", before(proofs));
+        text += &format!("\n{}\n", alone(policy, retest)?);
     }
-    text
+    Ok(text)
 }

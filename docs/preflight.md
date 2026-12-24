@@ -27,10 +27,14 @@ It cannot see the settings of the repository. Whether GitHub Actions may open pu
 A record says in which environment the tests ran. If you later change the image, the commands, or the variables of the policy, the old result says little, and the check `donagent/evidence` fails. The work of the model is still good, so only the tests have to run again:
 
 1. Start Preflight in your project with the number of the pull request.
-2. It prepares the default branch, puts the merge with the pull request in its place, and runs the tests without network access.
+2. It prepares the default branch as it is now, merges the pull request into it, and runs the tests without network access.
 3. It writes the status `donagent/tests`, and grades the pull request again.
 
-The result counts for the last commit and for this environment only. After a new commit or another change of the environment, start it again. A pull request with conflicts has no merge, so solve those first.
+Donagent makes the merge itself, because the one that GitHub keeps can be many commits behind.
+
+A success counts for one snapshot only: the last commit of the pull request, the last commit of the default branch, the merged files, and the environment. After any of them changes, the result is history, and Intake asks for a new one if the evidence needs it. So repeat the tests shortly before you merge.
+
+A failure counts even if the record of the run is still good, and also for pull requests without a record. It stands until Preflight passes, whatever has changed since. A pull request with conflicts has no merge, so solve those first.
 
 ## Check the Tests of a Change
 
@@ -44,16 +48,17 @@ The patterns work like those of [`deny`](maintainers.md#write-the-policy). They 
 
 The comment of Intake then lists the test files that a pull request adds, changes, or removes. It quotes lines that are gone from tests, and new lines with words such as `skip` or `ignore`. Lines that only moved do not count as gone.
 
-If a pull request changes tests and other files, Preflight also runs the changed tests on the default branch without the rest of the change. This happens on a second machine, after the tests of the whole change have passed. The result is in the status `donagent/before` and in the comment:
+If a pull request changes tests and other files, Preflight goes on after the tests of the whole change have passed. On a second machine, it first runs the tests of the default branch alone, and then the changed tests without the rest of the change. The comment shows the result as long as the snapshot is the same:
 
-- **They fail.** The tests depend on the change. Look at the log, as a test that does not compile, or that runs out of time, fails too.
-- **They pass.** The tests do not show that the change works. That is normal if it only cleans up the code or adds tests for old behavior.
+- **They fail.** The changed tests depend on the change. Look at the log, as a test that does not compile, or that runs out of time, fails too.
+- **They pass.** The changed tests do not show that the change works. That is normal if it only cleans up the code or adds tests for old behavior.
+- **The default branch fails by itself.** Then nobody can tell, so repair its tests first.
 
 This never refuses a pull request, because a program cannot tell which of the two is right. A pull request without a record gets no comment, so its list is only in the summary of the Intake run.
 
 ## Add It to Your Project
 
-Create `.github/workflows/preflight.yml` with the commit of your `intake.yml`:
+Create `.github/workflows/preflight.yml` with the commit of your `intake.yml`. With another one, it cannot grade:
 
 ```yaml
 name: Preflight

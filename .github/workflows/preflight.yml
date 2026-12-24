@@ -38,8 +38,7 @@ jobs:
     outputs:
       passed: ${{ steps.test.outputs.passed }}
       head: ${{ steps.plan.outputs.head }}
-      digest: ${{ steps.plan.outputs.digest }}
-      commit: ${{ steps.plan.outputs.commit }}
+      snapshot: ${{ steps.change.outputs.snapshot }}
       tests: ${{ steps.change.outputs.tests }}
     steps:
       - &source
@@ -67,10 +66,10 @@ jobs:
           persist-credentials: false
       - run: tool/scripts/contribute/prepare run
       - id: change
-        run: tool/scripts/preflight/change run "$COMMIT" >>"$GITHUB_OUTPUT"
+        run: tool/scripts/preflight/change run "$HEAD" >>"$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ steps.plan.outputs.commit }}
+          HEAD: ${{ steps.plan.outputs.head }}
       - id: test
         run: tool/scripts/contribute/test run >>"$GITHUB_OUTPUT"
       - if: steps.test.outputs.passed != 'true'
@@ -88,18 +87,25 @@ jobs:
       pull-requests: read
     outputs:
       passed: ${{ steps.test.outputs.passed }}
-      commit: ${{ steps.plan.outputs.commit }}
+      main: ${{ steps.main.outputs.passed }}
+      snapshot: ${{ steps.change.outputs.snapshot }}
     steps:
       - *source
       - run: tool/scripts/contribute/build run/bin
       - *plan
       - *files
       - run: tool/scripts/contribute/prepare run
-      - run: tool/scripts/preflight/change run "$COMMIT" --tests
+      # If the tests of the branch below fail by themselves, a failure of the changed ones says nothing.
+      - id: main
+        run: tool/scripts/contribute/test run >>"$GITHUB_OUTPUT"
+      - id: change
+        if: steps.main.outputs.passed == 'true'
+        run: tool/scripts/preflight/change run "$HEAD" --tests >>"$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ steps.plan.outputs.commit }}
+          HEAD: ${{ steps.plan.outputs.head }}
       - id: test
+        if: steps.main.outputs.passed == 'true'
         run: tool/scripts/contribute/test run >>"$GITHUB_OUTPUT"
 
   report:
@@ -122,8 +128,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ inputs.number }}
           PASSED: ${{ needs.check.outputs.passed }}
+          MAIN: ${{ needs.before.outputs.main }}
           # Only if both jobs had the same merge.
-          BEFORE: ${{ needs.before.outputs.commit == needs.check.outputs.commit && needs.before.outputs.passed || '' }}
+          ALONE: ${{ needs.before.outputs.snapshot == needs.check.outputs.snapshot && needs.before.outputs.passed || '' }}
           HEAD: ${{ needs.check.outputs.head }}
-          DIGEST: ${{ needs.check.outputs.digest }}
+          SNAPSHOT: ${{ needs.check.outputs.snapshot }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}

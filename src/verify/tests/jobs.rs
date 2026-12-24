@@ -12,7 +12,9 @@ fn answer(machine: &str, seconds: Option<u64>) -> Value {
     record["machine"] = json!(machine);
     record["seconds"] = json!(seconds);
     record["rehearsal"] = json!(false);
-    record["tests"]["command"] = json!("sh check.sh");
+    let environment = offering().environment(Some("search")).unwrap();
+    record["tests"]["command"] = json!(environment.test);
+    record["tests"]["environment"] = json!(environment.digest().unwrap());
     record
 }
 

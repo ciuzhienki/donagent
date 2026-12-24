@@ -9,7 +9,7 @@ use anyhow::{Result, ensure};
 use serde_json::json;
 
 use crate::{
-    change::{sha256, subject},
+    change::{Merge, sha256, subject},
     policy::{Evidence, Policy, hex},
     record::{MARK, Means, RUNS, Record, Source, Summary, read},
 };
@@ -40,7 +40,7 @@ pub struct Options {
     /// The answer of GitHub to queries/pull.graphql
     #[arg(long)]
     pull: PathBuf,
-    /// The directory with `COMMIT.attested.json` from `gh attestation verify`, or `COMMIT.RUN.ARTIFACT.record.json` and `RUN.run.json`, with `RUN.jobs.json`, with `COMMIT.paths`, the files that a commit changes, with `files.json`, the files of the whole pull request, and with `tests.json` and `before.json`, the last statuses about repeated tests, if any
+    /// The directory with `COMMIT.attested.json` from `gh attestation verify`, or `COMMIT.RUN.ARTIFACT.record.json` and `RUN.run.json`, with `RUN.jobs.json`, with `COMMIT.paths`, the files that a commit changes, with `files.json`, the files of the whole pull request, and with `tests.json`, the last status about repeated tests, and `merge.json`, the merge with the branch below as it is now, if any
     #[arg(long)]
     proofs: PathBuf,
     /// A commit of the workflow to accept besides those of the policy: the one that the owner lets grade the work
@@ -114,11 +114,31 @@ pub fn cell(text: &str) -> String {
     format!("`{}`", text.replace('|', "\\|"))
 }
 
-/// Whether the tests passed again on the last commit, in the environment with this hash.
-fn repeated(proofs: &Path, digest: &str) -> Option<bool> {
-    let repeated: Repeated = read(&proofs.join("tests.json")).ok()?;
-    let known = repeated.description?.split(' ').next_back() == Some(digest);
-    known.then_some(repeated.state == "success")
+/// What Preflight told last about the last commit.
+struct Retest {
+    status: Repeated,
+    merge: Option<Merge>,
+}
+
+impl Retest {
+    fn read(proofs: &Path) -> Option<Self> {
+        Some(Self {
+            status: read(&proofs.join("tests.json")).ok()?,
+            merge: read(&proofs.join("merge.json")).ok(),
+        })
+    }
+
+    /// A failure stands until the tests pass again, whatever has changed since.
+    fn failed(&self) -> bool {
+        matches!(self.status.state.as_str(), "failure" | "error")
+    }
+
+    /// Whether the tests passed on the merge with the branch below as it is now, in the environment with this hash.
+    fn passed(&self, environment: &str) -> bool {
+        let snapshot = self.merge.as_ref().map(|merge| merge.snapshot(environment));
+        let told = self.status.word("snapshot:");
+        self.status.state == "success" && told.is_some() && told == snapshot.as_deref()
+    }
 }
 
 /// Lists the reasons under one of the two questions.
@@ -153,6 +173,11 @@ pub fn run(options: &Options) -> Result<()> {
     let (mut known, mut total) = (0, 0);
     let mut evidence = Evidence::Attested;
     let (mut origin, mut against) = (Vec::new(), Vec::new());
+    let retest = Retest::read(&options.proofs);
+    // The record can be good all the same, but the merge is not.
+    if retest.as_ref().is_some_and(Retest::failed) {
+        against.push("the tests failed when Preflight ran them again".into());
+    }
     let commits = pull.commits.nodes.iter().map(|node| &node.commit);
     for commit in commits.filter(|commit| !joins(pull, commit)) {
         total += 1;
@@ -216,12 +241,9 @@ pub fn run(options: &Options) -> Result<()> {
         origin.extend(verdict.origin);
         against.extend(verdict.policy);
         if let Some(digest) = verdict.stale {
-            match repeated(&options.proofs, &digest) {
-                Some(true) => {}
-                Some(false) => against.push("the tests failed when they ran again".into()),
-                None => against.push(
-                    "the policy has another environment now, so a maintainer has to repeat the tests with Preflight".into(),
-                ),
+            let retest = retest.as_ref();
+            if !retest.is_some_and(|retest| retest.failed() || retest.passed(&digest)) {
+                against.push("the environment has changed or is unknown, so a maintainer has to repeat the tests with Preflight".into());
             }
         }
         let run = (record.run.run_id, record.run.attempt);
@@ -341,7 +363,7 @@ pub fn run(options: &Options) -> Result<()> {
     if known > 0 && evidence == Evidence::Reported {
         text += "\nNo commit of the workflow is approved, so a changed workflow could have signed this.\n";
     }
-    text += &changes::section(&policy, &options.proofs);
+    text += &changes::section(&policy, &options.proofs, retest.as_ref())?;
     text += "\nThis shows where the change comes from, not whether it is right.\n";
     std::fs::write(options.output.join("status.json"), status.to_string())?;
     std::fs::write(options.output.join("comment.md"), text)?;

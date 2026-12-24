@@ -1,32 +1,38 @@
 #!/usr/bin/env bash
-# usage: scripts/preflight/change DIRECTORY [COMMIT [--tests]]
-# Checks that the setup in DIRECTORY/files left nothing that would become part of a change. Then it replaces the files with those of COMMIT of GITHUB_REPOSITORY, if any, and prints tests=true if both tests and other files differ, by the policy in DIRECTORY. With --tests, it replaces only the tests, which should then fail if they test the rest of the change. The files may be hostile, so nothing here runs them, and Git reads no settings of theirs.
+# usage: scripts/preflight/change DIRECTORY [HEAD [--tests]]
+# Checks that the setup in DIRECTORY/files left nothing that would become part of a change. Then it replaces the files with their merge with commit HEAD of GITHUB_REPOSITORY, if any. It prints snapshot=, the hash of this merge and the environment, and tests=true if both tests and other files differ, by the policy in DIRECTORY. With --tests, it drops what earlier tests left, and replaces only the tests, which should then fail if they test the rest of the change. The files may be hostile, so nothing here runs them, and Git reads no settings of theirs.
 set -euo pipefail
 
 [[ $# == 1 || $# == 2 || ($# == 3 && $3 == --tests) ]] || {
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }
-directory=$(realpath "$1") commit=${2:-} only=${3:-}
+here=$(realpath "$(dirname "$0")") directory=$(realpath "$1") head=${2:-} only=${3:-}
 export GIT_LITERAL_PATHSPECS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=$directory/base.git GIT_WORK_TREE=$directory/files
 cd "$directory/files"
+if [[ $only ]]; then
+  git -c core.hooksPath=/dev/null -c core.fsmonitor=false read-tree -u --reset HEAD
+  git -c core.fsmonitor=false clean --quiet --force -d
+fi
 left=$(git -c core.fsmonitor=false status --porcelain)
 [[ -z $left ]] || {
   printf 'donagent: the setup changes files that Git does not ignore, so they would become part of each change:\n%s\n' "$left" >&2
   exit 1
 }
-[[ $commit ]] || exit 0
-git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$commit"
+[[ $head ]] || exit 0
+"$here/../merge" "$(git rev-parse HEAD)" "$head" >"$directory/merge.json"
+tree=$(jq -r .tree "$directory/merge.json")
+echo "snapshot=$("$directory/bin/donagent" snapshot "$directory/merge.json" "$(jq -r .digest "$directory/plan.json")")"
 # Lists the changed files, or those that a filter of Git chooses, each with a zero byte at its end.
-changed() { git diff --no-ext-diff --no-renames --name-only -z "$@" HEAD "$commit"; }
+changed() { git diff --no-ext-diff --no-renames --name-only -z "$@" HEAD "$tree"; }
 tests() { "$directory/bin/donagent" tests --policy "$directory/donagent.toml"; }
 if [[ $only ]]; then
   changed --diff-filter=D | tests >"$directory/gone.txt"
   changed --diff-filter=d | tests >"$directory/tests.txt"
   [[ ! -s $directory/gone.txt ]] || git rm --quiet --force --pathspec-from-file="$directory/gone.txt" --pathspec-file-nul
-  [[ ! -s $directory/tests.txt ]] || git -c core.hooksPath=/dev/null checkout --quiet "$commit" --pathspec-from-file="$directory/tests.txt" --pathspec-file-nul
+  [[ ! -s $directory/tests.txt ]] || git -c core.hooksPath=/dev/null checkout --quiet "$tree" --pathspec-from-file="$directory/tests.txt" --pathspec-file-nul
   exit
 fi
 all=$(changed | tr -cd '\0' | wc -c) some=$(changed | tests | tr -cd '\0' | wc -c)
-git -c core.hooksPath=/dev/null read-tree -u --reset "$commit"
+git -c core.hooksPath=/dev/null read-tree -u --reset "$tree"
 ((some == 0 || some == all)) || echo tests=true

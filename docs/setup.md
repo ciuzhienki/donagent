@@ -84,7 +84,6 @@ on:
     types: [created, edited]
   push:
     branches: [main]
-    paths: [.github/donagent.toml, .github/workflows/intake.yml]
   workflow_dispatch:
 permissions: {}
 jobs:
@@ -99,7 +98,7 @@ jobs:
     uses: ciuzhienki/donagent/.github/workflows/intake.yml@<commit>
 ```
 
-Write the name of your default branch under `push`. This trigger grades all open pull requests again when you change the policy or the version, so do not leave it out.
+Write the name of your default branch under `push`. When you change the policy or the version, this trigger grades all open pull requests again. After any other push, it only grades those whose tests [Preflight](preflight.md) repeated, as they ran with the older files of the branch. So do not leave it out, and keep the name `intake.yml`, by which Donagent finds the version that counts.
 
 Leave out `issue_comment` if you use no claims and Codex should not block anyone. Leave out `issues` if you do not check the text of issues and do not want to block people there.
 

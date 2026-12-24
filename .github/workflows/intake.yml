@@ -12,10 +12,9 @@ on:
   # arbitre ignore=dangerous-triggers
   issue_comment:
     types: [created, edited]
-  # A new policy, or a new version of Donagent, judges all open pull requests again.
+  # A new policy, or a new version of Donagent, judges all open pull requests again. Any other push only judges those that count on repeated tests.
   push:
     branches: [main]
-    paths: [.github/donagent.toml, .github/workflows/intake.yml, scripts/intake, scripts/proof, scripts/regrade, src/**]
   # The same by hand, and the board.
   workflow_dispatch:
   workflow_call:
@@ -23,8 +22,8 @@ on:
 permissions: {}
 
 concurrency:
-  # A comment or a label must not end the run that grades a push.
-  group: donagent-intake-${{ (github.event_name == 'issue_comment' || github.event.action == 'labeled') && github.run_id || github.event.issue.number || github.event.pull_request.number }}
+  # A comment or a label must not end the run that grades a push, and neither may the next push to the default branch.
+  group: donagent-intake-${{ (github.event_name == 'issue_comment' || github.event_name == 'push' || github.event.action == 'labeled') && github.run_id || github.event.issue.number || github.event.pull_request.number }}
   # The end of a pull request waits for the grade of its last push.
   cancel-in-progress: ${{ github.event.action != 'closed' }}
 
@@ -94,6 +93,7 @@ jobs:
       - if: "!github.event.action"
         run: tool/scripts/regrade --hold
         env:
+          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
       - if: steps.block.outputs.blocked != 'true'
         run: tool/scripts/contribute/build run/bin
@@ -119,6 +119,7 @@ jobs:
       - if: "!github.event.action"
         run: tool/scripts/regrade run >>"$GITHUB_STEP_SUMMARY"
         env:
+          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
       - if: always() && !github.event.issue && steps.block.outputs.blocked != 'true'

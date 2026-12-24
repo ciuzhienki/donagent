@@ -139,11 +139,8 @@ fn stale(policy: &Policy, record: &Record) -> Option<String> {
     // Without the job, there is a stronger reason against the change.
     let environment = policy.environment(job(record))?;
     let digest = environment.digest().ok()?;
-    let tests = &record.tests;
-    let same = match &tests.environment {
-        Some(known) => *known == digest,
-        None => tests.command == environment.test && tests.image == environment.image,
-    };
+    // An older record does not say how the setup and the variables were, so the tests have to run again.
+    let same = record.tests.environment.as_ref() == Some(&digest);
     (!same).then_some(digest)
 }
 

@@ -42,6 +42,8 @@ enum Command {
     Environment(policy::Tested),
     /// Print those paths of standard input that are tests, each with a zero byte at its end
     Tests(paths::Tests),
+    /// Print the hash of a merge, as scripts/merge prints it, and of an environment
+    Snapshot { merge: PathBuf, environment: String },
     /// Choose the work for an agent or a job, and plan the run
     Plan(Box<gate::Options>),
     /// Decide whether a person can claim an issue, and print when the claim ends
@@ -91,6 +93,8 @@ async fn main() -> ExitCode {
         }
         Command::Environment(options) => policy::tested(&options),
         Command::Tests(options) => paths::tests(&options),
+        Command::Snapshot { merge, environment } => record::read::<change::Merge>(&merge)
+            .map(|merge| println!("{}", merge.snapshot(&environment))),
         Command::Plan(options) => gate::run(&options),
         Command::Take(options) => gate::take(&options),
         Command::Holder(options) => claim::run(&options),
