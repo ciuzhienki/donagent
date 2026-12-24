@@ -28,8 +28,8 @@ on:
 permissions: {}
 
 concurrency:
-  # A comment or a label must not end the run that grades a push, and neither may the next push to the default branch.
-  group: donagent-intake-${{ (github.event_name == 'issue_comment' || github.event_name == 'push' || github.event.action == 'labeled') && github.run_id || github.event.issue.number || github.event.pull_request.number }}
+  # A comment or a label must not end the run that grades a push, and neither may the next push to the default branch or the next pull request in a merge queue.
+  group: donagent-intake-${{ (contains(fromJSON('["issue_comment", "push", "merge_group"]'), github.event_name) || github.event.action == 'labeled') && github.run_id || github.event.issue.number || github.event.pull_request.number }}
   # The end of a pull request waits for the grade of its last push.
   cancel-in-progress: ${{ github.event.action != 'closed' }}
 
@@ -72,7 +72,8 @@ jobs:
       pull-requests: read
     steps:
       - *source
-      - name: Get the programs
+      - &programs
+        name: Get the programs
         run: tool/scripts/contribute/build run/bin
       - name: Answer the claim
         run: |
@@ -81,8 +82,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  # A merge queue asks for each required status again, on a commit of its own. Only projects that call this can have one.
+  queue:
+    if: inputs.called && github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      attestations: read
+      statuses: write
+    steps:
+      - *source
+      - *programs
+      - name: Grade the evidence
+        run: tool/scripts/intake run "" >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+
   check:
-    if: (inputs.called || !github.event.repository.fork) && github.event_name != 'issue_comment' && github.event.action != 'labeled' && (github.event_name != 'push' || github.ref_name == github.event.repository.default_branch)
+    if: (inputs.called || !github.event.repository.fork) && !contains(fromJSON('["issue_comment", "merge_group"]'), github.event_name) && github.event.action != 'labeled' && (github.event_name != 'push' || github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

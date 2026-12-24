@@ -5,14 +5,14 @@ on:
   workflow_call:
     inputs:
       number:
-        description: The pull request; without one, that of the event
+        description: The pull request; without one, that of the event or of the merge queue
         type: string
         default: ""
 
 permissions: {}
 
 concurrency:
-  group: donagent-evidence-${{ inputs.number || github.event.pull_request.number }}
+  group: donagent-evidence-${{ inputs.number || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 defaults:

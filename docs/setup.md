@@ -80,6 +80,7 @@ name: Evidence
 on:
   pull_request_target:
     types: [opened, reopened, edited, synchronize]
+  merge_group:
 permissions: {}
 jobs:
   evidence:
@@ -91,7 +92,7 @@ jobs:
     uses: ciuzhienki/donagent/.github/workflows/evidence.yml@<commit>
 ```
 
-The check has the name `evidence / check`, and its summary shows the evidence. To enforce it, require it in the rules of the default branch. Nothing starts it again after you change the policy, so do that yourself on the page of its run before you merge. After a change of the version, close the pull request and open it again.
+The check has the name `evidence / check`, and its summary shows the evidence. To enforce it, require it in the rules of the default branch. A merge queue then asks for it once more, which is all that `merge_group` is for. Nothing starts it again after you change the policy, so do that yourself on the page of its run before you merge. After a change of the version, close the pull request and open it again.
 
 ### Add Intake
 
@@ -108,6 +109,7 @@ on:
     types: [created, edited]
   push:
     branches: [main]
+  merge_group:
   workflow_dispatch:
 permissions: {}
 jobs:

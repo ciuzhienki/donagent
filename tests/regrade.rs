@@ -245,6 +245,85 @@ fn a_check_that_can_only_read_changes_nothing() {
 }
 
 #[test]
+fn a_merge_queue_gets_the_grade_on_its_own_commit() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    std::fs::create_dir_all(home.join("run/bin")).unwrap();
+    std::os::unix::fs::symlink(
+        env!("CARGO_BIN_EXE_donagent"),
+        home.join("run/bin/donagent"),
+    )
+    .unwrap();
+    let queued = "e".repeat(40);
+    let place = |base: &str| format!("refs/heads/gh-readonly-queue/{base}/pr-7-{HEAD}");
+    let environment = format!(
+        "\n[environment]\nimage = \"a@sha256:{}\"\ntest = \"true\"\n",
+        "a".repeat(64)
+    );
+    std::fs::write(home.join("policy.toml"), &environment).unwrap();
+    let cases = format!(
+        "*--input*) echo \"$*\" >>calls.txt; cat >>calls.txt ;;\n*graphql*) cat pull.json ;;\n*commits/main*) echo m ;;\n*donagent.toml?ref={queued}*--jq*) cksum <queue.toml ;;\n*donagent.toml?ref={queued}*) cat queue.toml ;;\n*donagent.toml?ref=m*--jq*) cksum <policy.toml ;;\n*donagent.toml?ref=m*) cat policy.toml ;;\n*/statuses?*) echo '[[]]' ;;\n*rules/branches*) echo donagent/evidence ;;\n*branches/*) ;;\n"
+    );
+    let grade = |base: &str, more: &str, options: &[&str], event: &str, branch: &str| {
+        std::fs::write(home.join("queue.toml"), format!("{more}{environment}")).unwrap();
+        let pull = serde_json::json!({"data": {"repository": {"databaseId": 1, "visibility": "PUBLIC", "defaultBranchRef": {"name": "main"}, "pullRequest": {
+            "headRefOid": HEAD, "headRefName": "topic", "baseRefName": base, "labels": {"nodes": []}, "author": {"databaseId": 3},
+            "commits": {"totalCount": 1, "nodes": [{"commit": {"oid": HEAD, "tree": {"oid": "t"}, "parents": {"nodes": [{"oid": "b", "tree": {"oid": "s"}}]}}}]},
+        }}}});
+        std::fs::write(home.join("pull.json"), pull.to_string()).unwrap();
+        let facts = [
+            ("WORKFLOW_SHA", HEAD),
+            ("GITHUB_EVENT_NAME", event),
+            ("GITHUB_REF", branch),
+            ("GITHUB_SHA", queued.as_str()),
+        ];
+        let output = script(
+            home,
+            "intake",
+            &[&["run", ""], options].concat(),
+            &cases,
+            &facts,
+        );
+        let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
+        (output, calls)
+    };
+    let strict = "ordinary = false";
+    for (base, more, options, state) in [
+        ("main", "", &[][..], "success"),
+        // Someone before it in the queue made the policy stricter.
+        ("main", strict, &[], "failure"),
+        ("main", strict, &["--read"], "failure"),
+        // A branch for an old version may have any policy, or none.
+        ("old/1.x", strict, &[], "success"),
+    ] {
+        let (output, calls) = grade(base, more, options, "merge_group", &place(base));
+        if !options.is_empty() {
+            assert!(!output.status.success() && calls.is_empty(), "{calls}");
+            continue;
+        }
+        assert!(output.status.success(), "{output:?}");
+        assert!(calls.contains(&format!("statuses/{queued}")), "{calls}");
+        assert!(calls.contains(&format!("\"{state}\"")), "{base} {calls}");
+        // The pull request has its own status, comment, and label.
+        assert_eq!(calls.matches("--method").count(), 1, "{calls}");
+    }
+    // Anyone who can push could make up the name of a branch, but only the queue has its event.
+    for (event, branch) in [
+        ("push", place("main")),
+        ("merge_group", format!("refs/heads/main/pr-7-{HEAD}")),
+        ("merge_group", place("main") + "0"),
+    ] {
+        let (output, calls) = grade("main", "", &[], event, &branch);
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.contains("names no pull request"), "{error}");
+        assert!(!output.status.success() && calls.is_empty(), "{calls}");
+    }
+}
+
+#[test]
 fn a_push_without_new_rules_only_concerns_repeated_tests() {
     if !ready() {
         return;

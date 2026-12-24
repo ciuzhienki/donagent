@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/intake DIRECTORY NUMBER [--read]
-# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status donagent/evidence of the last commit and in a comment, and prints the comment. A pull request without any sign of an agent gets neither, unless the rules of the branch below ask for the status. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. WORKFLOW_SHA is the commit of this workflow, whose records count too. It grades again if the policy, the branch below, or the repeated tests change in the meantime, and gives up if Intake has a new version. With --read, it changes nothing on GitHub, and fails after the comment if the evidence is not enough. DIRECTORY/bin has the programs.
+# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status donagent/evidence of the last commit and in a comment, and prints the comment. A pull request without any sign of an agent gets neither, unless the rules of the branch below ask for the status. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. WORKFLOW_SHA is the commit of this workflow, whose records count too. It grades again if the policy, the branch below, or the repeated tests change in the meantime, and gives up if Intake has a new version. With --read, it changes nothing on GitHub, and fails after the comment if the evidence is not enough. For a merge queue, NUMBER is empty, and only the commit of the queue gets a status. DIRECTORY/bin has the programs.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -9,6 +9,15 @@ shopt -s inherit_errexit
   exit 2
 }
 directory=$1 number=$2 read=${3:-} project=$GITHUB_REPOSITORY here=$(dirname "$0")
+# A merge queue asks about a commit of its own, which has the pull request on top of those before it. Only the name of its branch has the number.
+queued=
+if [[ -z $number ]]; then
+  [[ ${GITHUB_EVENT_NAME:-} == merge_group && $GITHUB_REF =~ ^refs/heads/gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]{40}$ ]] || {
+    echo 'donagent: this event names no pull request' >&2
+    exit 1
+  }
+  number=${BASH_REMATCH[1]} queued=$GITHUB_SHA
+fi
 proofs=$directory/proofs
 mkdir -p "$proofs"
 
@@ -33,12 +42,16 @@ gh api --paginate --slurp "repos/$project/pulls/$number/files?per_page=100" | jq
 
 commit=$(jq -r .data.repository.pullRequest.headRefOid "$directory/pull.json")
 branch=$(jq -r .data.repository.defaultBranchRef.name "$directory/pull.json")
+base=$(jq -r .data.repository.pullRequest.baseRefName "$directory/pull.json")
+# The rules of the default branch count. In its queue, someone before may change them, and then the new ones do.
+rules=
+[[ $base != "$branch" ]] || rules=$queued
 # Reads all that can change while this runs, and prints it for a comparison.
 facts() {
   local main merge=
   main=$(gh api "repos/$project/commits/$branch" --jq .sha)
-  "$here/rules" "$main"
-  gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml?ref=$main" >"$directory/donagent.toml"
+  "$here/rules" "${rules:-$main}"
+  gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml?ref=${rules:-$main}" >"$directory/donagent.toml"
   gh api --paginate --slurp "repos/$project/commits/$commit/statuses?per_page=100" | jq 'add // []' >"$directory/statuses.json"
   # Preflight may have repeated the tests on the last commit. Only a workflow of the project can write this status under this name.
   jq 'map(select(.context == "donagent/tests" and .creator.login == "github-actions[bot]"))[0] // empty' "$directory/statuses.json" >"$proofs/tests.json"
@@ -50,18 +63,18 @@ facts() {
   cat "$proofs/tests.json"
   echo "$merge"
 }
-status() { gh api --method POST "repos/$project/statuses/$commit" --input - --silent; }
+status() { gh api --method POST "repos/$project/statuses/${queued:-$commit}" --input - --silent; }
 # Whether the status is due: it says something, someone waits for it, or it replaces another one.
 due() {
   [[ ! $read ]] || return 1
   [[ $(jq .news "$directory/status.json") != false ]] ||
     [[ $(jq 'any(.context == "donagent/evidence")' "$directory/statuses.json") != false ]] ||
-    [[ $("$here/required" "$(jq -r .data.repository.pullRequest.baseRefName "$directory/pull.json")") != false ]]
+    [[ $("$here/required" "$base") != false ]]
 }
 
 link=$GITHUB_SERVER_URL/$project/actions/runs/$GITHUB_RUN_ID told=
 now=$(facts)
-"$here/rules" "$branch" "$WORKFLOW_SHA"
+"$here/rules" "${rules:-$branch}" "$WORKFLOW_SHA"
 while true; do
   "$directory/bin/donagent" verify --policy "$directory/donagent.toml" --pull "$directory/pull.json" --proofs "$proofs" --workflow "$WORKFLOW_SHA" --output "$directory"
   if [[ $told ]] || due; then
@@ -69,7 +82,7 @@ while true; do
     told=1
   fi
   # A run that began under older rules must not have the last word. If its own version is out of date, nobody knows whether the newer one was here before.
-  "$here/rules" "$branch" "$WORKFLOW_SHA" || {
+  "$here/rules" "${rules:-$branch}" "$WORKFLOW_SHA" || {
     [[ ! $told ]] || jq --null-input --arg link "$link" '{state: "pending", context: "donagent/evidence", description: "Intake has a new version, so start it again by hand", target_url: $link}' | status
     exit 1
   }
@@ -85,6 +98,11 @@ if [[ $read ]]; then
   } >&2
   exit
 fi
+# The pull request has its label and its comment from before.
+[[ -z $queued ]] || {
+  cat "$directory/comment.md"
+  exit
+}
 
 # GitHub deletes the status after some months, but not the comment, so the board reads that. Work without a record gets none.
 new=()
