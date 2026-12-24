@@ -16,6 +16,7 @@ ordinary = true
 evidence = "attested"
 # The approved commits of the workflow, besides the one of Intake, which runs from the default branch here.
 workflows = [
+  "c87f7f0755acb9692612a60de90cddde7176c3ea",
   "23ad40fc6cf71c74707dfc6f61138e93e565d084",
   "aa848dd9e4f39e03ecf491f0f9001d4d5cfa2eb8",
   "291a7c7549ca5e7722abb6e115c145de99474e9e",
@@ -80,6 +81,7 @@ deny = [
   "src/ledger.rs",
   "src/meter.rs",
   "src/pack.rs",
+  "src/paths.rs",
   "src/policy.rs",
   "src/provider",
   "src/provider.rs",
@@ -93,6 +95,9 @@ deny = [
   "src/verify.rs",
   "tests/secrets.rs",
 ]
+
+# Which files are tests, so that the comment of Intake shows what a change does to them.
+tests = ["tests.rs", "tests/"]
 
 # What the duty agent may do besides listing facts. A maintainer starts each review by hand, and it only shows in the summary of the run.
 [duty]
