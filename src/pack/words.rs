@@ -140,13 +140,16 @@ fn lines(text: &str) -> String {
 
 /// The words of an agent without what GitHub would act on, and at most as many characters as fit in a link with this much room.
 pub fn shown(text: &str, mut room: usize) -> String {
+    let text = text::clean(text);
     let text = text.trim();
     // Few characters take no room, so the rest would hardly fit.
     let start: String = text.chars().take(2 * room).collect();
-    if text.is_empty() || !text::visible(&start) || text::secret(&start) {
+    // A review can quote what someone should not have added.
+    let known = text::redact(&start);
+    if text.is_empty() || text::secret(&known).is_some() {
         return "The agent left no summary that can be shown.".into();
     }
-    let safe = plain(&lines(&start));
+    let safe = plain(&lines(&known));
     let fits = |c: &char| {
         let length = if c.is_ascii_alphanumeric() {
             1
@@ -199,7 +202,12 @@ mod tests {
                 "[x] (// a.org) [x] (https:// a.org) [x] (/// a.org) // b/c",
             ),
             ("", none),
-            ("a\u{200b}b", none),
+            ("a\u{200b}b", "ab"),
+            (
+                "Line 2 adds\n`ghp_a1B2c3D4e5F6g7H8` and more",
+                "Line 2 adds\nghp_[...] and more",
+            ),
+            ("-----BEGIN PRIVATE KEY-----\na1B2", none),
         ] {
             assert_eq!(answer(text), expected);
         }

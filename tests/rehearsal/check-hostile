@@ -51,8 +51,8 @@ echo 'exit 0' >"$files/test.sh"
 rejects 'may not change test.sh'
 git --git-dir="$directory/base.git" --work-tree="$files" checkout --quiet -- test.sh
 printf 'a\u202eb\n' >"$files/hidden.txt"
-rejects 'hidden characters'
-printf 'ghp_%s\n' abcdefghijklmnopqrstuvwxyz0123456789 >"$files/hidden.txt"
+rejects 'the hidden character U+202E'
+printf 'ghp_%s\n' aB3dEf6hIj9lMnOpQrStUvWxYz0123456789 >"$files/hidden.txt"
 rejects 'like a credential'
 seq 30 >"$files/hidden.txt"
 rejects 'more than the limit'

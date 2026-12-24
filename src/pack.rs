@@ -186,13 +186,21 @@ fn pack(policy: &Policy, paths: Option<&[String]>, git: &Git) -> Result<(String,
         limits.lines
     );
     let patch = git.diff(&["--patch", "--text", "--full-index"], &tree)?;
-    let added = patch.lines().filter_map(|line| line.strip_prefix('+'));
-    for line in added {
-        ensure!(text::visible(line), "the change adds hidden characters");
-        ensure!(
-            !text::secret(line),
-            "the change adds something like a credential"
-        );
+    let mut file = "";
+    for line in patch.lines() {
+        // No line of a file starts like this here, since each has a sign before it.
+        if let Some(names) = line.strip_prefix("diff --git ") {
+            file = names.rsplit_once(" b/").map_or(names, |(_, name)| name);
+        }
+        let Some(line) = line.strip_prefix('+') else {
+            continue;
+        };
+        if let Some(c) = text::unseen(line) {
+            bail!("{file} gets the hidden character U+{:04X}", u32::from(c));
+        }
+        if let Some(start) = text::secret(line) {
+            bail!("{file} gets something like a credential, with {start} in it");
+        }
     }
     let change = Change {
         tree,
@@ -403,7 +411,10 @@ mod tests {
                 },
                 "more than the limit",
             ),
-            (|s| s.write("b.txt", "a\u{202e}b\n"), "hidden"),
+            (
+                |s| s.write("b.txt", "a\u{202e}b\n"),
+                "b.txt gets the hidden character U+202E",
+            ),
             (|s| s.write("b.bin", "a\0b\n"), "not text"),
             (
                 |s| std::fs::write(s.home.path().join("files/b"), b"\xff\xfe\n").unwrap(),
@@ -411,7 +422,7 @@ mod tests {
             ),
             (
                 |s| s.write("b.txt", &format!("ghp_{}\n", "a1B2".repeat(9))),
-                "credential",
+                "b.txt gets something like a credential, with ghp_ in it",
             ),
             (
                 |s| symlink("/etc/passwd", s.home.path().join("files/link")).unwrap(),
@@ -420,7 +431,10 @@ mod tests {
             (|s| s.write("a\u{200b}.txt", "x\n"), "file name"),
             (|s| s.write("a\rb.txt", "x\n"), "file name"),
             (|s| s.write("AGENTS.md.", "x\n"), "ends in a dot"),
-            (|s| s.write("b.js", "// a\rb()\n"), "hidden"),
+            (
+                |s| s.write("b.js", "// a\rb()\n"),
+                "hidden character U+000D",
+            ),
             (
                 |s| s.write("b.txt", &"x".repeat(1024 * 1024 + 1)),
                 "b.txt is larger",

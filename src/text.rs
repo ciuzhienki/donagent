@@ -4,8 +4,8 @@ use std::path::Path;
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 
-const CREDENTIALS: [&str; 14] = [
-    "PRIVATE KEY-----",
+/// How keys and tokens of some widely used services start.
+const CREDENTIALS: [&str; 22] = [
     "github_pat_",
     "ghp_",
     "ghs_",
@@ -16,9 +16,19 @@ const CREDENTIALS: [&str; 14] = [
     "sk-svcacct-",
     "sk-ant-",
     "sk-or-v1-",
+    // Google AI Studio only makes keys of the second kind since May 2026.
     "AIzaSy",
+    "AQ.Ab",
     "xoxb-",
+    "xoxp-",
+    "xapp-",
     "glpat-",
+    "npm_",
+    "pypi-AgE",
+    "hf_",
+    "sk_live_",
+    "rk_live_",
+    "ya29.",
 ];
 
 /// Whether a character is a control character, or one that hides or reorders others.
@@ -38,10 +48,15 @@ pub fn hidden(c: char) -> bool {
         || matches!(c, '\u{3164}' | '\u{fe00}'..='\u{fe0e}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
+/// The first character that a reader cannot see, if there is one.
+pub fn unseen(text: &str) -> Option<char> {
+    // A return without a new line ends a line for some languages, but not for most readers.
+    text.replace("\r\n", "\n").chars().find(|c| hidden(*c))
+}
+
 /// Whether a reader sees all of the text.
 pub fn visible(text: &str) -> bool {
-    // A return without a new line ends a line for some languages, but not for most readers.
-    !text.replace("\r\n", "\n").chars().any(hidden)
+    unseen(text).is_none()
 }
 
 /// The text without what a reader cannot see.
@@ -49,22 +64,44 @@ pub fn clean(text: &str) -> String {
     text.chars().filter(|c| !hidden(*c)).collect()
 }
 
-/// Whether some of the text starts like a key or a token.
-pub fn secret(text: &str) -> bool {
-    CREDENTIALS.iter().any(|start| {
-        text.match_indices(start).any(|(at, _)| {
-            let after = at + start.len();
-            // The name of a prefix alone, as in this list, is not a credential.
-            *start == "PRIVATE KEY-----"
-                || text.get(after..).is_some_and(|rest| {
-                    rest.chars()
-                        .take(12)
-                        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
-                        .count()
-                        == 12
-                })
-        })
-    })
+/// Whether the text after the start of a token could be the rest of one. Nothing at all, as in the list above, words like those of `hf_hub_download`, and a row of the same letter could not.
+fn random(rest: &str) -> bool {
+    let next: Vec<char> = rest.chars().take(12).collect();
+    let part = |c: &char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    let mixed = |c: &char| c.is_ascii_digit() || c.is_ascii_uppercase();
+    let same = |row: &[char]| row.iter().all(|c| Some(c) == row.first());
+    next.len() == 12
+        && next.iter().all(part)
+        && next.iter().any(mixed)
+        && !next.windows(6).any(same)
+}
+
+/// How something in the text starts that looks like a key or a token, if there is any.
+pub fn secret(text: &str) -> Option<&'static str> {
+    const PRIVATE: &str = "PRIVATE KEY-----";
+    let token = |(at, start): (usize, &str)| {
+        let (before, after) = text.split_at(at);
+        // Some words end like this, as `highs_and_lows` does, but the n of a new line in a string is none.
+        let escape = |end: &&str| before.ends_with(*end);
+        let word =
+            before.ends_with(char::is_alphanumeric) && !["\\n", "\\r", "\\t"].iter().any(escape);
+        !word && after.strip_prefix(start).is_some_and(random)
+    };
+    let found = |start: &&str| text.match_indices(*start).any(token);
+    let known = text.contains(PRIVATE).then_some(PRIVATE);
+    known.or_else(|| CREDENTIALS.into_iter().find(found))
+}
+
+/// The text with only the start of each word that looks like a key or a token.
+pub fn redact(text: &str) -> String {
+    let hide = |word: &str| {
+        let bare = word.trim_end();
+        let space = word.strip_prefix(bare).unwrap_or_default();
+        secret(bare).map_or_else(|| word.to_owned(), |start| format!("{start}[...]{space}"))
+    };
+    text.split_inclusive(char::is_whitespace)
+        .map(hide)
+        .collect()
 }
 
 fn substantive(text: &str) -> bool {
@@ -102,7 +139,7 @@ pub fn problems(title: &str, body: &str, pull: bool) -> Vec<&'static str> {
     if !visible(title) || !visible(body) {
         problems.push("remove the hidden characters");
     }
-    if secret(title) || secret(body) {
+    if secret(title).or_else(|| secret(body)).is_some() {
         problems.push("remove the credentials, and revoke them");
     }
     if body.matches("://").count() > 10 {
@@ -218,7 +255,6 @@ mod tests {
             let found = problems(title, body, true).join(" ");
             assert!(found.contains(part), "{title:?} {body:?}: {found}");
         }
-        assert!(secret("-----BEGIN PRIVATE KEY-----"));
         for hidden in [
             "a\u{e0041}b",
             "a\u{e0101}b",
@@ -233,6 +269,36 @@ mod tests {
             assert!(!visible(hidden), "{hidden:?}");
         }
         assert!(visible("\u{26a0}\u{fe0f} a\r\n\tb\n"));
+    }
+
+    #[test]
+    fn a_token_is_more_than_its_start() {
+        let long = "a1B2".repeat(9);
+        for (text, start) in [
+            (
+                format!("-----BEGIN {}", "RSA PRIVATE KEY-----"),
+                "PRIVATE KEY-----",
+            ),
+            (format!("GH_TOKEN=ghp_{long}"), "ghp_"),
+            // Tokens of an app have the number of the app first.
+            (format!("ghs_123456_{long}"), "ghs_"),
+            (format!("key: AQ.Ab8R{long}"), "AQ.Ab"),
+            (format!("\"a\\nsk-ant-api03-{long}\""), "sk-ant-"),
+        ] {
+            assert_eq!(secret(&text), Some(start), "{text}");
+        }
+        for text in [
+            "highs_and_lows_2026 = 1",
+            "highs_2026_and_lows = 1",
+            "from huggingface_hub import hf_hub_download",
+            "npm_config_registry",
+            "ghp_xxxxxxxxxxxxxxxxxxxx",
+            "sk-ant-api03-XXXXXXXXXXXX",
+            "see FAQ.About2026AndLater",
+            "ghp_ and more words",
+        ] {
+            assert_eq!(secret(text), None, "{text}");
+        }
     }
 
     #[test]
