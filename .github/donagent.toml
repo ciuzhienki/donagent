@@ -11,7 +11,7 @@ ordinary = true
 # The least evidence that the pull request of an agent needs: reported lets each one pass and only shows what is known, recorded asks for a run of the workflow in this repository, and attested for a signature of GitHub on an approved commit of the workflow.
 evidence = "reported"
 # The approved commits of the workflow, besides the one of Intake, which runs from the default branch here.
-workflows = ["5051dff46c58000ba8887b7dbfb12be96417cd99"]
+workflows = ["bda10399e7fd12684dc8874e533af289b1dc539e"]
 
 # The models that may do any work here, all if empty: those that reach 50 or more in the Coding Agent Index of Artificial Analysis, as of 2026-12-24. The API of OpenRouter lists its values at https://openrouter.ai/api/v1/models.
 models = [
