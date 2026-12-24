@@ -31,10 +31,10 @@ done
   exit 1
 }
 
-# A repository of its own, so that the agent can compare files. Nothing reads it afterwards. The setup may have left one there, whose settings can name commands for Git to run on this machine, next to the key.
+# A repository of its own, so that the agent can compare files, in the formats that the Git of an older image can read. Nothing reads it afterwards. The setup may have left one there, whose settings can name commands for Git to run on this machine, next to the key.
 rm -rf "$directory/files/.git"
 own() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$directory/files" -c user.name=Donagent -c user.email=donagent@localhost "$@"; }
-own -c init.defaultBranch=main init --quiet
+GIT_DEFAULT_HASH=sha1 GIT_DEFAULT_REF_FORMAT=files own -c init.defaultBranch=main init --quiet
 own add --all
 own commit --quiet --no-verify --message 'Start'
 

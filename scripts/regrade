@@ -10,7 +10,7 @@ set -euo pipefail
 project=$GITHUB_REPOSITORY here=$(dirname "$0")
 pulls=$(gh api --paginate "repos/$project/pulls?state=open&per_page=100" --jq '.[] | "\(.number) \(.head.sha)"')
 same='' hold=''
-if [[ $pulls && ${BEFORE:-} =~ ^[0-9a-f]{40}$ && ! $BEFORE =~ ^0+$ ]] && old=$("$here/rules" "$BEFORE") && [[ $old == "$("$here/rules" "$GITHUB_SHA")" ]]; then
+if [[ $pulls && ${BEFORE:-} =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ && ! $BEFORE =~ ^0+$ ]] && old=$("$here/rules" "$BEFORE") && [[ $old == "$("$here/rules" "$GITHUB_SHA")" ]]; then
   same=1
 fi
 [[ $1 != --hold ]] || hold=1

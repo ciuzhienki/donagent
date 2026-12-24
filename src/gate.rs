@@ -8,7 +8,7 @@ use crate::{
     change::Repository,
     job::{self, Planned},
     ledger,
-    policy::{Policy, hex},
+    policy::{Policy, object},
     provider::Provider,
     record::read,
 };
@@ -344,7 +344,7 @@ pub fn run(options: &Options) -> Result<()> {
         (base, Some(branch))
     });
 
-    ensure!(hex(&base, 40), "the base is no commit");
+    ensure!(object(&base), "the base is no commit");
 
     let means = match job {
         Some(job) => Means::Job(job),

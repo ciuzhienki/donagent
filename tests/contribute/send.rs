@@ -18,7 +18,7 @@ const CASES: &str = r#"'api user --jq'*) echo you 3 ;;
 *'repos/example/sample/forks'*)
   echo "$*" >>calls.txt
   [ -d github/you/sample.git ] || {
-    git init --quiet --bare github/you/sample.git
+    git init --quiet --bare --object-format="$(git --git-dir=github/example/sample.git rev-parse --show-object-format)" github/you/sample.git
     echo "$PWD/github/example/sample.git/objects" >github/you/sample.git/objects/info/alternates
   }
   echo you/sample ;;

@@ -3,7 +3,7 @@ use serde_json::json;
 use super::*;
 use crate::change::sha256;
 use crate::job::{Machine, tests::offering};
-use crate::policy::tests::policy;
+use crate::policy::{hex, tests::policy};
 
 fn options(home: &std::path::Path) -> Options {
     let write = |name: &str, text: String| {

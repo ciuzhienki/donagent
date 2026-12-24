@@ -8,6 +8,8 @@ set -euo pipefail
   exit 2
 }
 directory=$(realpath "$1") count=0
+# A project can use either hash, and so can Git by default.
+formats=([40]=sha1 [64]=sha256)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=https GIT_TERMINAL_PROMPT=0
@@ -54,7 +56,7 @@ fill() { # REPOSITORY FILES AROUND
     [[ $(realpath --canonicalize-missing "$target") == "$target" ]] || stop "the submodule $path is behind a link"
     rm -rf "$target"
     mkdir -p "$target"
-    git init --quiet --bare --template= "$inner"
+    git init --quiet --bare --template= --object-format="${formats[${#commit}]}" "$inner"
     # Some servers only give out what a branch or a tag names.
     git --git-dir="$inner" fetch --quiet --no-tags --depth 1 "$address" "$commit" 2>"$work/problem.txt" ||
       git --git-dir="$inner" fetch --quiet --no-tags "$address" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' ||

@@ -21,6 +21,12 @@ pub fn program(home: &Path, name: &str, text: &str) {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+/// What Git 3 chooses for a new repository, so a script has to say what it needs.
+pub const GIT: [(&str, &str); 2] = [
+    ("GIT_DEFAULT_HASH", "sha256"),
+    ("GIT_DEFAULT_REF_FORMAT", "reftable"),
+];
+
 /// Gets a script ready, with a stand-in for the program of GitHub, whose cases a test chooses. It uses Bash, since the shell `sh` differs between systems.
 pub fn command(
     home: &Path,
@@ -43,6 +49,7 @@ pub fn command(
         .env("GITHUB_SHA", HEAD)
         .env("GITHUB_RUN_ID", "1")
         .env("GITHUB_SERVER_URL", format!("file://{}", home.display()))
+        .envs(GIT)
         .envs(facts.iter().copied())
         .current_dir(home);
     command

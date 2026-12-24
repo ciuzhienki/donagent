@@ -342,6 +342,11 @@ pub fn hex(text: &str, length: usize) -> bool {
     text.len() == length && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// Whether the text is the full name of a commit or a tree. Some projects on GitHub use SHA-256 for them.
+pub fn object(text: &str) -> bool {
+    hex(text, 40) || hex(text, 64)
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -358,6 +363,14 @@ pub mod tests {
             label: label.into(),
             models: vec!["z-ai/glm-5.3".into()],
         }
+    }
+
+    #[test]
+    fn a_commit_has_a_name_of_either_hash() {
+        for (length, good) in [(40, true), (64, true), (0, false), (41, false)] {
+            assert_eq!(object(&"b".repeat(length)), good, "{length}");
+        }
+        assert!(!object(&"B".repeat(40)));
     }
 
     #[test]

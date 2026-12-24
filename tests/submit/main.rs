@@ -7,6 +7,8 @@ use std::{
 use scripts::ready;
 use serde_json::{Value, json};
 
+#[path = "../scripts/again.rs"]
+mod again;
 mod check;
 mod open;
 #[path = "../scripts/mod.rs"]
@@ -37,6 +39,7 @@ esac"#;
     .env("GITHUB_REPOSITORY", "example/sample")
     .env("GITHUB_SERVER_URL", format!("file://{}", home.display()))
     .env("GITHUB_RUN_ID", "1")
+    .envs(scripts::GIT)
     .current_dir(home)
     .output()
     .unwrap()
@@ -191,4 +194,9 @@ fn whoever_asked_hears_of_a_failure_too() {
     let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
     assert!(calls.contains("repos/example/sample/issues/7/comments"));
     assert!(calls.contains("body=@someone, ") && calls.contains("/actions/runs/1)"));
+}
+
+#[test]
+fn a_project_with_the_other_hash_gets_the_same() {
+    again::with_sha_256(&["a_change_becomes"]);
 }

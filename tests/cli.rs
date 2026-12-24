@@ -9,6 +9,9 @@ use std::{
 
 use serde_json::{Value, json};
 
+#[path = "scripts/again.rs"]
+mod again;
+
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/rehearsal");
 
 fn donagent(home: &Path, arguments: &[&str]) -> Output {
@@ -405,4 +408,9 @@ esac
             "{event}: {calls}"
         );
     }
+}
+
+#[test]
+fn a_project_with_the_other_hash_gets_the_same() {
+    again::with_sha_256(&["a_change_goes"]);
 }

@@ -3,7 +3,7 @@
 # Tells in the status donagent/tests of the commit HEAD whether the repeated tests of pull request NUMBER passed, as PASSED says, for the merge, the environment, and the workflow whose hash is SNAPSHOT. It writes nothing if the project has another version of Intake by now than WORKFLOW_SHA. The same status tells what the changed tests did without the rest of the change, so that no older answer stays: ALONE says whether they passed, and MAIN whether the tests of the branch below passed before that. Both are empty if nobody tried. Then it grades the pull request again. DIRECTORY/bin has the programs.
 set -euo pipefail
 
-[[ $# == 2 && $HEAD =~ ^[0-9a-f]{40}$ && $SNAPSHOT =~ ^[0-9a-f]{64}$ ]] || {
+[[ $# == 2 && $HEAD =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ && $SNAPSHOT =~ ^[0-9a-f]{64}$ ]] || {
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }

@@ -9,7 +9,7 @@ use crate::{
     gate::{self, Agent, Effort, Lent},
     ledger::Limits,
     pack,
-    policy::{Policy, hex},
+    policy::{Policy, object},
     provider::Provider,
     record::read,
     text,
@@ -229,7 +229,7 @@ pub fn advise(options: &Advise) -> Result<()> {
         allowed || options.rehearse,
         "the policy does not allow this, so set `{name} = true` under `[duty]` first"
     );
-    ensure!(hex(&options.base, 40), "the base is no commit");
+    ensure!(object(&options.base), "the base is no commit");
     let provider = gate::provider(options.agent, options.provider, &policy)?;
     let model = gate::model(&options.model, &policy)?;
     let item: Item = read(&options.item)?;

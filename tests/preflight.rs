@@ -1,4 +1,6 @@
 //! Checks the scripts that repeat the tests of a pull request.
+#[path = "scripts/again.rs"]
+mod again;
 mod scripts;
 
 use std::{path::Path, process::Command};
@@ -318,6 +320,11 @@ fn a_merge_can_have_two_last_common_commits() {
 }
 
 #[test]
+fn a_project_with_the_other_hash_gets_the_same() {
+    again::with_sha_256(&["a_repeated_test", "only_the_tests", "a_merge"]);
+}
+
+#[test]
 fn a_second_job_keeps_to_the_commits_of_the_first() {
     if !ready() {
         return;
@@ -358,18 +365,20 @@ fn a_report_replaces_all_that_the_one_before_said() {
         return;
     }
     let snapshot = "a".repeat(64);
-    for (main, alone, expected) in [
-        ("true", "true", "passed"),
-        ("true", "false", "failed"),
-        ("false", "", "broken"),
-        ("true", "", "unknown"),
-        ("", "", "unknown"),
+    // Some projects use SHA-256 for the names of commits.
+    let long = "c".repeat(64);
+    for (head, main, alone, expected) in [
+        (HEAD, "true", "true", "passed"),
+        (&long, "true", "false", "failed"),
+        (HEAD, "false", "", "broken"),
+        (HEAD, "true", "", "unknown"),
+        (HEAD, "", "", "unknown"),
     ] {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
         // It stops where it would grade, since there is no pull request.
         let facts = [
-            ("HEAD", HEAD),
+            ("HEAD", head),
             ("SNAPSHOT", snapshot.as_str()),
             ("WORKFLOW_SHA", HEAD),
             ("PASSED", "true"),

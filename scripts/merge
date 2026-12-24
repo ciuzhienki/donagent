@@ -3,14 +3,16 @@
 # Merges commit HEAD into commit BASE of GITHUB_REPOSITORY in the bare repository GIT_DIR, which it makes if needed, and prints both with the resulting tree as JSON. The merge that GitHub keeps for a pull request can be many commits behind the branch below, so nobody could tell what it stands for. Two branches can have more than one last common commit, so Git gets the whole history, but without files. It fetches those that it needs later. This runs nothing of the files, and Git reads no settings of theirs.
 set -euo pipefail
 
-[[ $# == 2 && $1 =~ ^[0-9a-f]{40}$ && $2 =~ ^[0-9a-f]{40}$ && ${GIT_DIR:-} ]] || {
+[[ $# == 2 && $1 =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ && $2 =~ ^[0-9a-f]+$ && ${#1} == "${#2}" && ${GIT_DIR:-} ]] || {
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }
 base=$1 head=$2 project=$GITHUB_REPOSITORY
 unset GIT_WORK_TREE
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-git init --quiet --bare "$GIT_DIR"
+# A project on GitHub can use either hash, and so can Git by default.
+formats=([40]=sha1 [64]=sha256)
+git init --quiet --bare --object-format="${formats[${#base}]}" "$GIT_DIR"
 git config remote.origin.url "$GITHUB_SERVER_URL/$project.git"
 git config remote.origin.promisor true
 git config remote.origin.partialclonefilter tree:0

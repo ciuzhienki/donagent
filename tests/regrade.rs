@@ -260,7 +260,10 @@ fn a_merge_queue_gets_the_grade_on_its_own_commit() {
     )
     .unwrap();
     let queued = "e".repeat(40);
-    let place = |base: &str| format!("refs/heads/gh-readonly-queue/{base}/pr-7-{HEAD}");
+    let place = |base: &str, digits: usize| {
+        let commit = "c".repeat(digits);
+        format!("refs/heads/gh-readonly-queue/{base}/pr-7-{commit}")
+    };
     let environment = format!(
         "\n[environment]\nimage = \"a@sha256:{}\"\ntest = \"true\"\n",
         "a".repeat(64)
@@ -293,15 +296,15 @@ fn a_merge_queue_gets_the_grade_on_its_own_commit() {
         (output, calls)
     };
     let strict = "ordinary = false";
-    for (base, more, options, state) in [
-        ("main", "", &[][..], "success"),
+    for (base, digits, more, options, state) in [
+        ("main", 40, "", &[][..], "success"),
         // Someone before it in the queue made the policy stricter.
-        ("main", strict, &[], "failure"),
-        ("main", strict, &["--read"], "failure"),
-        // A branch for an old version may have any policy, or none.
-        ("old/1.x", strict, &[], "success"),
+        ("main", 40, strict, &[], "failure"),
+        ("main", 40, strict, &["--read"], "failure"),
+        // A branch for an old version may have any policy, or none. Some projects use SHA-256 for the names of commits.
+        ("old/1.x", 64, strict, &[], "success"),
     ] {
-        let (output, calls) = grade(base, more, options, "merge_group", &place(base));
+        let (output, calls) = grade(base, more, options, "merge_group", &place(base, digits));
         if !options.is_empty() {
             assert!(!output.status.success() && calls.is_empty(), "{calls}");
             continue;
@@ -314,9 +317,9 @@ fn a_merge_queue_gets_the_grade_on_its_own_commit() {
     }
     // Anyone who can push could make up the name of a branch, but only the queue has its event.
     for (event, branch) in [
-        ("push", place("main")),
+        ("push", place("main", 40)),
         ("merge_group", format!("refs/heads/main/pr-7-{HEAD}")),
-        ("merge_group", place("main") + "0"),
+        ("merge_group", place("main", 41)),
     ] {
         let (output, calls) = grade("main", "", &[], event, &branch);
         let error = String::from_utf8(output.stderr).unwrap();
@@ -340,8 +343,11 @@ fn a_push_without_new_rules_only_concerns_repeated_tests() {
     let before = "d".repeat(40);
     let new = format!("*donagent.toml?ref={before}*) echo q ;;\n");
     let zero = "0".repeat(40);
+    // Some projects use SHA-256 for the names of commits.
+    let long = "d".repeat(64);
     for (run, rules, before, expected, graded) in [
         ("1", "", before.as_str(), "ac", "7 9 10"),
+        ("5", "", &long, "ac", "7 9 10"),
         ("2", &new, &before, "abc", "7 8 9 10"),
         ("3", "", "", "abc", "7 8 9 10"),
         ("4", "", &zero, "abc", "7 8 9 10"),

@@ -20,7 +20,9 @@ answer() {
 
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=$directory/project.git
 remote() { git -c credential.helper= -c credential.helper='!gh auth git-credential' "$@"; }
-git init --quiet --bare "$GIT_DIR"
+# A project on GitHub can use either hash, and so can Git by default.
+formats=([40]=sha1 [64]=sha256)
+git init --quiet --bare --object-format="${formats[${#base}]}" "$GIT_DIR"
 remote fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$project.git" "$base"
 git read-tree "$base"
 git apply --cached "$directory/change.patch"

@@ -13,7 +13,9 @@ read -r project commit < <(jq -r '"\(.project) \(.commit)"' "$directory/first.js
 
 # No setting of this machine names a command for the files of a stranger.
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-git -c init.defaultBranch=main init --quiet "$directory/files"
+# A project on GitHub can use either hash, and so can Git by default.
+formats=([40]=sha1 [64]=sha256)
+git -c init.defaultBranch=main init --quiet --object-format="${formats[${#commit}]}" "$directory/files"
 git -C "$directory/files" fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$project.git" "$commit"
 git -C "$directory/files" checkout --quiet FETCH_HEAD
 if "$preflight/suggest" "$directory"; then

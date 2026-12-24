@@ -7,7 +7,7 @@ use serde::Serialize;
 use crate::{
     gate::{Contributor, Item, Kind, Way},
     pack,
-    policy::{Evidence, Policy, hex},
+    policy::{Evidence, Policy, hex, object},
     record::{Means, read},
     verify::{Project, Search},
     versions,
@@ -150,7 +150,7 @@ pub fn run(options: &Options) -> Result<()> {
     // These go into a command and into names of files.
     let change = &record.change;
     ensure!(
-        hex(&record.base, 40) && hex(&change.tree, 40) && hex(&change.patch, 64),
+        object(&record.base) && object(&change.tree) && hex(&change.patch, 64),
         "the record names no commit or no change"
     );
 

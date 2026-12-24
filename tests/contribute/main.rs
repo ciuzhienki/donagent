@@ -1,6 +1,8 @@
 //! Runs the scripts of a contribution without GitHub and without Docker.
 use std::{os::unix::fs::PermissionsExt as _, path::Path, process::Command};
 
+#[path = "../scripts/again.rs"]
+mod again;
 #[path = "../scripts/mod.rs"]
 mod scripts;
 
@@ -30,4 +32,9 @@ fn git(directory: &Path, arguments: &[&str]) -> String {
         .unwrap();
     assert!(output.status.success(), "{arguments:?}: {output:?}");
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+#[test]
+fn a_project_with_the_other_hash_gets_the_same() {
+    again::with_sha_256(&["a_contributor", "submodules_come", "without_rules"]);
 }

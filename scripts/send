@@ -27,7 +27,9 @@ read -r project base tree kind number time <"$directory/facts"
 # Your own settings only count for the network, so that they cannot change the files.
 own() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git --git-dir="$directory/git" "$@"; }
 hub() { git --git-dir="$directory/git" -c credential.helper= -c credential.helper='!gh auth git-credential' -c core.hooksPath=/dev/null "$@"; }
-own init --quiet --bare
+# A project can use either hash, and so can your Git by default.
+formats=([40]=sha1 [64]=sha256)
+own init --quiet --bare --object-format="${formats[${#base}]}"
 hub fetch --quiet --depth 1 --no-tags "https://github.com/$project.git" "$base"
 own read-tree "$base"
 own apply --cached --whitespace=nowarn "$directory/change.patch"
