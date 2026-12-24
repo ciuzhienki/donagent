@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# usage: scripts/remind DIRECTORY NUMBER
+# Tells the author of issue NUMBER of GITHUB_REPOSITORY in a comment what is wrong with the text, and later that an edit made it right. The page of an issue shows no checks. DIRECTORY has the policy, and DIRECTORY/bin the programs.
+set -euo pipefail
+
+[[ $# == 2 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 number=$2 new=()
+words='The text is fine now, thank you.'
+if ! problems=$("$directory/bin/donagent" check --policy "$directory/donagent.toml" "$GITHUB_EVENT_PATH" 2>&1); then
+  words="A script checks the text of issues here: ${problems#donagent: }." new=(--new)
+fi
+printf '<!-- donagent text -->\n%s\n' "$words" >"$directory/comment.md"
+"$(dirname "$0")/comment" "$number" "$directory/comment.md" "${new[@]}"

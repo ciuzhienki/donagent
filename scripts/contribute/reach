@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/reach DIRECTORY
+# Checks that TOKEN can push to the fork in DIRECTORY/plan.json, before a run spends anything on a change that it could not deliver. It asks for the start of a push and sends nothing.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+fork=$(jq -r .fork "$1/plan.json")
+printf 'user = "x-access-token:%s"\n' "$TOKEN" |
+  curl --config - --fail --silent --output /dev/null --retry 3 --max-time 60 "$GITHUB_SERVER_URL/$fork.git/info/refs?service=git-receive-pack" || {
+    echo "::error::The secret DONAGENT_FORK_TOKEN cannot push to $fork. Give a fine-grained token the permission Contents: read and write for that repository, and save it in the environment donagent."
+    exit 1
+  }

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# usage: scripts/platform [--check ARCHITECTURE]
+# Runs all tests on this machine, whose architecture CI may not have, and writes the result to docs/platforms/ARCHITECTURE.txt. With --check, tells whether that file says that all tests passed there. The check cannot know if this is true, so it is only for machines that a maintainer vouches for.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+if [[ $# == 2 && $1 == --check && $2 =~ ^[a-z0-9_]+$ ]]; then
+  file=docs/platforms/$2.txt
+  # Each line once and in order, and nothing else.
+  pattern="^architecture: $2
+system: Linux [0-9A-Za-z.+_-]+
+compiler: rustc [0-9.]+ \([0-9a-f]+ [0-9-]+\)
+commit: [0-9a-f]{40}
+tests: [1-9][0-9]* passed, 0 failed\$"
+  [[ $(<"$file") =~ $pattern ]] || {
+    echo "$file does not say that all tests passed" >&2
+    exit 1
+  }
+  exit
+fi
+(($# == 0)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+[[ -z $(git status --porcelain --untracked-files=no) ]] || {
+  echo 'commit the changes first, since the result names the commit' >&2
+  exit 1
+}
+log=$(cargo test --workspace --locked 2>&1) || {
+  echo "$log" >&2
+  exit 1
+}
+passed=$(sed -n 's/^test result: ok\. \([0-9]*\) passed; 0 failed.*/\1/p' <<<"$log" | awk '{ sum += $1 } END { print sum + 0 }')
+architecture=$(uname -m)
+mkdir -p docs/platforms
+cat >"docs/platforms/$architecture.txt" <<EOF
+architecture: $architecture
+system: $(uname -sr)
+compiler: $(rustc --version)
+commit: $(git rev-parse HEAD)
+tests: $passed passed, 0 failed
+EOF

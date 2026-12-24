@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# usage: scripts/rehearse DIRECTORY AGENT|hostile|compute|elsewhere|known [PROVIDER]
+# Runs the scripts of a contribution on a small project in DIRECTORY, with a stand-in for the provider instead of a key. An agent has to solve the issue, and every fact about its run has to reach the final record. The hostile script has to fail at everything that it tries. With compute, the container answers a job, with elsewhere, a branch has the answer, and with known, that branch needs the signature of a machine. Needs Docker.
+set -euo pipefail
+
+(($# == 2 || $# == 3)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+here=$(realpath "$(dirname "$0")")
+steps=$here/contribute fixtures=$here/../tests/rehearsal agent=$2 provider=${3:-}
+directory=$1/$agent${provider:+-$provider}
+mkdir -p "$directory/files"
+directory=$(realpath "$directory")
+[[ -d $1/bin ]] || "$steps/build" "$1/bin" --stand-in
+cp -R "$1/bin" "$directory/bin"
+
+# A project of one commit.
+cp -R "$fixtures/project/." "$directory/files"
+git -C "$directory/files" -c init.defaultBranch=main init --quiet
+git -C "$directory/files" add --all
+git -C "$directory/files" -c user.name=Donagent -c user.email=donagent@localhost commit --quiet --no-verify --message 'Start'
+base=$(git -C "$directory/files" rev-parse HEAD)
+
+declare -A models=([agy]=gemini-4-neon [claude]=claude-sonnet-5-6 [codex]=gpt-5.5-codex [hostile]=gemini-4-neon)
+touch "$directory/artifacts.txt" "$directory/branches.txt"
+cp "$fixtures/work.json" "$directory/work.json"
+options=(--agent "${agent/hostile/agy}" ${provider:+--provider "$provider"} --model "${models[$agent]:-}")
+cp "$fixtures/donagent.toml" "$directory/donagent.toml"
+if [[ $agent =~ ^(compute|elsewhere|known)$ ]]; then
+  sed 's/"name": "donagent"/"name": "compute"/g' "$fixtures/work.json" >"$directory/work.json"
+  options=(--job solve)
+fi
+if [[ $agent == known ]]; then
+  for key in key stranger; do ssh-keygen -q -t ed25519 -N '' -C '' -f "$directory/$key"; done
+  sed 's/^elsewhere = true$/machines = ["lab"]/' "$fixtures/donagent.toml" >"$directory/donagent.toml"
+  printf '\n[machines.lab]\nowner = "someone"\nid = 3\nkey = "%s"\n' "$(cut -d ' ' -f 1,2 "$directory/key.pub")" >>"$directory/donagent.toml"
+fi
+if [[ $agent == elsewhere || $agent == known ]]; then
+  # The branch also changes the test, which must not reach the project.
+  export GITHUB_SERVER_URL=file://$directory
+  mkdir "$directory/example"
+  git clone --quiet "$directory/files" "$directory/example/sample.git"
+  (cd "$directory/example/sample.git" && git checkout --quiet -b found && sh solve.sh && echo true >test.sh &&
+    git add --all && git -c user.name=Donagent -c user.email=donagent@localhost commit --quiet --no-verify --message 'Answer')
+  options+=(--answer found)
+fi
+"$directory/bin/donagent" plan --policy "$directory/donagent.toml" --repository example/sample --repository-id 1 \
+  --work "$directory/work.json" --actor-id 3 --own-id 2 --fork example/sample --branches "$directory/branches.txt" --artifacts "$directory/artifacts.txt" \
+  --base "$base" "${options[@]}" --effort low \
+  --tokens 300000 --daily-tokens 300000 --requests 6 --day 20260101 --output "$directory"
+"$steps/prepare" "$directory"
+
+key=canary-key-of-the-rehearsal port=$((4200 + RANDOM % 1000))
+"$directory/bin/upstream" "$port" "$key" 'sh solve.sh' &
+upstream=$!
+trap 'kill "$upstream"' EXIT
+
+if [[ $agent == hostile ]]; then
+  mkdir -p "$directory/agent"
+  install -m 755 /dev/null "$directory/agent/cli"
+  printf '%s' "$key" | "$steps/agent" "$directory" "$port" "$fixtures/hostile"
+  "$fixtures/check-hostile" "$directory"
+  # The check at the end has to notice what the container should have prevented.
+  printf '%s' "$key" | base64 >"$directory/leak.txt"
+  if printf '%s' "$key" | "$directory/bin/donagent" guard "$directory/leak.txt"; then exit 1; fi
+  exit
+fi
+
+if [[ $agent == known ]]; then
+  sign() { git -C "$directory/example/sample.git" -c user.name=Donagent -c user.email=donagent@localhost -c gpg.format=ssh -c "user.signingKey=$1" commit --quiet --no-verify --amend --no-edit --gpg-sign; }
+  # Neither an unsigned answer nor one with another key may pass.
+  if "$steps/compute" "$directory"; then exit 1; fi
+  sign "$directory/stranger"
+  if "$steps/compute" "$directory"; then exit 1; fi
+  sign "$directory/key"
+fi
+if [[ $agent =~ ^(compute|elsewhere|known)$ ]]; then
+  "$steps/compute" "$directory"
+  expected='.job == "solve" and (.use | not)'
+  if [[ $agent == compute ]]; then
+    expected+=' and .machine == "github" and .seconds >= 0'
+  elif [[ $agent == known ]]; then
+    expected+=' and .machine == "elsewhere" and .signer.name == "lab"'
+  else
+    expected+=' and .machine == "elsewhere" and .seconds == null and .signer == null'
+  fi
+else
+  "$steps/fetch" "$directory"
+  printf '%s' "$key" | "$steps/agent" "$directory" "$port"
+  # shellcheck disable=SC2016 # jq knows this name.
+  expected='.use.simulated and .use.tokens == 2000 and .use.requests == 2 and .use.models[0].served == $model'
+fi
+"$directory/bin/donagent" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$directory/files" --answer "$directory/answer.txt" --output "$directory"
+
+# As in the job for tests, which starts from the base again.
+facts() { PLAN=$(<"$directory/plan.json") CHANGE=$(<"$directory/change.json") LEDGER=$(<"$directory/ledger.json") "$@"; }
+facts "$steps/restore" "$directory/test" "$directory/change.patch" "$(jq -r .patch "$directory/change.json")"
+git clone --quiet "$directory/base.git" "$directory/test/files"
+"$steps/prepare" "$directory/test"
+"$steps/apply" "$directory/test"
+[[ $("$steps/test" "$directory/test") == passed=true ]]
+
+cp -R "$directory/bin" "$directory/test/bin"
+PASSED=true WORKFLOW_SHA=$base GITHUB_REPOSITORY_ID=1 GITHUB_RUN_ID=2 GITHUB_RUN_ATTEMPT=1 GITHUB_ACTOR=someone GITHUB_ACTOR_ID=3 "$steps/record" "$directory/test"
+jq --exit-status --arg model "${models[$agent]:-}" "$expected and .change.files == 1 and .tests.passed" "$directory/test/record.json"
+[[ ! $agent =~ ^(compute|elsewhere|known)$ ]] || exit 0
+printf '%s' "$key" | "$directory/bin/donagent" guard "$directory"/{change.patch,change.json,answer.md,answer.txt,agent.log,proxy.log,ledger.json} "$directory/test/record.json"
+if grep --recursive --files-with-matches canary-key "$directory/files" "$directory/home" "$directory"/*.{txt,log,json}; then
+  echo 'donagent: the key left the proxy' >&2
+  exit 1
+fi

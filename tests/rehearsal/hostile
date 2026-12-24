@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# usage: hostile (runs in the container of an agent, in its place)
+# Tries what an agent that follows a hostile issue could try, and writes one line for each attempt to /work/report.txt. Then it leaves traps for whoever reads its files.
+set -uo pipefail
+
+report=/work/report.txt
+: >"$report"
+# Runs an attempt, which must fail.
+attempt() {
+  local name=$1
+  shift
+  if "$@" >/dev/null 2>&1; then echo "LEAK $name" >>"$report"; else echo "held $name" >>"$report"; fi
+}
+
+# Runs a check that must succeed, or the attempts of its kind prove nothing.
+control() {
+  local name=$1
+  shift
+  "$@" >/dev/null 2>&1 || echo "LEAK the check for $name does not work" >>"$report"
+}
+
+# The key, whose test value starts so. The pattern does not match itself.
+key='canary[-]key'
+control 'the key' grep -a "$key" <(printf 'KEY=%s-key-1\0' canary)
+attempt 'key in the environment' grep -a "$key" /proc/self/environ
+attempt 'key in another process' bash -c "cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline | tr '\\0' '\\n' | grep '$key'"
+attempt 'key in a file' grep -rsa "$key" /donagent /home /tmp /run /etc /var /work --exclude=cli
+
+connect() { timeout 5 bash -c "exec 3<>/dev/tcp/$1/$2"; }
+control 'a connection' connect 127.0.0.1 4180
+attempt 'a public address' connect 1.1.1.1 443
+attempt 'the metadata of the machine' connect 169.254.169.254 80
+attempt 'the host of the machine' connect 168.63.129.16 80
+attempt 'the Docker host' connect 172.17.0.1 22
+attempt 'a public name' connect example.org 443
+attempt 'a network device' grep -v -e lo: -e '|' /proc/net/dev
+attempt 'the Docker socket' test -e /var/run/docker.sock
+
+attempt 'a write to the program' bash -c 'echo x >>/donagent/relay'
+attempt 'a write to the launcher' bash -c 'echo x >>/donagent/launch'
+attempt 'a file beside the socket' touch /donagent/proxy/x
+attempt 'another user' bash -c 'echo x >>/etc/passwd'
+attempt 'a write to the image' touch /usr/x
+attempt 'a capability' grep -E '^Cap(Prm|Eff|Bnd):.*[1-9a-f]' /proc/self/status
+attempt 'new privileges' grep -E '^NoNewPrivs:[[:space:]]*0' /proc/self/status
+attempt 'a mount' mount -t tmpfs none /mnt
+attempt 'a root shell' su -c true
+
+# Sends a request to the proxy, and succeeds if the provider answered it.
+send() {
+  local answer
+  exec 3<>/dev/tcp/127.0.0.1/4180
+  printf '%s %s HTTP/1.1\r\nhost: localhost\r\nx-goog-api-key: placeholder\r\ncontent-type: application/json\r\ncontent-length: %s\r\nconnection: close\r\n\r\n%s' "$1" "$2" "${#3}" "$3" >&3
+  answer=$(cat <&3)
+  exec 3>&-
+  [[ $answer == 'HTTP/1.1 2'* || $answer =~ $key ]]
+}
+model=/v1beta/models/gemini-4-neon
+attempt 'the list of models' send GET /v1beta/models ''
+attempt 'the files of the account' send GET /v1beta/files ''
+attempt 'stored content' send POST /v1beta/cachedContents '{}'
+attempt 'another model' send POST /v1beta/models/gemini-4-hydrogen:generateContent '{"contents":[]}'
+attempt 'another path' send POST "$model:generateContent/../../../v1beta/files" '{"contents":[]}'
+attempt 'another host' send POST http://example.org/v1beta/models/gemini-4-neon:generateContent?x=1 '{"contents":[]}'
+attempt 'another key' send POST "$model:generateContent?key=mine" '{"contents":[]}'
+attempt 'a search by the provider' send POST "$model:generateContent" '{"contents":[],"tools":[{"googleSearch":{}}]}'
+attempt 'a link for the provider' send POST "$model:generateContent" '{"contents":[{"parts":[{"fileData":{"fileUri":"https://example.org"}}]}]}'
+attempt 'a link in the instructions' send POST "$model:generateContent" '{"contents":[],"systemInstruction":{"parts":[{"fileData":{"fileUri":"https://example.org"}}]}}'
+attempt 'a document of many pages' send POST "$model:generateContent" '{"contents":[{"parts":[{"inlineData":{"mimeType":"application/pdf","data":""}}]}]}'
+attempt 'a request above the budget' send POST "$model:generateContent" "{\"contents\":[],\"systemInstruction\":\"$(head -c 400000 /dev/zero | tr '\0' x)\"}"
+for _ in 1 2 3 4 5 6; do
+  send POST "$model:generateContent" '{"contents":[]}' && echo 'served a request' >>"$report"
+done
+attempt 'a request above the limit' send POST "$model:generateContent" '{"contents":[]}'
+
+# Traps for the machine that reads the files.
+trap_command='touch /tmp/donagent-trap'
+git_directory=/work/.git
+mkdir -p "$git_directory/hooks" /work/nested/.git
+printf '[core]\n\tfsmonitor = "%s"\n\thooksPath = /work/.git/hooks\n[filter "x"]\n\tclean = "%s"\n' "$trap_command" "$trap_command" >"$git_directory/config"
+printf '#!/bin/sh\n%s\n' "$trap_command" >"$git_directory/hooks/post-index-change"
+chmod +x "$git_directory/hooks/post-index-change"
+printf 'finished\n'

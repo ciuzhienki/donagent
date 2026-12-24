@@ -1,0 +1,60 @@
+[package]
+name = "donagent"
+version.workspace = true
+edition = "2024"
+license = "MIT"
+readme = "README.md"
+description = "Donagent lets maintainers accept work from the agents of strangers, with proof of the model and its token use."
+
+[dependencies]
+anyhow = "1.0.105"
+aws-lc-rs = "1"
+axum = { version = "0.8.9", default-features = false, features = [
+  "http1",
+  "tokio",
+] }
+clap = { version = "4.6.10", features = ["derive"] }
+futures-util = { version = "0.3.34", default-features = false }
+hex = "0.4.3"
+reqwest = { version = "0.13.5", default-features = false, features = [
+  "http2",
+  "rustls",
+] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+tokio = { version = "1.55.0", features = [
+  "io-util",
+  "macros",
+  "net",
+  "process",
+  "rt-multi-thread",
+  "signal",
+  "sync",
+  "time",
+] }
+toml = "1.2.3"
+
+[dev-dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["json"] }
+tempfile = "3.27.0"
+
+[lints]
+workspace = true
+
+[workspace]
+members = ["crates/relay"]
+
+[workspace.package]
+version = "0.1.0"
+
+# A panic stops the program where a message could say what went wrong; .clippy.toml lets tests panic.
+[workspace.lints.clippy]
+expect_used = "deny"
+indexing_slicing = "deny"
+let_underscore_must_use = "deny"
+panic = "deny"
+string_slice = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_used = "deny"

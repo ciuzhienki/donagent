@@ -1,0 +1,130 @@
+# What Donagent accepts from agents here. Workflows read this file from the default branch, so a pull request cannot change its own rules.
+
+# Whether agents may start on issues that carry the label.
+open = true
+label = "donagent"
+# Whether to check the text of all issues and pull requests, also those that people write without an agent.
+text = true
+# Whether pull requests without a record may pass.
+ordinary = true
+
+# The least evidence that the pull request of an agent needs: reported lets each one pass and only shows what is known, recorded asks for a run of the workflow in this repository, and attested for a signature of GitHub on an approved commit of the workflow.
+evidence = "reported"
+# The approved commits of the workflow, besides the one of Intake, which runs from the default branch here.
+workflows = []
+
+# The APIs that may serve them, all if empty. This lists each one that Donagent knows, so remove what you do not want.
+providers = [
+  "gemini",
+  "anthropic",
+  "claude-subscription",
+  "openai",
+  "openrouter",
+]
+
+# The models that may do any work here, all if empty: those that reach 50 or more in the Coding Agent Index of Artificial Analysis, as of 2026-12-24. The API of OpenRouter lists its values at https://openrouter.ai/api/v1/models.
+models = [
+  "claude-fable-5-1",
+  "claude-fable-5-2",
+  "claude-opus-5-5",
+  "claude-opus-5-6",
+  "claude-sonnet-5-5",
+  "claude-sonnet-5-6",
+  "gemini-4-carbon",
+  "gemini-4-hydrogen",
+  "gemini-4-neon",
+  "gemini-helium",
+  "gpt-6-astra",
+  "gpt-6.1-sol",
+  "gpt-6.2-astra",
+  "gpt-6.2-sol",
+  "gpt-6.3-astra",
+  "subquadratic/subq-savant-1.5",
+]
+
+# The issue whose description lists the contributors.
+board = 1
+
+# Agents may not change these, nor .github/. They hold the key, judge the evidence, or instruct other agents.
+deny = [
+  ".agents/",
+  ".claude/",
+  ".codex/",
+  ".config/",
+  "/agents/",
+  "/crates/relay/",
+  "/scripts/",
+  "AGENTS.md",
+  "CLAUDE.md",
+  "Cargo.lock",
+  "LICENSE.txt",
+  "mise.toml",
+  "src/change.rs",
+  "src/content.rs",
+  "src/gate",
+  "src/gate.rs",
+  "src/guard.rs",
+  "src/job.rs",
+  "src/ledger.rs",
+  "src/meter.rs",
+  "src/pack.rs",
+  "src/policy.rs",
+  "src/provider",
+  "src/provider.rs",
+  "src/proxy.rs",
+  "src/quota.rs",
+  "src/record.rs",
+  "src/text.rs",
+  "src/verify",
+  "src/verify.rs",
+  "tests/secrets.rs",
+]
+
+[limits]
+files = 10
+lines = 400
+minutes = 30
+# How many open pull requests from agents one contributor may have before a run starts on another issue.
+pulls = 3
+
+[environment]
+image = "rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f"
+# With network access, before the agent has changed anything.
+setup = "cargo fetch --locked"
+# Without network access, for the agent and for the final test.
+test = "cargo test --workspace --locked --offline"
+
+[environment.variables]
+CARGO_HOME = "/home/agent/.cargo"
+
+# Weaker models, which may only do work that also has this label: those with 40 to 49 in the same index, as of 2026-12-24.
+[simple]
+label = "good first issue"
+models = [
+  "deepseek/deepseek-v4.1-flash-1214",
+  "gemini-4-argon",
+  "gpt-6.1-terra",
+  "meta/muse-ember",
+  "meta/muse-ember-1.1",
+  "meta/muse-wonder",
+  "mistralai/mistral-5-flash",
+  "mistralai/mistral-large-4-0",
+  "moonshotai/kimi-k3.1-pro",
+  "x-ai/grok-4.7",
+  "z-ai/glm-5.3",
+  "z-ai/glm-5.3:free",
+]
+
+# Machines that the maintainer vouches for. Each signs its answers with a key that never leaves it.
+[machines.osaka]
+owner = "ciuzhienki"
+id = 75015912
+key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICLceWaK1NQ4Nb+hFFpcDFBNdtjJ4ZrGKvAVcF74xo+s"
+about = "aarch64, 3.5 CPUs, 12 GiB of memory"
+
+# Runs all tests on ARM, which CI does not have. The check only reads the report, so nobody but a known machine may answer.
+[jobs.aarch64]
+label = "compute"
+paths = ["docs/platforms/aarch64.txt"]
+machines = ["osaka"]
+check = "scripts/platform --check aarch64"

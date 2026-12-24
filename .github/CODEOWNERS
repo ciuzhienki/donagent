@@ -1,0 +1,12 @@
+# Files that hold the key, judge the evidence, or run with permissions. It only takes effect once the rules of the branch require a review from code owners.
+/.config/ @ciuzhienki
+/.github/ @ciuzhienki
+/agents/ @ciuzhienki
+/crates/relay/ @ciuzhienki
+/queries/ @ciuzhienki
+/scripts/ @ciuzhienki
+/src/ @ciuzhienki
+/AGENTS.md @ciuzhienki
+/Cargo.lock @ciuzhienki
+/Cargo.toml @ciuzhienki
+/mise.toml @ciuzhienki
