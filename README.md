@@ -58,7 +58,7 @@ A signature proves where a change comes from, not that it is right, so every cha
 
 **To contribute**, fork this repository once and store a key in your fork. You can then help any public project, and choose it each time you start a run. The [guide for contributors](docs/contributors.md) has the steps.
 
-**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, follow the [setup guide](docs/setup.md), which goes from one file to a full setup in small steps. The [guide for maintainers](docs/maintainers.md) explains every choice. Donagent itself has to be public for this. While this repository is private, other projects cannot call its workflows.
+**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, follow the [setup guide](docs/setup.md), which goes from one file to a full setup in small steps. The [guide for maintainers](docs/maintainers.md) explains every choice.
 
 Everything happens on the pages of GitHub, and nobody has to install a program. The one exception is a Claude subscription, whose token comes from running `claude setup-token` once.
 

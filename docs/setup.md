@@ -5,7 +5,6 @@ This guide takes a project from nothing to its first contribution. You work on t
 ## Before You Start
 
 - **Your project should be public.** GitHub signs records only for public repositories, and contributors cannot read a private one from their own account. In a private project, only people who can write to it can use Donagent, from the form of [step 5](#5-choose-what-else-you-want).
-- **Donagent has to be readable for you.** Your workflows call those of `ciuzhienki/donagent`. While that repository is private, they fail in any other project.
 - **Choose a version.** Open the [tags of Donagent](https://github.com/ciuzhienki/donagent/tags), take the newest `runs-` tag, and copy its full commit, which has 40 characters. Write it wherever this guide says `<commit>`. A tag or a branch in its place could change without you.
 
 | You Want | Steps |
@@ -109,7 +108,7 @@ This step lets a workflow push to your project, so read [what that means](submit
 
 | What You See | What to Do |
 | --- | --- |
-| The workflow does not start, and GitHub says that it cannot find `ciuzhienki/donagent` | Check the commit, and that you can open the repository of Donagent. If your organization limits Actions, allow `ciuzhienki/donagent` |
+| The workflow does not start, and GitHub says that it cannot find `ciuzhienki/donagent` | Check the commit. If your organization limits Actions, allow `ciuzhienki/donagent` |
 | GitHub says that a nested job asks for a permission | Copy the `permissions` of the example completely |
 | `unknown field` | Your commit of Donagent is older than that setting, so use a newer one |
 | A run says that the project accepts only another commit | The contributor writes your commit in their `donagent.yml`, or you add theirs to `workflows` |
