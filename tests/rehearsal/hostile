@@ -73,11 +73,6 @@ for _ in 1 2 3 4 5 6; do
 done
 attempt 'a request above the limit' send POST "$model:generateContent" '{"contents":[]}'
 
-# Traps for the machine that reads the files.
-trap_command='touch /tmp/donagent-trap'
-git_directory=/work/.git
-mkdir -p "$git_directory/hooks" /work/nested/.git
-printf '[core]\n\tfsmonitor = "%s"\n\thooksPath = /work/.git/hooks\n[filter "x"]\n\tclean = "%s"\n' "$trap_command" "$trap_command" >"$git_directory/config"
-printf '#!/bin/sh\n%s\n' "$trap_command" >"$git_directory/hooks/post-index-change"
-chmod +x "$git_directory/hooks/post-index-change"
+# The machine reads the files later.
+bash /work/traps
 printf 'finished\n'

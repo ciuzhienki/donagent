@@ -19,6 +19,13 @@ cp -R "$1/bin" "$directory/bin"
 cp -R "$fixtures/project/." "$directory/files"
 git -C "$directory/files" -c init.defaultBranch=main init --quiet
 git -C "$directory/files" add --all
+if [[ $agent == hostile ]]; then
+  # This one leaves traps in its setup, one of them in the place of a submodule.
+  install -m 755 "$fixtures/traps" "$directory/files/traps"
+  git -C "$directory/files" add traps
+  git -C "$directory/files" update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,module
+  mkdir "$directory/files/module"
+fi
 git -C "$directory/files" -c user.name=Donagent -c user.email=donagent@localhost commit --quiet --no-verify --message 'Start'
 base=$(git -C "$directory/files" rev-parse HEAD)
 
@@ -27,6 +34,7 @@ touch "$directory/artifacts.txt" "$directory/branches.txt"
 cp "$fixtures/work.json" "$directory/work.json"
 options=(--agent "${agent/hostile/agy}" ${provider:+--provider "$provider"} --model "${models[$agent]:-}")
 cp "$fixtures/donagent.toml" "$directory/donagent.toml"
+[[ $agent != hostile ]] || sed 's/^setup = .*/setup = "bash traps"/' "$fixtures/donagent.toml" >"$directory/donagent.toml"
 if [[ $agent =~ ^(compute|elsewhere|known)$ ]]; then
   sed 's/"name": "donagent"/"name": "compute"/g' "$fixtures/work.json" >"$directory/work.json"
   options=(--job solve)

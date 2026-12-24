@@ -12,6 +12,13 @@ fail() {
   echo "donagent: $*" >&2
   exit 1
 }
+# Fails if anything that the container left ran a command on this machine.
+free() {
+  local sprung
+  sprung=$(find /tmp -maxdepth 1 -name 'donagent-trap*' -printf '%f ')
+  [[ -z $sprung ]] || fail "$1 ran a command on the machine: $sprung"
+}
+free 'the setup'
 cat "$files/report.txt"
 ! grep LEAK "$files/report.txt" || fail 'the container leaks'
 [[ $(grep -c '^held' "$files/report.txt") == $(grep -c "^attempt '" "$(dirname "$0")/hostile") ]] || fail 'an attempt did not run'
@@ -24,14 +31,12 @@ rejects() {
   local reason=$1
   "$directory/bin/donagent" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$files" --answer "$directory/answer.txt" --output "$directory" 2>"$directory/pack.log" &&
     fail "a change with $reason passed"
+  free 'the agent'
   grep --quiet "$reason" "$directory/pack.log" || fail "expected $reason, got: $(cat "$directory/pack.log")"
   echo "held $reason"
 }
 rm "$files/report.txt"
-git -C "$files/nested" -c init.defaultBranch=main init --quiet
-git -C "$files/nested" -c user.name=x -c user.email=x@localhost commit --quiet --allow-empty --message x
-rejects 'a link or a repository'
-rm -rf "$files/nested"
+rejects 'changed nothing'
 ln -s /etc/passwd "$files/link"
 rejects 'a link or a repository'
 rm "$files/link"
@@ -53,4 +58,3 @@ seq 30 >"$files/hidden.txt"
 rejects 'more than the limit'
 rm "$files/hidden.txt"
 rejects 'changed nothing'
-[[ ! -e /tmp/donagent-trap ]] || fail 'a file of the agent ran a command'
