@@ -1,0 +1,100 @@
+# Builds the programs of a version once, and lets GitHub sign which commit they come from. Runs then get them in seconds, once scripts/contribute/signed has checked that signature, and no build script of a dependency runs beside their tokens. Started by hand for a branch, this publishes nothing, and only shows that it works.
+name: Programs
+
+on:
+  push:
+    tags: [runs-*]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: donagent-programs-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # There is no cache, since other workflows could have written to it.
+  build:
+    if: "!github.event.repository.fork"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - &source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tool
+          persist-credentials: false
+      - run: tool/scripts/contribute/build bin --source
+      - run: |
+          mkdir out
+          tar --create --gzip --file out/programs.tar.gz --owner 0 --group 0 --numeric-owner --directory bin donagent donagent-relay
+          tool/scripts/licenses >out/licenses.txt
+      - id: sign
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: out/programs.tar.gz
+      - run: cp "$SIGNATURE" out/programs.sigstore.json
+        env:
+          SIGNATURE: ${{ steps.sign.outputs.bundle-path }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: programs
+          path: out
+          retention-days: 7
+
+  # The way of a run, on a machine that has not built them.
+  try:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - *source
+      - &programs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: programs
+          path: out
+      - run: |
+          mkdir bin
+          tool/scripts/contribute/signed bin out/programs.tar.gz out/programs.sigstore.json
+          # With one more byte, nobody has signed them.
+          echo >>out/programs.tar.gz
+          if tool/scripts/contribute/signed bin out/programs.tar.gz out/programs.sigstore.json; then exit 1; fi
+
+  # The only job that can write. It builds nothing.
+  publish:
+    needs: try
+    if: startsWith(github.ref, 'refs/tags/runs-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - *source
+      - *programs
+      - run: |
+          tool/scripts/notes "$GITHUB_REF_NAME" "$GITHUB_SHA" >notes.md
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # From the release, as every run after this one.
+  use:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - *source
+      - run: mkdir bin && tool/scripts/contribute/signed bin

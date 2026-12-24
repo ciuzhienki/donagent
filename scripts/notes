@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# usage: scripts/notes TAG COMMIT
+# Prints the text for the release of the version TAG of Donagent, with the lines that projects and contributors copy.
+set -euo pipefail
+
+[[ $# == 2 && $2 =~ ^[0-9a-f]{40}$ ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+project=ciuzhienki/donagent
+printf '%s\n\n' "Replace the commit in all your workflows at once, as the [guide to updates](https://github.com/$project/blob/main/docs/setup.md#update-or-remove-donagent) says:"
+echo '```yaml'
+for file in "$(dirname "$0")"/../.github/workflows/*.yml; do
+  # Those that others can call get the scripts of their own commit.
+  if grep --quiet 'job\.workflow_sha' "$file"; then echo "uses: $project/.github/workflows/${file##*/}@$2 # $1"; fi
+done
+echo '```'
+printf '\n%s\n' 'Nobody has to download the files below. A run gets the programs from here, and first checks that GitHub signed them for this commit.'

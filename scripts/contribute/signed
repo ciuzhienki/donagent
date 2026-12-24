@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/signed DIRECTORY [PROGRAMS SIGNATURE]
+# Puts the programs that GitHub built for the commit of this checkout into DIRECTORY, or fails and says why. They come from the release of Donagent for this commit, or from the two files. The signature has to name the workflow programs.yml of Donagent at exactly this commit, on a machine of GitHub, so whoever changes a release cannot change what runs. It needs no token.
+set -euo pipefail
+
+(($# == 1 || $# == 3)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+output=$(realpath "$1") checkout=$(realpath "$(dirname "$0")/../..") source=ciuzhienki/donagent
+fail() {
+  echo "donagent: $*" >&2
+  exit 1
+}
+[[ $(uname -sm) == 'Linux x86_64' ]] || fail 'the signed programs are for Linux on x86_64 only'
+commit=$(git -C "$checkout" rev-parse HEAD)
+[[ -z $(git -C "$checkout" status --porcelain) ]] || fail "the files here are not those of commit $commit"
+got=$(mktemp -d)
+trap 'rm -rf "$got"' EXIT
+if (($# == 3)); then
+  cp "$2" "$got/programs.tar.gz"
+  cp "$3" "$got/programs.sigstore.json"
+else
+  tag=$(git ls-remote "https://github.com/$source.git" 'refs/tags/runs-*' |
+    awk -v commit="$commit" '$1 == commit { tag = $2 } END { sub("^refs/tags/", "", tag); sub("\\^\\{\\}$", "", tag); print tag }')
+  [[ $tag ]] || fail "no release has commit $commit"
+  for file in programs.tar.gz programs.sigstore.json; do
+    curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 120 --output "$got/$file" "https://github.com/$source/releases/download/$tag/$file"
+  done
+fi
+gh attestation verify "$got/programs.tar.gz" --bundle "$got/programs.sigstore.json" --repo "$source" --signer-workflow "$source/.github/workflows/programs.yml" \
+  --signer-digest "$commit" --source-digest "$commit" --deny-self-hosted-runners >"$got/verified.txt" 2>&1 || fail "GitHub did not sign these programs for commit $commit: $(<"$got/verified.txt")"
+tar --extract --gzip --file "$got/programs.tar.gz" --directory "$got" --no-same-owner donagent donagent-relay
+"$got/donagent" --version >&2
+install -m 755 "$got/donagent" "$got/donagent-relay" "$output"
