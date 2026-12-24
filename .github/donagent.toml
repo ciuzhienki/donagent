@@ -15,16 +15,7 @@ ordinary = true
 # The least evidence that the pull request of an agent needs: reported lets each one pass and only shows what is known, recorded asks for a run of the workflow in this repository, and attested for a signature of GitHub on an approved commit of the workflow.
 evidence = "attested"
 # The approved commits of the workflow, besides the one of Intake, which runs from the default branch here.
-workflows = [
-  "a09b6dc4dada7e3e9c18e0fb73eb7795fc2628ec",
-  "57fdda881cda5b8ca19a4f271fe35fda5d7639ce",
-  "c87f7f0755acb9692612a60de90cddde7176c3ea",
-  "23ad40fc6cf71c74707dfc6f61138e93e565d084",
-  "aa848dd9e4f39e03ecf491f0f9001d4d5cfa2eb8",
-  "291a7c7549ca5e7722abb6e115c145de99474e9e",
-  "3821b0495e4f6fe2d4bc534306acbc127c62ddb7",
-  "94b2be42744caeb7866c286e3a58502115b35629",
-]
+workflows = ["a09b6dc4dada7e3e9c18e0fb73eb7795fc2628ec"]
 
 # The APIs that may serve them, all if empty. This lists each one that Donagent knows, so remove what you do not want.
 providers = [

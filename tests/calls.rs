@@ -1,4 +1,4 @@
-//! Checks that the scripts and the workflows call the program with commands and options that it has. Nothing else notices a call that no test makes.
+//! Checks that the scripts and the workflows call the program with commands and options that it has, and send people to parts of the guides that are there. Nothing else notices a mistake where no test goes.
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -110,7 +110,14 @@ fn every_call_of_the_program_fits_it() {
                 let help = help
                     .as_ref()
                     .unwrap_or_else(|| panic!("{name}: no command {command}"));
-                for option in options(rest, &text) {
+                let given = options(rest, &text);
+                // The first line names each option that a call needs.
+                let usage = help.lines().find(|line| line.starts_with("Usage: "));
+                for needed in usage.unwrap().split(" --").skip(1) {
+                    let needed = format!("--{}", needed.split(' ').next().unwrap());
+                    assert!(given.contains(&needed), "{name}: {command} needs {needed}");
+                }
+                for option in given {
                     let listed = [" ", "\n", "\r"].map(|end| format!(" {option}{end}"));
                     assert!(
                         listed.iter().any(|option| help.contains(option)),
@@ -122,4 +129,38 @@ fn every_call_of_the_program_fits_it() {
     }
     // A mistake in this test could find no calls at all.
     assert!(commands.len() > 15, "{:?}", commands.keys());
+}
+
+/// The part of a page that GitHub gives a heading.
+fn anchor(heading: &str) -> String {
+    let words = heading.trim_start_matches('#').trim().to_lowercase();
+    let kept = |c: &char| c.is_alphanumeric() || matches!(c, ' ' | '-');
+    words
+        .chars()
+        .filter(kept)
+        .collect::<String>()
+        .replace(' ', "-")
+}
+
+#[test]
+fn every_link_to_a_guide_leads_there() {
+    let mut found = 0;
+    for (name, text) in sources() {
+        for (index, _) in text.match_indices(".md#") {
+            let (before, after) = text.split_at(index);
+            let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+            let guide = before.rsplit(|c| !plain(c)).next().unwrap();
+            let after = after.trim_start_matches(".md#");
+            let part = after.split(|c| !plain(c)).next().unwrap();
+            let page = std::fs::read_to_string(format!("{ROOT}/docs/{guide}.md"))
+                .unwrap_or_else(|_| panic!("{name}: no guide {guide}"));
+            let mut headings = page.lines().filter(|line| line.starts_with('#'));
+            assert!(
+                headings.any(|line| anchor(line) == part),
+                "{name}: {guide} has no part {part}"
+            );
+            found += 1;
+        }
+    }
+    assert!(found > 5, "{found}");
 }

@@ -24,7 +24,7 @@ pub fn command(
 ) -> Command {
     let program = home.join("gh");
     let text = format!(
-        "#!/usr/bin/env bash\ncase \"$*\" in\n{cases}*--method*) echo \"$*\" >>calls.txt ;;\n*) echo \"HTTP 404: $*\" >&2; exit 1 ;;\nesac\n"
+        "#!/usr/bin/env bash\ncase \"$*\" in\n{cases}*donagent/contents/src/withdrawn.txt*) ;;\n*--method*) echo \"$*\" >>calls.txt ;;\n*) echo \"HTTP 404: $*\" >&2; exit 1 ;;\nesac\n"
     );
     std::fs::write(&program, text).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();

@@ -65,6 +65,9 @@ pub struct Policy {
     /// Commits of the workflow whose signed records count, besides the one that Intake itself runs from and the versions before it.
     #[serde(default)]
     pub workflows: Vec<String>,
+    /// Commits of the workflow that Donagent has withdrawn, and why. Their records never count, and no policy can say so itself.
+    #[serde(skip)]
+    pub withdrawn: BTreeMap<String, String>,
     /// Models that may do any work here, all if empty. A final `*` stands for any ending.
     #[serde(default)]
     pub models: Vec<String>,

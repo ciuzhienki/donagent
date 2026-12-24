@@ -90,7 +90,13 @@ impl Case {
         case.write("9.jobs.json", &jobs());
         case.changes(COMMIT, "src/a.rs\n");
         case.changes(&"e".repeat(40), "src/a.rs\n");
+        case.withdraw("");
         case
+    }
+
+    /// Sets the versions with a flaw.
+    fn withdraw(&self, list: &str) {
+        std::fs::write(self.home.path().join("withdrawn.txt"), list).unwrap();
     }
 
     /// Sets the files that a commit changes.
@@ -115,6 +121,7 @@ impl Case {
             pull: path("pull.json"),
             proofs: path(""),
             workflow: self.workflow.clone(),
+            withdrawn: path("withdrawn.txt"),
             output: path(""),
         })
         .unwrap();

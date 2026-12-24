@@ -1,21 +1,33 @@
 //! The versions of Donagent whose records count. Each one knows those before it that were good, so nobody has to list them after an update.
-use anyhow::{Result, ensure};
+use std::path::Path;
+
+use anyhow::{Context as _, Result, ensure};
 
 use crate::policy::{Policy, hex};
 
 const EARLIER: &str = include_str!("versions.txt");
 
-fn earlier() -> impl Iterator<Item = (&'static str, &'static str)> {
-    let lines = EARLIER.lines().filter(|line| !line.starts_with('#'));
-    lines.filter_map(|line| line.split_once(' '))
+/// The commits in a list, each with the words behind it.
+fn commits(list: &str) -> impl Iterator<Item = (&str, &str)> {
+    let lines = list.lines().filter(|line| !line.starts_with('#'));
+    lines.map(|line| line.split_once(' ').unwrap_or((line, "")))
 }
 
 /// Lets a policy accept the records of the version that judges them, whose commit this is, and of those before it.
 pub fn accept(policy: &mut Policy, own: &str) -> Result<()> {
     ensure!(hex(own, 40), "`--workflow` takes a full commit hash");
-    let commits = earlier().map(|(commit, _)| commit);
-    let commits = [own].into_iter().chain(commits);
-    policy.workflows.extend(commits.map(Into::into));
+    let earlier = commits(EARLIER).map(|(commit, _)| commit);
+    let good = [own].into_iter().chain(earlier);
+    policy.workflows.extend(good.map(Into::into));
+    Ok(())
+}
+
+/// Takes away the versions with a flaw that came to light later, whatever else accepts them.
+pub fn withdraw(policy: &mut Policy, list: &Path) -> Result<()> {
+    let text =
+        std::fs::read_to_string(list).with_context(|| format!("cannot read {}", list.display()))?;
+    let flawed = commits(&text).map(|(commit, reason)| (commit.into(), reason.into()));
+    policy.withdrawn = flawed.collect();
     Ok(())
 }
 
@@ -30,11 +42,9 @@ mod tests {
         let own = "e".repeat(40);
         accept(&mut policy, &own).unwrap();
         assert_eq!(policy.workflows.first(), Some(&own));
+        assert_eq!(policy.workflows.len(), commits(EARLIER).count() + 1);
         // A line with a mistake would be a version that silently does not count.
-        let lines = EARLIER.lines().filter(|line| !line.starts_with('#'));
-        assert_eq!(policy.workflows.len(), lines.count() + 1);
-        assert!(earlier().count() > 0);
-        for (commit, tag) in earlier() {
+        for (commit, tag) in commits(EARLIER) {
             assert!(hex(commit, 40), "{commit}");
             assert!(tag.starts_with("runs-") || tag.starts_with('v'), "{tag}");
         }
@@ -42,12 +52,14 @@ mod tests {
     }
 
     #[test]
-    fn a_version_with_a_flaw_does_not_count() {
-        let withdrawn = include_str!("withdrawn.txt");
-        for line in withdrawn.lines().filter(|line| !line.starts_with('#')) {
-            let (commit, reason) = line.split_once(' ').unwrap();
-            assert!(hex(commit, 40) && !reason.ends_with('.'), "{line}");
-            assert!(!earlier().any(|(good, _)| good == commit), "{line}");
+    fn no_version_is_both_good_and_withdrawn() {
+        for (commit, reason) in commits(include_str!("withdrawn.txt")) {
+            assert!(hex(commit, 40), "{commit}");
+            // Both the page of a run and the comment of Intake repeat the reason in a sentence of theirs, and the comment cuts off long ones.
+            let fits = (10..=50).contains(&reason.len());
+            assert!(fits && !reason.ends_with('.'), "{reason}");
+            let good = commits(EARLIER).any(|(good, _)| good == commit);
+            assert!(!good, "{commit}");
         }
     }
 }

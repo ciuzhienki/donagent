@@ -99,8 +99,6 @@ fn nobody_lends_a_key_to_a_version_with_a_flaw() {
     let home = home.path();
     let list = "*contents/src/withdrawn.txt*) cat list.txt ;;\n";
     let none = "*contents/src/withdrawn.txt*) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;\n";
-    let broken =
-        "*contents/src/withdrawn.txt*) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;\n";
     let newer = |status: &str| {
         format!("*releases/latest*) echo v9.0.0 ;;\n*compare/{HEAD}...v9.0.0*) echo {status} ;;\n")
     };
@@ -113,12 +111,6 @@ fn nobody_lends_a_key_to_a_version_with_a_flaw() {
             true,
             "Donagent [v9.0.0](",
         ),
-        (
-            format!("{none}{}", newer("ahead")),
-            &other,
-            true,
-            "is out, and this run",
-        ),
         (format!("{list}{}", newer("identical")), &other, true, ""),
         (format!("{list}{}", newer("behind")), &other, true, ""),
         (list.to_owned(), &other, true, ""),
@@ -128,11 +120,12 @@ fn nobody_lends_a_key_to_a_version_with_a_flaw() {
             false,
             "any more: a project can read the key. Get",
         ),
-        (broken.to_owned(), &other, false, "does not tell whether"),
+        // Without the list, nobody knows.
+        (none.to_owned(), &other, false, "does not tell which"),
     ] {
         std::fs::write(home.join("list.txt"), versions).unwrap();
         let facts = [("WORKFLOW_SHA", HEAD)];
-        let output = script(home, "contribute/current", &[], &cases, &facts);
+        let output = script(home, "contribute/current", &["a.md#b"], &cases, &facts);
         assert_eq!(output.status.success(), passes, "{cases} {output:?}");
         // The summary gets the first of these, and the page of the run the second.
         let printed = if passes { output.stdout } else { output.stderr };

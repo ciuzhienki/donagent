@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/intake DIRECTORY NUMBER [--read]
-# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status donagent/evidence of the last commit and in a comment, and prints the comment. A pull request without any sign of an agent gets neither, unless the rules of the branch below ask for the status. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. WORKFLOW_SHA is the commit of this workflow, whose records count too. It grades again if the policy, the branch below, or the repeated tests change in the meantime, and gives up if Intake has a new version. With --read, it changes nothing on GitHub, and fails after the comment if the evidence is not enough. For a merge queue, NUMBER is empty, and only the commit of the queue gets a status. DIRECTORY/bin has the programs.
+# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status donagent/evidence of the last commit and in a comment, and prints the comment. A pull request without any sign of an agent gets neither, unless the rules of the branch below ask for the status. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. WORKFLOW_SHA is the commit of this workflow, whose records count too, unless Donagent has withdrawn it. It grades again if the policy, the branch below, or the repeated tests change in the meantime, and gives up if Intake has a new version. With --read, it changes nothing on GitHub, and fails after the comment if the evidence is not enough. For a merge queue, NUMBER is empty, and only the commit of the queue gets a status. DIRECTORY/bin has the programs.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -20,8 +20,9 @@ if [[ -z $number ]]; then
 fi
 proofs=$directory/proofs
 mkdir -p "$proofs"
+"$here/contribute/withdrawn" >"$directory/withdrawn.txt"
 
-gh api graphql -F "query=@$(dirname "$0")/../queries/pull.graphql" -f "owner=${project%/*}" -f "name=${project#*/}" -F "number=$number" >"$directory/pull.json"
+gh api graphql -F "query=@$here/../queries/pull.graphql" -f "owner=${project%/*}" -f "name=${project#*/}" -F "number=$number" >"$directory/pull.json"
 # The run is in a repository of the person who has the branch. If Submit opened the pull request, the name of the branch has the number of that person.
 head=$(jq -r '.data.repository.pullRequest.headRepository.nameWithOwner // empty' "$directory/pull.json")
 head=${head:-$project} owners=("${head%%/*}")
@@ -76,7 +77,7 @@ link=$GITHUB_SERVER_URL/$project/actions/runs/$GITHUB_RUN_ID told=
 now=$(facts)
 "$here/rules" "${rules:-$branch}" "$WORKFLOW_SHA"
 while true; do
-  "$directory/bin/donagent" verify --policy "$directory/donagent.toml" --pull "$directory/pull.json" --proofs "$proofs" --workflow "$WORKFLOW_SHA" --output "$directory"
+  "$directory/bin/donagent" verify --policy "$directory/donagent.toml" --pull "$directory/pull.json" --proofs "$proofs" --workflow "$WORKFLOW_SHA" --withdrawn "$directory/withdrawn.txt" --output "$directory"
   if [[ $told ]] || due; then
     jq --arg link "$link" '.status + {target_url: $link}' "$directory/status.json" | status
     told=1

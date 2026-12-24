@@ -57,6 +57,9 @@ pub struct Options {
     /// A commit of the workflow to accept besides those of the policy
     #[arg(long)]
     workflow: String,
+    /// The versions of Donagent that nobody should use any more, as scripts/contribute/withdrawn prints them
+    #[arg(long)]
+    withdrawn: PathBuf,
     /// The directory with change.txt, the subject of the change, and with its proofs under the name `change`
     #[arg(long)]
     proofs: PathBuf,
@@ -108,6 +111,7 @@ pub fn run(options: &Options) -> Result<()> {
     );
     ensure!(policy.open, "this repository takes no work from agents now");
     versions::accept(&mut policy, &options.workflow)?;
+    versions::withdraw(&mut policy, &options.withdrawn)?;
     let project = Project {
         id: options.repository_id,
         branch: options.default_branch.clone(),

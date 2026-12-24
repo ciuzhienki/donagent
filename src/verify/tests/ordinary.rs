@@ -21,6 +21,32 @@ fn the_commit_that_grades_is_approved_too() {
 }
 
 #[test]
+fn a_record_of_a_version_with_a_flaw_never_counts() {
+    for kept in [false, true] {
+        let (mut own, mut name) = (record(), artifact(1));
+        own["run"]["repository_id"] = json!(1);
+        if !kept {
+            (own, name) = (attested(&record()), format!("{COMMIT}.attested.json"));
+        }
+        // The policy lists the version, Intake runs from it, or any would do.
+        for (listed, grades) in [(true, false), (false, true), (false, false)] {
+            let mut case = Case::new();
+            case.policy.evidence = Evidence::Recorded;
+            case.policy.workflows = listed.then(|| WORKFLOW_COMMIT.into()).into_iter().collect();
+            case.workflow = grades.then(|| WORKFLOW_COMMIT.into());
+            case.write(&name, &own);
+            case.withdraw(&format!("# A word\n{COMMIT} another flaw\n"));
+            assert_eq!(case.grade().0 == "success", kept || listed || grades);
+            case.withdraw(&format!("{WORKFLOW_COMMIT} anyone can forge its records\n"));
+            let (state, description, comment) = case.grade();
+            assert_eq!(state, "failure", "{description}");
+            let reason = "was withdrawn: anyone can forge its records`";
+            assert!(comment.contains(reason), "{comment}");
+        }
+    }
+}
+
+#[test]
 fn a_pull_request_without_records_is_like_any_other() {
     let mut case = Case::new();
     let (state, description, _) = case.grade();

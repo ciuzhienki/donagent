@@ -205,6 +205,8 @@ fn a_change_goes_from_the_issue_to_the_graded_pull_request() {
             "pull.json",
             "--proofs",
             ".",
+            "--withdrawn",
+            "/dev/null",
             "--output",
             ".",
         ],

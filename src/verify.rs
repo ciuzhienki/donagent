@@ -47,6 +47,9 @@ pub struct Options {
     /// A commit of the workflow to accept besides those of the policy: the one that the owner lets grade the work
     #[arg(long)]
     workflow: Option<String>,
+    /// The versions of Donagent that nobody should use any more, as scripts/contribute/withdrawn prints them
+    #[arg(long)]
+    withdrawn: PathBuf,
     /// The directory for status.json and comment.md
     #[arg(long)]
     output: PathBuf,
@@ -171,6 +174,7 @@ pub fn run(options: &Options) -> Result<()> {
     if let Some(workflow) = &options.workflow {
         versions::accept(&mut policy, workflow)?;
     }
+    versions::withdraw(&mut policy, &options.withdrawn)?;
     let target = read::<Answer>(&options.pull)?.data.repository;
     let pull = &target.pull_request;
     let (project, person) = (target.project(), pull.person());

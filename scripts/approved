@@ -38,6 +38,12 @@ fi
 [[ $'\n'${earlier:-} != *$'\n'"$commit "* ]] || exit 0
 # Nobody can tell from here which commit a tag or a branch means.
 if [[ $pins$approved && ! $pins =~ [^0-9a-f[:space:]] ]]; then
+  flaw=
+  [[ ! $pins =~ ^[0-9a-f]{40}$ ]] || flaw=$("$(dirname "$0")/contribute/withdrawn" | sed -n "s/^$pins //p")
+  [[ ! $flaw ]] || {
+    echo "donagent: $project checks evidence with a version of Donagent that was withdrawn, so its maintainers have to update first: $flaw" >&2
+    exit 1
+  }
   echo "donagent: $project accepts no runs of the workflow commit $commit, so write another one in your donagent.yml: ${pins:-$approved}" >&2
   exit 1
 fi

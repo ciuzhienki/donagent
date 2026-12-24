@@ -48,6 +48,7 @@ struct Case {
     claims: Value,
     waiting: usize,
     paths: &'static str,
+    withdrawn: &'static str,
 }
 
 impl Case {
@@ -69,6 +70,7 @@ impl Case {
             claims: json!([]),
             waiting: 0,
             paths: "src/a.rs\n",
+            withdrawn: "",
         }
     }
 
@@ -85,10 +87,12 @@ impl Case {
         write("work.json", json!([self.work]).to_string());
         write("claims.json", self.claims.to_string());
         write("branches.txt", String::new());
+        write("withdrawn.txt", self.withdrawn.into());
         write("answer.md", "Fixed for @all, closes #3 [no ci].".into());
         run(&Options {
             policy: path("donagent.toml"),
             workflow: WORKFLOW.into(),
+            withdrawn: path("withdrawn.txt"),
             proofs: path(""),
             repository_id: 1,
             default_branch: "main".into(),
@@ -226,6 +230,9 @@ fn a_new_policy_judges_the_result_of_an_older_run() {
     let mut case = Case::new();
     case.policy.deny.push("src/a.rs".into());
     case.refuses("agents may not change src/a.rs");
+    let mut case = Case::new();
+    case.withdrawn = concat!("dddddddddddddddddddddddddddddddddddddddd", " it has a flaw");
+    case.refuses("was withdrawn: it has a flaw");
     let mut case = Case::new();
     case.policy.limits.lines = 1;
     case.refuses("1 files and 2 lines");

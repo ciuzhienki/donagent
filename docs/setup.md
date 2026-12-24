@@ -146,7 +146,7 @@ This step lets a workflow push to your project, so read [what that means](submit
 
 ## Update or Remove Donagent
 
-**To update,** write the new commit in all your workflows at once. Intake then grades the open pull requests again. A version also accepts the records of the releases before it, unless someone could forge them, so work that began earlier still counts. To let Dependabot propose the updates, create `.github/dependabot.yml`:
+**To update,** write the new commit in all your workflows at once. Preflight says when there is one. Intake then grades the open pull requests again. A version also accepts the records of the releases before it, unless they were withdrawn, so work that began earlier still counts. To let Dependabot propose the updates, create `.github/dependabot.yml`:
 
 ```yaml
 version: 2

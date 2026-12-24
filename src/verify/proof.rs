@@ -1,7 +1,7 @@
 //! Reads what GitHub signed or kept about a change, and tells how much that proves.
 use std::{cmp::Reverse, collections::HashSet, path::Path};
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, bail, ensure};
 
 use super::{
     facts::{Attestation, Certificate, Job, Jobs, Project, Run, Statement, Verification},
@@ -60,6 +60,18 @@ fn hosted(proofs: &Path, run: u64) -> Result<()> {
     Ok(())
 }
 
+/// Checks that the records of this commit of the workflow count.
+fn approved(policy: &Policy, commit: &str) -> Result<()> {
+    if let Some(reason) = policy.withdrawn.get(commit) {
+        bail!("the workflow commit {commit:.10} was withdrawn: {reason}");
+    }
+    ensure!(
+        policy.workflows.is_empty() || policy.workflows.iter().any(|good| good == commit),
+        "the workflow commit {commit} is not approved here"
+    );
+    Ok(())
+}
+
 /// Checks a signature, and tells how much it proves.
 fn signed(proofs: &Path, attestation: &Attestation, policy: &Policy) -> Result<Evidence> {
     let Certificate {
@@ -82,10 +94,7 @@ fn signed(proofs: &Path, attestation: &Attestation, policy: &Policy) -> Result<E
     } else {
         Evidence::Attested
     };
-    ensure!(
-        policy.workflows.is_empty() || policy.workflows.contains(build_signer_digest),
-        "the workflow commit {build_signer_digest} is not approved here"
-    );
+    approved(policy, build_signer_digest)?;
     ensure!(
         runner_environment == "github-hosted",
         "the run used a machine that GitHub does not control"
@@ -118,11 +127,7 @@ fn kept(run: &Run, record: &Record, project: &Project, policy: &Policy) -> Resul
         .iter()
         .find(|used| used.path.split('@').next() == Some(WORKFLOW))
         .context("the run did not use the workflow for contributions")?;
-    ensure!(
-        policy.workflows.is_empty() || policy.workflows.contains(&used.sha),
-        "the workflow commit {} is not approved here",
-        used.sha
-    );
+    approved(policy, &used.sha)?;
     ensure!(
         run.id == record.run.run_id && run.actor.id == record.run.actor_id,
         "the record names another run or person than GitHub"

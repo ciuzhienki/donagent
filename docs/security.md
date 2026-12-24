@@ -31,7 +31,7 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Agent | Harm the machine from which the contributor sends the change | The script `send` shows the change and asks first. It runs nothing of it, and never puts its files into a folder |
 | Project | Change its workflow to read the keys of contributors | The keys are in an environment that asks the contributor first, as the [guide](contributors.md) explains |
 | Project, or a package that it installs | Leave a trap for the machine with the key | `setup` runs in the same container, before the key is there. A repository that it leaves is deleted before Git runs outside |
-| Anyone | Use a flaw of an old version against those who still have it | Each run first asks if its version was withdrawn, and then stops before it gets a key. The plan also says when a newer one is out |
+| Anyone | Use a flaw of an old version | Once `src/withdrawn.txt` on `main` lists it, its runs stop before they get a key, and Intake refuses its records. The plan also says when a newer version is out |
 | Anyone who can change a release of Donagent, or the network on the way | Put other programs in the place of those that check and hold keys | A run only takes programs that GitHub signed for exactly the commit that it runs from. Without them, it compiles that commit itself |
 | Anyone | Wear out maintainers and reviewers with useless work | GitHub limits open pull requests, Intake keeps out blocked people before it checks anything, and people decide when a cloud review runs. See the [guide to abuse](moderation.md) |
 | Anyone | Talk Codex into blocking someone else | Codex can only block the author of the pull request that it reviews, and nobody with write access or merged work |

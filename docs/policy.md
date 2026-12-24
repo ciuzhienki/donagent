@@ -58,7 +58,7 @@ A short `allow` is safer than a long `deny`, since it also closes files that do 
 | --- | --- | --- |
 | `evidence` | The least [grade](../README.md#background) for the pull request of an agent: `reported`, `recorded`, or `attested`. A private project needs `recorded`, since GitHub signs nothing there | `attested` |
 | `ordinary` | Whether pull requests without a record may pass. With `false`, none do, not even yours or those of Dependabot | `true` |
-| `workflows` | Commits of Donagent whose records count, besides the one of your workflows and the releases before it | None |
+| `workflows` | Commits of Donagent whose records count, besides the one of your workflows and the releases before it. One that was withdrawn never counts | None |
 
 A pull request counts as the work of an agent if it has a record, the label of the policy, or a branch that starts with `donagent/`.
 

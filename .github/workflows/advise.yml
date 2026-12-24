@@ -97,7 +97,7 @@ jobs:
     steps:
       - *source
       - name: Check that this version is still safe
-        run: tool/scripts/contribute/current >>"$GITHUB_STEP_SUMMARY"
+        run: tool/scripts/contribute/current setup.md#update-or-remove-donagent >>"$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}

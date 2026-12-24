@@ -1,1 +1,8 @@
-# The versions of Donagent that nobody should use any more, since someone could use a flaw in them against the owner of a key. On each line is a commit, and then the reason, without a full stop. Runs read this file from the default branch before they get a key, so a new line stops the runs of a version at once, and this file has to keep its name.
+# The versions of Donagent with a flaw that lets someone use a key or forge a record. On each line is a commit, and then the reason, in 50 letters or less and without a full stop. Everyone reads this file from the default branch, so a new line works at once: runs of the version stop before they get a key, and its records no longer count. So this file has to keep its name.
+94b2be42744caeb7866c286e3a58502115b35629 a project could run commands beside the key
+3821b0495e4f6fe2d4bc534306acbc127c62ddb7 a project could run commands beside the key
+291a7c7549ca5e7722abb6e115c145de99474e9e a project could run commands beside the key
+aa848dd9e4f39e03ecf491f0f9001d4d5cfa2eb8 a project could run commands beside the key
+23ad40fc6cf71c74707dfc6f61138e93e565d084 a project could run commands beside the key
+c87f7f0755acb9692612a60de90cddde7176c3ea a project could run commands beside the key
+57fdda881cda5b8ca19a4f271fe35fda5d7639ce a project could run commands beside the key

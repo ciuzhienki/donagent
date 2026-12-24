@@ -1,2 +1,1 @@
-# The versions of Donagent whose records still count, besides the one that judges them: on each line a commit and its tag. So a project can move to a new version while work from the one before is open. Take a version out if someone could forge a record with it.
-a09b6dc4dada7e3e9c18e0fb73eb7795fc2628ec runs-8
+# The versions of Donagent whose records still count, besides the one that judges them: on each line a commit and its tag. So a project can move to a new version while work from the one before is open. If a version turns out to have a flaw, move it to withdrawn.txt.
