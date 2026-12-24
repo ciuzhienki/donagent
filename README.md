@@ -96,7 +96,7 @@ The same person owns both repositories, so this shows the steps, not the work of
 ### Contribute with an Agent
 
 1. **Set up once.** The script `join` creates a repository for your runs, and protects your key there, as the [guide](docs/contributors.md#setup) explains.
-2. **Start a run.** If the project uses claims, first comment `/donagent take` on the issue. In your repository, open Actions, choose Donagent, and enter the project, the agent, the model, and a limit of tokens. Under `work`, list issues or your own pull requests, or leave it empty.
+2. **Start a run.** If the project uses claims, first comment `/donagent take` on the issue. In your repository, open Actions, choose Donagent, and enter the project, the agent, the model, and a limit of tokens. Under `work`, list issues or your own pull requests, or leave it empty to get the next one that is free.
 3. **Approve the plan.** The first job shows what the agent will do and what it may use. No key is used before you approve.
 4. **Wait.** The agent works without network, and a clean machine repeats the tests. If they fail, nothing is published.
 5. **Open the pull request.** Read the change, and follow the summary. The [script `send`](docs/contributors.md#publish-the-change) opens the pull request from your machine. Some projects [open it for you](docs/submit.md) once you comment `/donagent submit` with the link to the run.
@@ -116,18 +116,7 @@ Any other API is refused. A project can narrow this down with `providers` and `m
 
 ### Lend a Machine
 
-Some jobs need computing time and no agent. The policy says for each job which machines may answer, and a clean machine of GitHub checks every answer.
-
-| Machine | How It Is Known | Whether Its Answers Count |
-| --- | --- | --- |
-| GitHub, in the account of the contributor | GitHub vouches for the whole run | If the job has a `run` command |
-| A known machine, such as a server | Its key, which a maintainer added to the policy, signs each answer | If the job names it |
-| Any other machine, such as Colab or Modal | Not at all, since its owner could change the result | Only if the job has `elsewhere = true` |
-
-- **With a machine of GitHub,** start a run with the agent `compute` and the job as the model. It uses the Actions minutes of your account, which are free for public repositories.
-- **With another machine,** compute the answer there, push it to a branch of your fork, and enter that branch as the answer.
-
-The [guide to jobs](docs/compute.md) has the details.
+Some work needs computing time and no agent. The policy describes it as a job, with a command that checks each answer on a clean machine of GitHub. An answer can come from a run in your account, which is free for public repositories, from a machine whose key a maintainer has added to the policy, or from any other if the job allows that. The [guide to jobs](docs/compute.md) has the details.
 
 ### Receive Contributions
 
@@ -138,11 +127,7 @@ The [guide to jobs](docs/compute.md) has the details.
 
 ### See Who Contributes
 
-The board is an issue that Intake keeps up to date. Create an issue, write its number as `board` in the policy, and pin it. Here is [ours](https://github.com/ciuzhienki/donagent/issues/1).
-
-- **Names** are GitHub accounts. GitHub itself says who started a run and who opened or submitted the pull request, and the record counts only if both have the same account number. An account does not prove who the person behind it is.
-- **Ranks** follow the number of merged pull requests, and then how many of those have a signed record for each commit. Tokens and computing time are shown but do not count.
-- **Current work** is in the table Latest work, where `open` waits for a review. The number of runs leads to all runs of a person, also those in progress.
+The board is an issue that Intake keeps up to date, like [ours](https://github.com/ciuzhienki/donagent/issues/1). It ranks people by their merged pull requests, and then by how many of those have a signed record for each commit. Tokens and computing time are shown but do not count. The names are accounts of GitHub, which do not prove who the person behind them is. [Create one](docs/maintainers.md#keep-a-board) for your project, or leave it out.
 
 ## Maintenance
 
