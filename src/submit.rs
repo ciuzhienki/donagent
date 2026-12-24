@@ -5,7 +5,7 @@ use anyhow::{Result, bail, ensure};
 use serde::Serialize;
 
 use crate::{
-    gate::{Contributor, Item, Kind},
+    gate::{Contributor, Item, Kind, Way},
     pack,
     policy::{Evidence, Policy, hex},
     record::{Means, read},
@@ -99,8 +99,8 @@ struct Submission {
 pub fn run(options: &Options) -> Result<()> {
     let mut policy = Policy::read(&options.policy)?;
     ensure!(
-        options.contributor.submit && !options.contributor.rehearse,
-        "this command needs `--submit`"
+        options.contributor.way == Way::Submit && !options.contributor.rehearse,
+        "this command needs `--way submit`"
     );
     ensure!(
         policy.submit,

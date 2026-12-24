@@ -1,6 +1,6 @@
-# Guide to Runs without a Fork
+# Guide to Submit
 
-Forks fall behind, and only their owners control them. With the workflow Submit, a run needs no fork of the project. The contributor comments with a link to the run, and the project checks the record and opens the pull request on a branch of its own. A fork still works for those who enter its name.
+With the workflow Submit, contributors publish a run with a comment, without a fork or a program on their machine. The project checks the record and opens the pull request on a branch of its own. Without Submit, they [send the change](contributors.md#publish-the-change) from their fork, which asks for no permission in your project and gives the checks of the pull request no secrets. So add Submit only if that keeps people away.
 
 ## Submit a Run
 

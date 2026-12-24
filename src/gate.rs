@@ -1,5 +1,5 @@
 //! Plans the run that a contributor pays for.
-use std::{collections::BTreeMap, fmt::Write as _, path::PathBuf};
+use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -13,13 +13,13 @@ use crate::{
     record::read,
 };
 
+mod words;
 mod work;
 
 use work::Work;
 pub use work::{Contributor, Item, Kind};
 
 const RELEASES: &str = include_str!("../agents/releases.toml");
-const PROMPT: &str = include_str!("../agents/prompt.md");
 /// Fewer tokens than this are gone before an agent has read a project.
 pub const LEAST_TOKENS: u64 = 20_000;
 
@@ -39,6 +39,19 @@ pub enum Effort {
     Low,
     Medium,
     High,
+}
+
+/// How the change of a run gets to the project.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Way {
+    /// The run pushes a branch to its own repository, or to a fork with a token for it.
+    #[default]
+    Push,
+    /// The contributor publishes it from their machine, so the run needs no access to anything.
+    Send,
+    /// A workflow of the project opens the pull request, once the contributor asks for it.
+    Submit,
 }
 
 /// The program of an agent, fixed by its checksum.
@@ -76,10 +89,9 @@ pub struct Task {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Plan {
     pub repository: Repository,
-    /// The repository that gets the branch, which has the base too.
+    /// The repository that has the base, and that gets the branch if the run pushes one: a fork of the contributor, or the project itself.
     pub fork: String,
-    /// Whether the project itself opens the pull request, once the contributor asks for it.
-    pub submit: bool,
+    pub way: Way,
     pub base: String,
     pub task: Task,
     pub title: String,
@@ -125,7 +137,7 @@ pub struct Options {
     /// The number of the project on GitHub
     #[arg(long)]
     repository_id: u64,
-    /// The name of the repository that gets the branch
+    /// The name of the repository with the base, which gets the branch if the run pushes one
     #[arg(long)]
     fork: String,
     /// The list of issues and pull requests to choose from, as queries/work.graphql asks for them, with null for each one that does not exist
@@ -200,117 +212,6 @@ impl Agent {
 /// The agents that a run can use.
 pub fn releases() -> Result<BTreeMap<Agent, Release>> {
     Ok(toml::from_str(RELEASES)?)
-}
-
-fn prompt(plan: &Plan, text: &str) -> String {
-    let number = plan.task.number;
-    let (work, source) = match plan.task.kind {
-        Kind::Issue if plan.guest => (format!("issue {number}"), "The issue follows."),
-        Kind::Issue => (
-            format!("issue {number}"),
-            "The issue follows. A maintainer has read it, but someone else may have written it.",
-        ),
-        Kind::Pull => (
-            format!("pull request {number}"),
-            "The pull request follows, with the feedback that still needs an answer. The files already hold its changes. Answer each point of the feedback, and do not start over.",
-        ),
-    };
-    let list = |start: &[&str], patterns: &[String]| {
-        let more = patterns.iter().map(String::as_str);
-        let all: Vec<_> = start.iter().copied().chain(more).collect();
-        all.join("`, `")
-    };
-    let head = PROMPT
-        .replace("{repository}", &plan.repository.name)
-        .replace("{open}", &list(&[], &plan.policy.allow))
-        .replace("{closed}", &list(&[".github/"], &plan.policy.deny))
-        .replace("{files}", &plan.policy.limits.files.to_string())
-        .replace("{lines}", &plan.policy.limits.lines.to_string())
-        .replace("{test}", &plan.policy.environment.test)
-        .replace("{work}", &work)
-        .replace("{source}", source);
-    format!("{head}\n# {}\n\n{text}\n", plan.title)
-}
-
-/// Tells the contributor what a run will do, before the key is used.
-fn summary(plan: &Plan, skipped: &[(u64, String)]) -> Result<String> {
-    let mut text = String::new();
-    writeln!(text, "## Planned run\n\n| Item | Value |\n| --- | --- |")?;
-    let (name, number) = (&plan.repository.name, plan.task.number);
-    // GitHub leads from here to the pull request, if it is one.
-    let link = format!("[{name}#{number}](https://github.com/{name}/issues/{number})");
-    let item = match plan.task.kind {
-        Kind::Issue => "Issue",
-        Kind::Pull => "Pull request",
-    };
-    let mut rows = vec![(item, link)];
-    match &plan.means {
-        Means::Agent(lent) => {
-            let host = lent.provider.base().trim_start_matches("https://");
-            rows.extend([
-                (
-                    "Agent",
-                    format!("{:?} {}", lent.agent, lent.release.version),
-                ),
-                ("Provider", host.to_owned()),
-                ("Model", format!("{} ({:?})", lent.model, lent.effort)),
-                ("Most tokens", lent.limits.tokens.to_string()),
-                ("Most requests", lent.limits.requests.to_string()),
-            ]);
-            if lent.provider == Provider::Subscription {
-                let left = format!("{} percent or more", lent.keep);
-                rows.push(("Left of each limit of your plan", left));
-            }
-        }
-        Means::Job(job) => rows.extend([
-            ("Job", job.job.clone()),
-            ("Computed on", job.machine.name().to_owned()),
-            ("Paths", job.paths.join(", ")),
-        ]),
-    }
-    rows.push(("Most minutes", plan.policy.limits.minutes.to_string()));
-    if plan.submit {
-        let how = "opened by the project, once you ask for it in a comment";
-        rows.push(("Pull request", how.to_owned()));
-    }
-    if plan.guest {
-        rows.push(("Rules", "yours, as the project has none".to_owned()));
-    }
-    for (item, value) in rows {
-        writeln!(text, "| {item} | {value} |")?;
-    }
-    if !skipped.is_empty() {
-        writeln!(text, "\n## Skipped\n")?;
-    }
-    for (number, reason) in skipped {
-        writeln!(text, "- {name}#{number}: {reason}")?;
-    }
-    let (about, shown) = match &plan.means {
-        // The page of the issue may say something else by now.
-        Means::Agent(lent) => (
-            "The agent gets this text, whatever the page says later.",
-            lent.prompt.clone(),
-        ),
-        Means::Job(job) => {
-            let check = &plan.policy.environment.test;
-            let command = match &job.answer {
-                Some(branch) => format!("the answer comes from the branch {branch}"),
-                None => job.run.clone(),
-            };
-            (
-                "The first line gives the answer, and the rest checks it on a clean machine.",
-                format!("{command}\n{check}"),
-            )
-        }
-    };
-    let longest = shown.split(|c| c != '`').map(str::len).max();
-    let fence = "`".repeat(longest.unwrap_or(0).max(2) + 1);
-    writeln!(
-        text,
-        "\n## Task\n\n{about}\n\n{fence}text\n{}\n{fence}",
-        shown.trim_end()
-    )?;
-    Ok(text)
 }
 
 /// Checks the name of the model.
@@ -437,6 +338,7 @@ pub fn run(options: &Options) -> Result<()> {
         text,
         head,
         simple,
+        way,
     } = work;
     let (base, branch) = head.map_or((options.base.clone(), None), |(base, branch)| {
         (base, Some(branch))
@@ -454,7 +356,7 @@ pub fn run(options: &Options) -> Result<()> {
             id: options.repository_id,
         },
         fork: options.fork.clone(),
-        submit: options.contributor.submit,
+        way,
         base,
         task: Task {
             kind,
@@ -468,12 +370,12 @@ pub fn run(options: &Options) -> Result<()> {
         policy,
         guest: options.contributor.guest,
     };
-    let words = prompt(&plan, &text);
+    let prompt = words::prompt(&plan, &text);
     if let Means::Agent(lent) = &mut plan.means {
-        lent.prompt = words;
+        lent.prompt = prompt;
     }
     let write = |name: &str, text: String| std::fs::write(options.output.join(name), text);
-    write("summary.md", summary(&plan, &skipped)?)?;
+    write("summary.md", words::summary(&plan, &skipped)?)?;
     write("plan.json", serde_json::to_string(&plan)?)?;
     Ok(())
 }

@@ -5,7 +5,7 @@ open = true
 label = "donagent"
 # How many hours an issue belongs to the person who claims it with a comment, and nobody else can start on it.
 claim = 3
-# Whether the workflow Submit opens the pull requests for runs, so that contributors need no fork of this repository.
+# Whether the workflow Submit opens the pull requests for runs, once contributors ask for it in a comment.
 submit = true
 # Whether to check the text of all issues and pull requests, also those that people write without an agent.
 text = true

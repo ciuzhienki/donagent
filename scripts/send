@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# usage: send RUN [ARGUMENT]...
+# Publishes the change of a run of yours from your machine, so that no run needs a token that can write to your repositories. RUN is the address of its page. The script shows you the change, and asks before it does anything. If the run worked on an issue, it then puts a branch into your fork of the project, creates the fork if you have none, and opens the pull request. Other arguments, such as --draft or --web, go to `gh pr create`. If the run went on with a pull request of yours, the script adds the change to that one. No file of the change gets into a folder of yours, and nothing of it runs. This one file is all that it takes, along with gh and git, so you can read it first.
+set -euo pipefail
+
+[[ $# != 0 && $1 =~ ^https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/actions/runs/([0-9]+) ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+runs=${BASH_REMATCH[1]} run=${BASH_REMATCH[2]}
+shift
+stop() {
+  echo "$*" >&2
+  exit 1
+}
+read -r login id <<<"$(gh api user --jq '"\(.login) \(.id)"')"
+[[ ${runs%/*} == "$login" ]] || stop "$runs does not belong to $login, and you can only answer for your own runs."
+
+directory=$(mktemp -d)
+trap 'rm -rf "$directory"' EXIT
+gh run download "$run" --repo "$runs" --name donagent-send --dir "$directory" ||
+  stop 'The run left nothing to send. Either it has not ended, or its tests failed, or it was too long ago.'
+read -r project base tree kind number time <"$directory/facts"
+
+# Your own settings only count for the network, so that they cannot change the files.
+own() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git --git-dir="$directory/git" "$@"; }
+hub() { git --git-dir="$directory/git" -c credential.helper= -c credential.helper='!gh auth git-credential' -c core.hooksPath=/dev/null "$@"; }
+own init --quiet --bare
+hub fetch --quiet --depth 1 --no-tags "https://github.com/$project.git" "$base"
+own read-tree "$base"
+own apply --cached --whitespace=nowarn "$directory/change.patch"
+[[ $(own write-tree) == "$tree" ]] || stop 'The change is not the one that the run signed.'
+# With the time of the run, a second start makes the same commit again, and so goes on where the first one stopped.
+export GIT_AUTHOR_NAME=$login GIT_AUTHOR_EMAIL=$id+$login@users.noreply.github.com GIT_AUTHOR_DATE="@$time +0000"
+export GIT_COMMITTER_NAME=$login GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL GIT_COMMITTER_DATE=$GIT_AUTHOR_DATE
+commit=$(own commit-tree "$tree" -p "$base" -F "$directory/message")
+
+# Without control characters, which could hide a part of the change from you.
+{
+  own --no-pager show --no-color --no-ext-diff --no-textconv --stat --patch "$commit"
+  [[ $kind != issue ]] || printf '\nThe pull request will say:\n\n%s\n\n' "$(<"$directory/body.md")"
+} | LC_ALL=C tr -d '\000-\010\013-\037\177'
+
+if [[ $kind == issue ]]; then
+  question="Open a pull request with this change in $project, in your name?"
+else
+  read -r place branch <<<"$(gh api "repos/$project/pulls/$number" --jq '"\(.head.repo.full_name) \(.head.ref)"')"
+  question="Add this change to your pull request $number, on the branch $branch of $place?"
+fi
+read -r -p "$question [y/N] " answer
+[[ $answer == [yY]* ]] || stop 'Nothing has left your machine.'
+
+if [[ $kind == issue ]]; then
+  branch=donagent/issue-$number-$run place=$project
+  # GitHub answers with the fork that you have, or starts to create one. Nobody can fork a project of their own.
+  [[ ${project%/*} == "$login" ]] || place=$(gh api --method POST "repos/$project/forks" -F default_branch_only=true --jq .full_name)
+  # All forks share their commits, so the branch can start from the commit of the run even if your fork is older. A new fork takes a moment.
+  for wait in 1 2 4 8 16 32 0; do
+    problem=$(gh api --method POST "repos/$place/git/refs" -f "ref=refs/heads/$branch" -f "sha=$base" --silent 2>&1) && break
+    [[ $problem != *'already exists'* ]] || break
+    ((wait)) || stop "GitHub did not create the branch $branch in $place: $problem"
+    sleep "$wait"
+  done
+fi
+hub push --quiet "https://github.com/$place.git" "$commit:refs/heads/$branch" ||
+  stop "GitHub did not take the change. If the branch $branch of $place has other commits by now, start a new run."
+if [[ $kind == issue ]]; then
+  [[ $place == "$project" ]] || branch=$login:$branch
+  gh pr create --repo "$project" --head "$branch" --title "$(head -n 1 "$directory/message")" --body-file "$directory/body.md" "$@"
+else
+  echo "Your pull request has the change now: https://github.com/$project/pull/$number"
+fi

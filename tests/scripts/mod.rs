@@ -14,14 +14,14 @@ pub fn ready() -> bool {
     found
 }
 
-/// Runs a script with a stand-in for the program of GitHub, whose cases a test chooses.
-pub fn script(
+/// Gets a script ready, with a stand-in for the program of GitHub, whose cases a test chooses.
+pub fn command(
     home: &Path,
     name: &str,
     arguments: &[&str],
     cases: &str,
     facts: &[(&str, &str)],
-) -> Output {
+) -> Command {
     let program = home.join("gh");
     let text = format!(
         "#!/bin/sh\ncase \"$*\" in\n{cases}*--method*) echo \"$*\" >>calls.txt ;;\n*) echo \"HTTP 404: $*\" >&2; exit 1 ;;\nesac\n"
@@ -30,7 +30,8 @@ pub fn script(
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(home.join("calls.txt"), "").unwrap();
     let path = format!("{}:{}", home.display(), std::env::var("PATH").unwrap());
-    Command::new(format!("{}/scripts/{name}", env!("CARGO_MANIFEST_DIR")))
+    let mut command = Command::new(format!("{}/scripts/{name}", env!("CARGO_MANIFEST_DIR")));
+    command
         .args(arguments)
         .env("PATH", path)
         .env("GITHUB_REPOSITORY", "example/sample")
@@ -38,7 +39,18 @@ pub fn script(
         .env("GITHUB_RUN_ID", "1")
         .env("GITHUB_SERVER_URL", format!("file://{}", home.display()))
         .envs(facts.iter().copied())
-        .current_dir(home)
-        .output()
-        .unwrap()
+        .current_dir(home);
+    command
+}
+
+/// Runs a script to its end.
+pub fn script(
+    home: &Path,
+    name: &str,
+    arguments: &[&str],
+    cases: &str,
+    facts: &[(&str, &str)],
+) -> Output {
+    let mut command = command(home, name, arguments, cases, facts);
+    command.output().unwrap()
 }

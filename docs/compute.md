@@ -80,4 +80,4 @@ First follow the [setup for contributors](contributors.md#setup). You need no ke
 
 Look at the rules of a service before you use it for this. Colab [does not allow](https://research.google.com/colaboratory/faq.html) distributed computing on its free tier, only with a positive balance of compute units.
 
-An answer from another machine always needs a fork, which you enter under `project` if its name differs. In both cases the summary of the run says how to get to the pull request.
+An answer from another machine always needs a fork, which you enter under `project` if its name differs. In both cases the summary of the run says how to [publish the answer](contributors.md#publish-the-change).

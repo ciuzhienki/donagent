@@ -12,7 +12,7 @@ Go down this list only as far as you need. Each step asks for more than the one 
 | `donagent.toml` | You decide which models, paths, and sizes to accept, and how to test | Nothing |
 | Also `evidence.yml` | Each pull request gets a check of its evidence | Only read |
 | `intake.yml` in its place | Also claims, comments, the board, and a way to block people | Write to issues and pull requests, but not push code |
-| Also `submit.yml` | Contributors need no fork, as the project opens the pull requests | Push code to branches of its own |
+| Also `submit.yml` | Contributors only comment, and the project opens the pull requests | Push code to branches of its own |
 
 The other files add forms that only people with write access can start: `duty.yml` for a [list of facts](duty.md) about open work, `preflight.yml` to [repeat tests](preflight.md), and `donagent.yml` for runs from a fork of your project.
 
@@ -39,7 +39,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 | `evidence` | The least grade for the pull request of an agent: `reported`, `recorded`, or `attested` | `reported` |
 | `ordinary` | Whether pull requests without a record may pass. With `false`, none do, not even yours or those of Dependabot | `true` |
 | `claim` | How many hours an issue belongs to the person who claims it, up to 168. It has to be at least one hour longer than twice the `minutes` of `limits` | No claims |
-| `submit` | Whether `submit.yml` opens the pull requests for runs, so that contributors need no fork | `false` |
+| `submit` | Whether `submit.yml` opens the pull requests for runs, once contributors ask in a comment | `false` |
 | `text` | Whether to check the text of all issues and pull requests, also those that people write without an agent | `false` |
 | `models` | The models that may do any work. A final `*` stands for any ending | All |
 | `providers` | The APIs that may serve the models: `gemini`, `anthropic`, `claude-subscription`, `openai`, and `openrouter` | All |
@@ -63,7 +63,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 
 ## Add the Workflows
 
-The [setup guide](setup.md#3-check-the-evidence) has the files `evidence.yml` and `intake.yml` with their triggers. To let your project open the pull requests, so that nobody needs a fork, [add `submit.yml`](submit.md#set-up-a-project).
+The [setup guide](setup.md#3-check-the-evidence) has the files `evidence.yml` and `intake.yml` with their triggers. To let your project open the pull requests, [add `submit.yml`](submit.md#set-up-a-project).
 
 If `text` is `true`, the result for a pull request shows among its checks, and the author of an issue gets a comment, which changes once the text is right. Pull requests from bots are exempt.
 

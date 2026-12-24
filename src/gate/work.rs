@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 
+use super::Way;
 use crate::{change::sha256, policy::Policy, text};
 
 mod claims;
@@ -69,9 +70,8 @@ pub struct Contributor {
     /// The project has no rules for agents, so the policy is that of the contributor
     #[arg(long)]
     pub guest: bool,
-    /// The project opens the pull request itself, so the contributor pushes nothing
-    #[arg(long)]
-    pub submit: bool,
+    #[arg(long, default_value = "push")]
+    pub way: Way,
 }
 
 /// Work that fits, with all that a plan needs to know about it.
@@ -85,6 +85,7 @@ pub struct Work {
     pub head: Option<(String, String)>,
     /// Whether it has the label for simple work.
     pub simple: bool,
+    pub way: Way,
 }
 
 impl Work {
@@ -357,32 +358,13 @@ impl Contributor {
             text: issue.body.clone(),
             head: None,
             simple: false,
+            way: self.way,
         })
     }
 
-    /// Checks that the change of a run can go to a pull request.
-    fn goes_on(&self, pull: &Pull) -> Result<()> {
-        ensure!(pull.state == "OPEN", "the pull request is not open");
-        let place = pull.head_repository.as_ref().map(|place| place.database_id);
-        ensure!(
-            place == Some(self.own_id),
-            "its branch is not in the repository that gets the change, so enter that repository as the project"
-        );
-        let (author, crossing) = (pull.author.as_ref(), pull.is_cross_repository);
-        ensure!(
-            self.rehearse || self.owns(author, &pull.head_ref_name, crossing),
-            "only its author can let an agent go on with a pull request"
-        );
-        // Anyone can open a pull request from any branch of the project, such as its main one, and Submit must never push there.
-        ensure!(
-            !self.submit || self.submitted(author, &pull.head_ref_name, crossing),
-            "the project did not open this pull request for you, so its workflow cannot add to it"
-        );
-        Ok(())
-    }
-
     fn pull(&self, pull: &Pull) -> Result<Work> {
-        self.goes_on(pull)?;
+        let way = self.way_for(pull);
+        self.goes_on(pull, way)?;
         let remarks = pull.remarks();
         if !self.rehearse {
             ensure!(
@@ -415,6 +397,7 @@ impl Contributor {
             text,
             head: Some((pull.head_ref_oid.clone(), pull.head_ref_name.clone())),
             simple: false,
+            way,
         })
     }
 

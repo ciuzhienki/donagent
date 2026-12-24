@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/plan DIRECTORY
-# Plans a run in DIRECTORY/plan.json. PROJECT names the project, or the fork of the contributor. If the policy of the project has "submit", a run for the project itself needs no fork, since a workflow there opens the pull request. Without it, the project is the parent of this repository if this one is a fork. It reads the work and the policy from the project. The contributor can bring the policy for a project without one. WORK has the numbers of issues and pull requests, the most wanted first. Without one, searches find what the contributor may do. The agent compute stands for no agent but for the job that MODEL names, and ANSWER for the branch of the fork with an answer from another machine. PROJECT, WORK, ANSWER, AGENT, PROVIDER, MODEL, EFFORT, TOKENS, DAILY_TOKENS, KEEP, and REHEARSE come from the environment, as people type them into a form. WORKFLOW_SHA is the commit of this workflow.
+# Plans a run in DIRECTORY/plan.json. PROJECT names the project. Without it, that is the parent of this repository if this one is a fork, and otherwise this repository. The run pushes nothing: if the policy of the project has "submit", a workflow there opens the pull request, and otherwise the contributor does with scripts/send. If PROJECT names a fork of the contributor instead, the run pushes a branch to it with a token. It reads the work and the policy from the project. The contributor can bring the policy for a project without one. WORK has the numbers of issues and pull requests, the most wanted first. Without one, searches find what the contributor may do. The agent compute stands for no agent but for the job that MODEL names, and ANSWER for the branch of the fork with an answer from another machine. PROJECT, WORK, ANSWER, AGENT, PROVIDER, MODEL, EFFORT, TOKENS, DAILY_TOKENS, KEEP, and REHEARSE come from the environment, as people type them into a form. WORKFLOW_SHA is the commit of this workflow.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -24,28 +24,23 @@ file() {
   return 1
 }
 
-# The project, and the repository that gets the branch: a fork of the contributor, or the project itself.
+# The project, and the repository that has the base: the project itself, or a fork of the contributor.
 # shellcheck disable=SC2153 # PROJECT comes from the environment.
-asked=${PROJECT#https://github.com/} asked=${asked%/} fork=$GITHUB_REPOSITORY submit=
-if [[ $asked ]]; then
-  [[ $asked =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ && ! $asked =~ /\.\.?$ ]] || stop 'name the project as in owner/name'
-  # An answer from another machine comes from a branch, so it needs the fork. So does a fork that the contributor names.
-  if [[ -z $ANSWER ]] && facts=$(gh api "repos/$asked" --jq '"\(.full_name) \(.id) \(.default_branch) \(.fork)"'); then
-    read -r project id branch forked <<<"$facts"
-    if ! [[ $forked == true && ${project%/*} == "${GITHUB_REPOSITORY%/*}" ]] && file "$project" "$branch" .github/donagent.toml >"$directory/asked.toml"; then
-      submit=$("$directory/bin/donagent" policy "$directory/asked.toml" | jq -r 'select(.submit) | "--submit"')
-    fi
-  fi
-  fork=${GITHUB_REPOSITORY%/*}/${asked#*/}
-fi
-if [[ $submit ]]; then
-  fork=$project fork_id=$id
-else
-  facts=$(gh api "repos/$fork" --jq '"\(.full_name) \(.id) \(.default_branch) \(.parent.full_name // .full_name) \(.parent.id // .id)"') ||
-    stop "there is no public repository $fork, so fork $asked first, or name your fork if it has another name"
-  read -r fork fork_id branch project id <<<"$facts"
-  [[ -z $asked || ${asked,,} == "${project,,}" || ${asked,,} == "${fork,,}" ]] || stop "$fork is no fork of $asked but belongs to $project, so name your fork of $asked"
-fi
+asked=${PROJECT#https://github.com/} asked=${asked%/} me=${GITHUB_REPOSITORY%/*}
+[[ -z $asked || ($asked =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ && ! $asked =~ /\.\.?$) ]] || stop 'name the project as in owner/name'
+# An answer from another machine comes from a branch of the fork.
+fork=${asked:+$me/${asked#*/}} fork=${fork:-$GITHUB_REPOSITORY}
+asked=${asked:-$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name // .full_name')}
+[[ $ANSWER ]] || fork=$asked
+facts=$(gh api "repos/$fork" --jq '"\(.full_name) \(.id) \(.default_branch) \(.parent.full_name // .full_name) \(.parent.id // .id)"') ||
+  stop "there is no public repository $fork${ANSWER:+, so fork $asked first, or name your fork if it has another name}"
+read -r fork fork_id branch project id <<<"$facts"
+# The fork of someone else is a project of its own.
+[[ ${fork%/*} == "$me" ]] || project=$fork id=$fork_id
+[[ ${asked,,} == "${project,,}" || ${asked,,} == "${fork,,}" ]] || stop "$fork is no fork of $asked but belongs to $project, so name your fork of $asked"
+# Nobody else could see such a run, so stop before it costs tokens.
+[[ $project == "$GITHUB_REPOSITORY" || $(jq .repository.private "$GITHUB_EVENT_PATH") == false ]] ||
+  stop "$GITHUB_REPOSITORY is private, and GitHub signs only the runs of public repositories, so make it public or start the run from a fork of $project"
 
 base=$GITHUB_SHA reference=$GITHUB_SHA
 if [[ $project != "$fork" ]]; then
@@ -53,9 +48,6 @@ if [[ $project != "$fork" ]]; then
   reference=$(gh api "repos/$project" --jq .default_branch)
   base=$(gh api "repos/$project/compare/$reference...${fork%/*}:${fork#*/}:$branch" --jq .merge_base_commit.sha)
 elif [[ $fork != "$GITHUB_REPOSITORY" ]]; then
-  # The project would refuse such a run, so stop before it costs tokens.
-  [[ -z $submit || $(jq .repository.private "$GITHUB_EVENT_PATH") == false ]] ||
-    stop "$GITHUB_REPOSITORY is private, and GitHub signs only the runs of public repositories, so make it public or start the run from a fork of $project"
   base=$(gh api "repos/$fork/commits/$branch" --jq .sha) reference=$base
 elif [[ $REHEARSE != true && $GITHUB_REF_NAME != "$branch" ]]; then
   stop "start the run from the branch $branch"
@@ -74,6 +66,14 @@ if ! file "$project" "$reference" .github/donagent.toml >"$policy"; then
   fi
 fi
 "$directory/bin/donagent" policy "$policy" >"$directory/policy.json"
+
+# Who gets the change to the project: the contributor, a workflow of the project, or the run itself. Whoever computed an answer elsewhere has a machine from which to send it.
+way=send
+if [[ $project != "$fork" ]]; then
+  [[ $ANSWER ]] || way=push
+elif [[ ${#guest[@]} == 0 && $(jq .submit "$directory/policy.json") == true ]]; then
+  way=submit
+fi
 
 # Intake would refuse the work of another version, so stop before that costs tokens.
 [[ $REHEARSE == true || ${#guest[@]} != 0 ]] || "$(dirname "$0")/../approved" "$project" "$reference" "$WORKFLOW_SHA" "$directory/policy.json"
@@ -120,7 +120,9 @@ else
   done
 fi | jq --slurp 'add // []' >"$directory/work.json"
 waiting=$("$(dirname "$0")/../waiting" "$project" "$GITHUB_ACTOR" "$GITHUB_ACTOR_ID")
-gh api --paginate "repos/$fork/git/matching-refs/heads/donagent/" --jq '.[] | "\(.object.sha) \(.ref | ltrimstr("refs/heads/"))"' >"$directory/branches.txt"
+# The branches of earlier runs in the fork. Those of a project come from others.
+: >"$directory/branches.txt"
+[[ $way != push ]] || gh api --paginate "repos/$fork/git/matching-refs/heads/donagent/" --jq '.[] | "\(.object.sha) \(.ref | ltrimstr("refs/heads/"))"' >"$directory/branches.txt"
 
 # What the other runs of the day used, and the tasks of those that did not succeed, by the names of their artifacts. A run that starts again, which GitHub allows for 30 days, keeps the date of its creation.
 : >"$directory/artifacts.txt"
@@ -133,7 +135,7 @@ if [[ $REHEARSE != true ]]; then
     done >"$directory/artifacts.txt"
 fi
 
-options=(${submit:+"$submit"} "${wanted[@]/#/--wanted=}" "${guest[@]}" "${claimed[@]}")
+options=(--way "$way" "${wanted[@]/#/--wanted=}" "${guest[@]}" "${claimed[@]}")
 [[ $REHEARSE != true ]] || options+=(--rehearse)
 [[ -z $PROVIDER ]] || options+=(--provider "$PROVIDER")
 if [[ $AGENT == compute ]]; then

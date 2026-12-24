@@ -103,7 +103,7 @@ impl Case {
                 now: NOW,
                 rehearse: false,
                 guest: false,
-                submit: true,
+                way: Way::Submit,
             },
             answer: path("answer.md"),
             output: path(""),

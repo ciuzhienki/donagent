@@ -15,7 +15,7 @@ This guide takes a project from nothing to its first contribution. You work on t
 | Your own rules | 1 and 2 |
 | Checked evidence, and nothing that can write | 1, 2, and the [first half of 3](#only-read) |
 | Also claims, comments, and a board | 1 to 3 |
-| Pull requests without forks | 1 to 4 |
+| Pull requests that contributors ask for in a comment | 1 to 4 |
 
 ## 1. Write the Policy
 
@@ -130,7 +130,7 @@ Then start Intake once by hand under Actions. If it succeeds, the policy is vali
 
 To enforce the evidence, require the check `donagent/evidence` in the rules of the default branch. Do this last, once you have seen it on the pull request of an agent. Then start Intake by hand once more, since other pull requests only get this status while a rule asks for it. If you had `evidence.yml` before, stop requiring its check, and delete the file.
 
-## 4. Take Pull Requests without Forks
+## 4. Open Pull Requests for Contributors
 
 This step lets a workflow push to your project, so read [what that means](submit.md#set-up-a-project) first. The same page has the file `submit.yml` and the setting of GitHub that it needs.
 

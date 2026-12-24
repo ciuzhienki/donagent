@@ -5,6 +5,7 @@ use super::*;
 use crate::policy::tests::{policy, simple};
 
 mod feedback;
+mod pulls;
 
 const ME: u64 = 3;
 /// The time of the last commit of the pull request.
@@ -73,7 +74,7 @@ impl Setup {
                 now: 0,
                 rehearse: false,
                 guest: false,
-                submit: false,
+                way: Way::Push,
             },
             home,
         }
@@ -464,37 +465,4 @@ fn a_project_without_rules_gets_no_work_that_nobody_wanted() {
     // A project with rules decides about the issues of the contributor too.
     let refused = Setup::new(&[]).pick(&[own]);
     assert!(refused.unwrap_err().contains("no label"));
-}
-
-#[test]
-fn a_run_goes_on_with_a_pull_request_of_the_contributor_only() {
-    for (field, value, reason) in [
-        ("/state", json!("CLOSED"), "not open"),
-        ("/author", person("other", 8), "only its author"),
-        ("/author", Value::Null, "only its author"),
-        ("/headRepository/databaseId", json!(1), "branch is not in"),
-        ("/headRepository", Value::Null, "branch is not in"),
-        ("/reviewThreads/nodes", json!([]), "asks for a change"),
-    ] {
-        let mut pull = pull(9);
-        *pull.pointer_mut(field).unwrap() = value;
-        for wanted in [&[][..], &[9][..]] {
-            let error = Setup::new(wanted).pick(&[pull.clone()]).unwrap_err();
-            assert!(error.contains(reason), "{field}: {error}");
-        }
-    }
-    let mut foreign = pull(9);
-    foreign["author"] = person("other", 8);
-    foreign["reviewThreads"]["nodes"] = json!([]);
-    let mut rehearsal = Setup::new(&[]);
-    rehearsal.contributor.rehearse = true;
-    assert_eq!(rehearsal.pick(&[foreign]), Ok(9));
-
-    let (work, _) = Setup::new(&[]).choose(&[pull(9)]).unwrap();
-    let head = ("c".repeat(40), "donagent/issue-7-1".to_owned());
-    assert_eq!((work.kind, work.head), (Kind::Pull, Some(head)));
-    assert_eq!(
-        work.text,
-        "Summary\nReturns early.\n\n# Feedback at commit cccccccccccccccccccccccccccccccccccccccc\n\n## On src/a.rs, line 7\n\nmaintainer, a maintainer, wrote:\n\nUse a constant.\n"
-    );
 }

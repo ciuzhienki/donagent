@@ -149,6 +149,14 @@ fn only_known_steps_get_a_secret() {
     for name in ["advise.yml", "duty.yml", "evidence.yml"] {
         assert!(!read(name).contains(": write"), "{name}");
     }
+    // A run can only have its record signed.
+    let contribute = read("contribute.yml");
+    let mut write: Vec<_> = contribute.matches(": write").collect();
+    for allowed in ["      id-token: write\n", "      attestations: write\n"] {
+        assert_eq!(contribute.matches(allowed).count(), 1, "{allowed}");
+        write.pop();
+    }
+    assert!(write.is_empty(), "a job of a run can write to a repository");
     // The job that runs a change again cannot write either. Another one reports the result.
     let preflight = read("preflight.yml");
     let (check, _) = preflight.split_once("\n  report:\n").unwrap();

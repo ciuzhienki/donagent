@@ -1,0 +1,121 @@
+//! What a setup leaves for the agent, and whether the rules of a contributor work.
+use std::{os::unix::fs::PermissionsExt as _, path::Path};
+
+use serde_json::json;
+
+use crate::{
+    git, program,
+    scripts::{ready, script},
+    write,
+};
+
+/// Runs the setup of a project with a submodule, for which this shell script stands in, and returns its exit code and what it prints.
+fn prepare(home: &Path, setup: &str) -> (Option<i32>, String) {
+    if home.join("run").exists() {
+        std::fs::remove_dir_all(home.join("run")).unwrap();
+    }
+    let files = home.join("run/files");
+    write(&files.join(".gitignore"), "/cache\n");
+    git(&files, &["init", "--quiet", "--initial-branch=main"]);
+    git(&files, &["add", "--all"]);
+    let module = format!("160000,{},module", "1".repeat(40));
+    git(&files, &["update-index", "--add", "--cacheinfo", &module]);
+    git(&files, &["commit", "--quiet", "--no-verify", "-m", "x"]);
+    std::fs::create_dir(files.join("module")).unwrap();
+    let plan = json!({"policy": {
+        "environment": {"image": "a", "setup": "make", "variables": {}},
+        "limits": {"minutes": 1},
+    }});
+    write(&home.join("run/plan.json"), &plan.to_string());
+    let text = format!("#!/bin/sh\n[ \"$1\" = run ] || exit 0\ncd run/files\n{setup}\n");
+    program(&home.join("docker"), &text);
+    let output = script(home, "contribute/prepare", &["run"], "", &[]);
+    let printed = [output.stdout, output.stderr].concat();
+    (output.status.code(), String::from_utf8(printed).unwrap())
+}
+
+#[test]
+fn a_setup_leaves_nothing_that_could_do_harm() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (code, printed) = prepare(home, "echo All good; touch cache");
+    assert_eq!((code, printed.as_str()), (Some(0), "| All good\n"));
+    assert!(home.join("run/base.git/HEAD").exists() && !home.join("run/files/.git").exists());
+
+    // No line of its output is a command for GitHub Actions.
+    let loud =
+        "printf 'one\\r::error::two ##[error]\\n::error::three\\n'; echo ::error::four >&2; exit 3";
+    let (code, printed) = prepare(home, loud);
+    let expected = "| one::error::two ## [error]\n| ::error::three\n| ::error::four\n";
+    assert_eq!((code, printed.as_str()), (Some(3), expected));
+
+    // What Git does not ignore would look like the work of the agent.
+    for (setup, left) in [
+        ("touch left.txt", "?? left.txt"),
+        ("rm .gitignore", " D .gitignore"),
+    ] {
+        let (code, printed) = prepare(home, setup);
+        assert!(code == Some(1) && printed.contains(left), "{printed}");
+    }
+
+    // Git misses the commit of the submodule, and would ask the other side for it, which is a command.
+    let trap = home.join("trap");
+    let settings = format!(
+        "[core]\n\trepositoryformatversion = 1\n[extensions]\n\tpartialClone = origin\n[remote \"origin\"]\n\turl = /\n\tpromisor = true\n\tuploadpack = \"touch {}; false\"\n",
+        trap.display()
+    );
+    write(&home.join("settings"), &settings);
+    let hostile = format!(
+        "mkdir -p module/.git/objects module/.git/refs; cp ../../settings module/.git/config; echo {} >module/.git/HEAD",
+        "1".repeat(40)
+    );
+    let (code, printed) = prepare(home, &hostile);
+    assert!(code == Some(0) && !trap.exists(), "{printed}");
+}
+
+#[test]
+fn rules_that_a_contributor_brings_have_to_work_first() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let plan = json!({"repository": {"name": "other/project"}, "policy": {
+        "environment": {"image": "a", "test": "make test", "variables": {}},
+        "limits": {"minutes": 1},
+    }});
+    write(&home.join("run/plan.json"), &plan.to_string());
+    write(&home.join("run/files/a.txt"), "one\n");
+    // The tests leave files, which the agent must not find.
+    let tests = |command: &str| {
+        let text = format!("#!/bin/sh\n[ \"$1\" = run ] || exit 0\ncd run/try && {command}\n");
+        program(&home.join("docker"), &text);
+    };
+    // Without a setup, there is no home yet.
+    tests("echo two >files/a.txt");
+    let output = script(home, "contribute/try", &["run"], "", &[]);
+    assert!(output.status.success(), "{output:?}");
+    // Go locks the directories of its modules.
+    let modules = home.join("run/home/modules");
+    write(&modules.join("tool"), "x");
+    std::fs::set_permissions(&modules, std::fs::Permissions::from_mode(0o555)).unwrap();
+    for (code, passes) in [(0, true), (1, false)] {
+        tests(&format!("cp home/modules/tool files/a.txt && exit {code}"));
+        let output = script(home, "contribute/try", &["run"], "", &[]);
+        assert_eq!(output.status.success(), passes, "{output:?}");
+        let printed = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            printed.contains("::error::The tests of other/project fail"),
+            !passes
+        );
+        let text = std::fs::read_to_string(home.join("run/files/a.txt")).unwrap();
+        assert_eq!(text, "one\n");
+        assert_eq!(home.join("run/try").exists(), !passes);
+    }
+    for name in ["run/home/modules", "run/try/home/modules"] {
+        std::fs::set_permissions(home.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}

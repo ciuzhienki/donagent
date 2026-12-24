@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       project:
-        description: The project, as in owner/name, or your fork of it to go through the fork; without one, the parent of this repository, or this repository itself if it is no fork
+        description: The project, as in owner/name; without one, the parent of this repository, or this repository itself if it is no fork; or a fork of yours, to which the run then pushes a branch
         type: string
         default: ""
       work:
@@ -61,7 +61,7 @@ on:
       openrouter:
         required: false
       fork-token:
-        description: A fine-grained token that can write the contents of your forks, for projects other than that of this repository
+        description: A fine-grained token that can write the contents of your forks, only for runs that name a fork as the project
         required: false
 
 permissions: {}
@@ -183,7 +183,7 @@ jobs:
           # Each term asks for the provider, so that no key goes to another one if its own is missing.
           KEY: ${{ inputs.rehearse && format('rehearsal-{0}', github.run_id) || needs.plan.outputs.provider == 'gemini' && secrets.gemini || needs.plan.outputs.provider == 'anthropic' && secrets.anthropic || needs.plan.outputs.provider == 'claude-subscription' && secrets.claude-subscription || needs.plan.outputs.provider == 'openai' && secrets.openai || needs.plan.outputs.provider == 'openrouter' && secrets.openrouter || '' }}
       - name: Check the token for the push
-        if: "!fromJSON(needs.plan.outputs.plan).submit && fromJSON(needs.plan.outputs.plan).fork != github.repository"
+        if: fromJSON(needs.plan.outputs.plan).way == 'push'
         run: tool/scripts/contribute/reach run
         env:
           TOKEN: ${{ secrets.fork-token }}
@@ -356,14 +356,14 @@ jobs:
         if: needs.test.outputs.passed != 'true'
         run: echo '::error::The tests failed, so nothing is published. The log of the job for tests shows why.' && exit 1
 
-  # The change goes to another repository, or the project opens the pull request itself. Either way, nothing here has to change this repository.
+  # No job can write to this repository. The change goes to a fork with a token for it, or this only says how the contributor gets it to the project.
   publish:
     needs: [plan, agent, test, record]
-    if: needs.test.outputs.passed == 'true' && !inputs.rehearse && (fromJSON(needs.plan.outputs.plan).submit || fromJSON(needs.plan.outputs.plan).fork != github.repository)
+    if: needs.test.outputs.passed == 'true' && (!inputs.rehearse || fromJSON(needs.plan.outputs.plan).way != 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # Only the token for another repository needs the environment, and then a person can read the change before they approve.
-    environment: ${{ !fromJSON(needs.plan.outputs.plan).submit && 'donagent' || '' }}
+    # Only the token needs the environment, and then a person can read the change before they approve.
+    environment: ${{ fromJSON(needs.plan.outputs.plan).way == 'push' && 'donagent' || '' }}
     permissions:
       contents: read
     steps:
@@ -371,31 +371,19 @@ jobs:
       - *change
       - *patch
       - *base
-      - &apply
-        name: Apply the change
+      - name: Apply the change
         run: mv run/files/.git run/base.git && tool/scripts/contribute/apply run
-      - name: Publish the change, or show the next step
+      - name: Show the next step
         run: tool/scripts/contribute/publish run >>"$GITHUB_STEP_SUMMARY"
         env:
-          GH_TOKEN: ${{ !fromJSON(needs.plan.outputs.plan).submit && secrets.fork-token || github.token }}
+          GH_TOKEN: ${{ fromJSON(needs.plan.outputs.plan).way == 'push' && secrets.fork-token || github.token }}
           PROOF: ${{ needs.record.outputs.proof }}
-
-  # The only job that can write to this repository, for a run in a fork of the project or in the project itself.
-  push:
-    needs: [plan, agent, test, record]
-    if: needs.test.outputs.passed == 'true' && !inputs.rehearse && !fromJSON(needs.plan.outputs.plan).submit && fromJSON(needs.plan.outputs.plan).fork == github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - *source
-      - *change
-      - *patch
-      - *base
-      - *apply
-      - name: Push the change
-        run: tool/scripts/contribute/publish run >>"$GITHUB_STEP_SUMMARY"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PROOF: ${{ needs.record.outputs.proof }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      - name: Hand over what the contributor sends
+        if: fromJSON(needs.plan.outputs.plan).way == 'send'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: donagent-send
+          path: run/send
+          overwrite: true

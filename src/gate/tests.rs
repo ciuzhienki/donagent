@@ -28,7 +28,7 @@ fn options(home: &std::path::Path) -> Options {
             now: 0,
             rehearse: false,
             guest: false,
-            submit: false,
+            way: Way::Push,
         },
         artifacts: write(
             "artifacts.txt",
@@ -105,6 +105,10 @@ fn a_plan_has_all_that_later_steps_need() {
     assert!(summary.contains("- example/sample#8: GitHub shows no such"));
     assert!(!summary.contains("your plan"), "{summary}");
     assert!(!made.guest && !summary.contains("Rules"), "{summary}");
+    assert!(
+        summary.contains("| Pull request | a branch in someone/sample, from which you open it |"),
+        "{summary}"
+    );
     assert!(summary.ends_with(&format!("{text}\n```\n")), "{summary}");
 
     let mut work: serde_json::Value = read(&options.work).unwrap();
@@ -113,8 +117,11 @@ fn a_plan_has_all_that_later_steps_need() {
     options.agent = Some(Agent::Claude);
     options.provider = Some(Provider::Subscription);
     options.contributor.guest = true;
+    options.contributor.way = Way::Send;
     let (made, summary) = plan(&options);
     assert!(made.guest && summary.contains("| Rules | yours, as the project has none |"));
+    let how = "| Pull request | opened by you, with a script on your machine |";
+    assert!(made.way == Way::Send && summary.contains(how), "{summary}");
     assert!(!lent(&made).prompt.contains("A maintainer has read"));
     assert!(summary.contains("| Left of each limit of your plan | 20 percent or more |"));
     assert!(
