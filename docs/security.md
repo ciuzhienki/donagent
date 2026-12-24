@@ -60,7 +60,7 @@ A record belongs to a change, not to a commit. Its name is a hash of the number 
 - **Cost.** Limits count tokens, not money. Writes to a cache and long contexts can cost more, so set a limit in money at the provider.
 - **Subscriptions.** Only a reply tells what is left of a plan, so the last request can go slightly past `keep`. The token is valid for a year and can do more than a key with a limit, so protect it well.
 - **Machines.** Nothing here protects against an escape from the container or a break-in at GitHub. Use keys with a low limit, a short life, and no other purpose.
-- **Tests.** A change can weaken a test and then pass it. Add important tests to `deny`, and look closely at changes to tests.
+- **Tests.** A change can weaken a test and then pass it. Add important tests to `deny`. With [`tests`](preflight.md#check-the-tests-of-a-change) in the policy, the comment on the pull request shows removed lines and tests that may be off. It cannot tell if a new test is any good.
 - **Jobs.** An answer is as good as the `check` of the project. One that runs the answer as a program, or accepts an old answer, proves nothing.
 - **Known machines.** The key proves which machine signed, not what it did. Whoever can read the key can sign, and a maintainer vouches for the rest.
 - **Workflows of forks.** A push with `DONAGENT_FORK_TOKEN` starts the workflows that are enabled in that fork, and they would run code from the agent. Leave Actions disabled there.

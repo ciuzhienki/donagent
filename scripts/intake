@@ -27,10 +27,14 @@ while read -r commit digest; do
     gh api --paginate "repos/$project/commits/$commit?per_page=100" --jq '.files[] | .filename, (select(.status == "renamed") | .previous_filename)' >"$proofs/$commit.paths" || rm "$proofs/$commit.paths"
   fi
 done <"$directory/subjects.txt"
-# Preflight may have repeated the tests on the last commit. Only a workflow of the project can write this status under this name.
+# What the change does to tests, only for people to look at.
+gh api --paginate --slurp "repos/$project/pulls/$number/files?per_page=100" | jq 'add // []' >"$proofs/files.json" || rm "$proofs/files.json"
+# Preflight may have repeated the tests on the last commit. Only a workflow of the project can write these statuses under this name.
 commit=$(jq -r .data.repository.pullRequest.headRefOid "$directory/pull.json")
-gh api --paginate "repos/$project/commits/$commit/statuses?per_page=100" --jq '.[] | select(.context == "donagent/tests" and .creator.login == "github-actions[bot]")' |
-  jq --slurp '.[0] // empty' >"$proofs/tests.json"
+gh api --paginate "repos/$project/commits/$commit/statuses?per_page=100" --jq '.[] | select(.creator.login == "github-actions[bot]")' >"$proofs/statuses.json"
+for name in tests before; do
+  jq --slurp --arg context "donagent/$name" '[.[] | select(.context == $context)][0] // empty' "$proofs/statuses.json" >"$proofs/$name.json"
+done
 
 link=$GITHUB_SERVER_URL/$project/actions/runs/$GITHUB_RUN_ID
 while true; do
@@ -56,7 +60,7 @@ if grep --quiet --line-regexp --fixed-strings '<!-- donagent runs [] -->' "$dire
     jq --raw-output '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- donagent evidence -->"))) | .body][0] // ""' >"$directory/earlier.md"
   earlier=$(sed -n '/^## Earlier evidence$/,$p' "$directory/earlier.md")
   if [[ -z $earlier ]] && grep --quiet '^<!-- donagent runs \[{' "$directory/earlier.md"; then
-    earlier=$(printf '## Earlier evidence\n\nIt no longer counts, since GitHub does not have it now.\n\n%s' "$(grep '^|' "$directory/earlier.md")")
+    earlier=$(printf '## Earlier evidence\n\nIt no longer counts, since GitHub does not have it now.\n\n%s' "$(sed '/^## Changes to tests$/,$d' "$directory/earlier.md" | grep '^|')")
   fi
   [[ -z $earlier ]] || printf '\n%s\n' "$earlier" >>"$directory/comment.md"
 fi

@@ -2,7 +2,8 @@
 use crate::{
     job::{self, Machine, Signer},
     ledger::{ModelUse, Report},
-    policy::{Policy, denied},
+    paths::denied,
+    policy::Policy,
     record::{Means, Record},
 };
 

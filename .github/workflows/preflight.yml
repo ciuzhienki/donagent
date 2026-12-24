@@ -39,6 +39,8 @@ jobs:
       passed: ${{ steps.test.outputs.passed }}
       head: ${{ steps.plan.outputs.head }}
       digest: ${{ steps.plan.outputs.digest }}
+      commit: ${{ steps.plan.outputs.commit }}
+      tests: ${{ steps.change.outputs.tests }}
     steps:
       - &source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,21 +50,24 @@ jobs:
           path: tool
           persist-credentials: false
       - run: tool/scripts/contribute/build run/bin
-      - id: plan
+      - &plan
+        id: plan
         run: tool/scripts/preflight/plan run >>"$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
           PROJECT: ${{ inputs.project }}
           NUMBER: ${{ inputs.number }}
           JOB: ${{ inputs.job }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ steps.plan.outputs.project }}
           ref: ${{ steps.plan.outputs.base }}
           path: run/files
           persist-credentials: false
       - run: tool/scripts/contribute/prepare run
-      - run: tool/scripts/preflight/change run "$COMMIT"
+      - id: change
+        run: tool/scripts/preflight/change run "$COMMIT" >>"$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ steps.plan.outputs.commit }}
@@ -72,8 +77,33 @@ jobs:
         run: echo '::error::The tests failed. The log of the step before shows why.' && exit 1
       - run: echo 'The policy, the image, the setup, and the tests without network work.' >>"$GITHUB_STEP_SUMMARY"
 
-  report:
+  # The changed tests without the rest of the change, on a machine that has seen nothing else of it.
+  before:
     needs: check
+    if: inputs.number && !inputs.job && needs.check.outputs.passed == 'true' && needs.check.outputs.tests == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      passed: ${{ steps.test.outputs.passed }}
+      commit: ${{ steps.plan.outputs.commit }}
+    steps:
+      - *source
+      - run: tool/scripts/contribute/build run/bin
+      - *plan
+      - *files
+      - run: tool/scripts/contribute/prepare run
+      - run: tool/scripts/preflight/change run "$COMMIT" --tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.plan.outputs.commit }}
+      - id: test
+        run: tool/scripts/contribute/test run >>"$GITHUB_OUTPUT"
+
+  report:
+    needs: [check, before]
     if: always() && inputs.number && needs.check.outputs.passed
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -92,6 +122,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ inputs.number }}
           PASSED: ${{ needs.check.outputs.passed }}
+          # Only if both jobs had the same merge.
+          BEFORE: ${{ needs.before.outputs.commit == needs.check.outputs.commit && needs.before.outputs.passed || '' }}
           HEAD: ${{ needs.check.outputs.head }}
           DIGEST: ${{ needs.check.outputs.digest }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}

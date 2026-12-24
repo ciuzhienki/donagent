@@ -13,6 +13,7 @@ mod key;
 mod ledger;
 mod meter;
 mod pack;
+mod paths;
 mod policy;
 mod provider;
 mod proxy;
@@ -39,6 +40,8 @@ enum Command {
     Policy { file: PathBuf },
     /// Print the policy and the hash of its environment, to test a change without an agent
     Environment(policy::Tested),
+    /// Print those paths of standard input that are tests, each with a zero byte at its end
+    Tests(paths::Tests),
     /// Choose the work for an agent or a job, and plan the run
     Plan(Box<gate::Options>),
     /// Decide whether a person can claim an issue, and print when the claim ends
@@ -87,6 +90,7 @@ async fn main() -> ExitCode {
             policy::Policy::read(&file).map(|policy| println!("{}", serde_json::json!(policy)))
         }
         Command::Environment(options) => policy::tested(&options),
+        Command::Tests(options) => paths::tests(&options),
         Command::Plan(options) => gate::run(&options),
         Command::Take(options) => gate::take(&options),
         Command::Holder(options) => claim::run(&options),

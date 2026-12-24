@@ -1,0 +1,95 @@
+//! The comment shows what a change does to tests, and never judges it.
+use super::*;
+
+fn file(name: &str, status: &str, patch: &str) -> Value {
+    let count = |sign: char| patch.lines().filter(|line| line.starts_with(sign)).count();
+    json!({"filename": name, "status": status, "additions": count('+'), "deletions": count('-'), "patch": patch})
+}
+
+fn shown(files: &Value) -> String {
+    let mut case = Case::new();
+    case.policy.tests = vec!["tests/".into(), "*_test.go".into()];
+    case.write("files.json", files);
+    let (state, _, comment) = case.grade();
+    assert_eq!(state, "success");
+    comment
+}
+
+#[test]
+fn weaker_tests_are_shown() {
+    let comment = shown(&json!([
+        file(
+            "tests/a.rs",
+            "modified",
+            "@@ -1,4 +1,4 @@\n-assert_eq!(sum(1, 2), 3);\n-moved();\n-}\n+#[ignore]\n+  moved();\n+ignore_case();",
+        ),
+        file("src/a.rs", "modified", "@@ -1 +1 @@\n-secret\n+skip"),
+        file(
+            "b_test.go",
+            "removed",
+            "@@ -1 +0,0 @@\n-t.Fatal(`x`) @someone"
+        ),
+    ]));
+    for part in [
+        "| `tests/a.rs` | modified | 3 | 3 |",
+        "| `b_test.go` | removed | 0 | 1 |",
+        "gone from tests:\n\n- `tests/a.rs`: `assert_eq!(sum(1, 2), 3);`\n- `b_test.go`: `t.Fatal( x ) @someone`\n\n",
+        "switch a test off:\n\n- `tests/a.rs`: `#[ignore]`\n\n",
+        "Preflight can tell",
+    ] {
+        assert!(comment.contains(part), "{part}\n{comment}");
+    }
+    assert!(!comment.contains("secret") && !comment.contains("does not show all"));
+}
+
+#[test]
+fn what_github_leaves_out_is_named() {
+    let mut large = file("tests/large.txt", "modified", "-one");
+    large["deletions"] = json!(9);
+    let mut binary = file("tests/binary", "modified", "");
+    binary.as_object_mut().unwrap().remove("patch");
+    let mut moved = file("src/moved.rs", "renamed", "");
+    moved.as_object_mut().unwrap().remove("patch");
+    moved["previous_filename"] = json!("tests/moved.rs");
+    let comment = shown(&json!([large, binary, moved]));
+    let (_, hidden) = comment.split_once("does not show all lines").unwrap();
+    assert!(hidden.contains("large.txt") && hidden.contains("binary"));
+    assert!(!hidden.contains("moved.rs"), "{comment}");
+    assert!(comment.contains("| `src/moved.rs` | renamed from `tests/moved.rs` |"));
+    // Without anything else in the change, there is nothing to leave out.
+    assert!(!comment.contains("Preflight can tell"));
+
+    let many: Vec<_> = (0..40)
+        .map(|n| file(&format!("tests/{n}"), "removed", "-old"))
+        .collect();
+    let comment = shown(&json!(many));
+    assert!(comment.contains("And 10 more files.") && comment.contains("- and 20 more\n"));
+    assert!(shown(&json!([file("src/a.rs", "added", "+a")])).contains("The change has no tests."));
+}
+
+#[test]
+fn the_tests_alone_only_inform() {
+    let mut case = Case::new();
+    assert!(!case.grade().2.contains("## Changes to tests"));
+    case.policy.tests = vec!["tests/".into()];
+    assert!(case.grade().2.contains("did not list"));
+    let files = [
+        file("tests/a.rs", "added", "+a"),
+        file("src/a.rs", "added", "+a"),
+    ];
+    case.write("files.json", &json!(files));
+    for (result, part) in [
+        ("failed", "the changed tests fail, so"),
+        ("passed", "the changed tests pass too"),
+        ("unknown", "Preflight can tell"),
+    ] {
+        let description = format!("Without the rest of the change, the changed tests {result}");
+        case.write(
+            "before.json",
+            &json!({"state": "success", "description": description}),
+        );
+        let (state, _, comment) = case.grade();
+        assert_eq!(state, "success");
+        assert!(comment.contains(part), "{comment}");
+    }
+}

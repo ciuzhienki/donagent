@@ -45,6 +45,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 | `providers` | The APIs that may serve the models: `gemini`, `anthropic`, `claude-subscription`, `openai`, and `openrouter` | All |
 | `simple` | Weaker `models`, and the `label` of the only work that they may do | None |
 | `deny` | Paths that agents may not change | None |
+| `tests` | Paths of tests. The comment then shows [what a change does to them](preflight.md#check-the-tests-of-a-change) | None |
 | `limits` | The most `files` and `lines` of a change, the most `minutes` for the agent and for the tests, and the most open `pulls` from agents for each person | 10, 400, 30, and no limit |
 | `workflows` | Further commits of Donagent whose records count | None |
 | `board` | The number of the issue that becomes the board | None |
@@ -53,7 +54,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 | `duty` | What the [duty agent](duty.md) may do besides listing facts | Nothing |
 | `environment` | The `image` with its digest, a `setup` with network access, a `test` without it, and `variables` | Required |
 
-- **Paths.** `deny` works like `.gitignore`, but without wildcards. A slash at the end means a directory. A pattern with no other slash matches at any depth, and a slash at the start means the root. Case does not matter. `.github/`, `.gitattributes`, and `.gitmodules` are always closed.
+- **Paths.** `deny` and `tests` work like `.gitignore`. A star stands for any text in one name, and other wildcards have no meaning. A slash at the end means a directory. A pattern with no other slash matches at any depth, and a slash at the start means the root. Case does not matter. `.github/`, `.gitattributes`, and `.gitmodules` are always closed.
 - **Owners.** GitHub asks the owners in `.github/CODEOWNERS` for a review of the files that they own. To enforce it, turn on Require review from Code Owners in the rules of the branch.
 - **Agents.** A pull request counts as the work of an agent if it has a record, the label of the policy, or a branch that starts with `donagent/`.
 - **Versions.** Intake accepts records of its own commit, so `workflows` stays empty while both workflows use the same one. After an update, list the old commit there until the pull requests with its records are merged.

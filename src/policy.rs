@@ -15,9 +15,6 @@ use crate::{
     provider::Provider,
 };
 
-/// Paths that decide what runs or what reviewers see. No policy can open them to agents.
-const PROTECTED: [&str; 4] = [".github/", ".gitattributes", ".gitmodules", ".git/"];
-
 /// How well the origin of a change is known, from least to most.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -80,6 +77,9 @@ pub struct Policy {
     /// Paths that agents may not change, besides the protected ones.
     #[serde(default)]
     pub deny: Vec<String>,
+    /// Paths of tests. Intake shows what a change does to them, and Preflight runs them without the rest of the change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tests: Vec<String>,
     /// The issue whose description lists the contributors, if any.
     #[serde(default)]
     pub board: Option<u64>,
@@ -304,23 +304,6 @@ fn common(model: &str) -> String {
     name.unwrap_or(model).replace('.', "-")
 }
 
-/// Whether a path is closed to agents. As in a `.gitignore`, a pattern covers all that is in a directory, a slash at its end means only a directory, and one with no other slash matches at any depth. Case does not matter, as it does not on many machines.
-pub fn denied(deny: &[String], path: &str) -> bool {
-    let path = path.to_lowercase();
-    let known = PROTECTED.into_iter().chain(deny.iter().map(String::as_str));
-    known.map(str::to_lowercase).any(|pattern| {
-        let name = pattern.trim_end_matches('/');
-        let covers = |start: &str| {
-            let rest = start.strip_prefix(name.trim_start_matches('/'));
-            rest.is_some_and(|rest| rest.starts_with('/') || (rest.is_empty() && name == pattern))
-        };
-        let depths = path
-            .match_indices('/')
-            .filter_map(|(at, _)| path.get(at + 1..));
-        covers(&path) || (!name.contains('/') && depths.into_iter().any(covers))
-    })
-}
-
 /// Whether the text is a hash of this many lower-case hexadecimal digits.
 pub fn hex(text: &str, length: usize) -> bool {
     text.len() == length && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -436,28 +419,8 @@ pub mod tests {
     }
 
     #[test]
-    fn paths_and_models_match_their_patterns() {
+    fn models_match_their_patterns() {
         let policy = policy();
-        for (path, expected) in [
-            (".github/workflows/ci.yml", true),
-            ("docs/.gitattributes", true),
-            ("scripts/build", true),
-            ("sub/AGENTS.md", true),
-            ("src/main.rs", true),
-            ("src/lib.rs", false),
-            ("sub/scripts/build", true),
-            ("sub/scripts", false),
-            ("AGENTS.md/x", true),
-            ("agents.MD", true),
-            (".GitHub/x", true),
-            ("my-scripts/build", false),
-            ("lib/src/main.rs", false),
-            ("src/main.rs.bak", false),
-        ] {
-            assert_eq!(denied(&policy.deny, path), expected, "{path}");
-        }
-        let root = ["/scripts/".to_owned()];
-        assert!(denied(&root, "scripts/build") && !denied(&root, "sub/scripts/build"));
         for (model, expected) in [
             ("gemini-4-neon", true),
             ("gpt-5.5-codex", true),

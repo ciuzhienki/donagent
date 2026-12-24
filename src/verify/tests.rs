@@ -7,6 +7,7 @@ use crate::{
     record::{KIND, sources},
 };
 
+mod changes;
 mod jobs;
 mod models;
 mod ordinary;

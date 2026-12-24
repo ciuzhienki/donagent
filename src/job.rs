@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 
-use crate::policy::{Policy, denied};
+use crate::{paths::denied, policy::Policy};
 
 /// A job that a maintainer offers, as the policy describes it.
 #[derive(Clone, Debug, Deserialize, Serialize)]

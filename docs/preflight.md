@@ -7,6 +7,7 @@ The workflow Preflight runs the tests of a project the way a contribution would,
 | Try the policy of any public project | The `project`, in a fork of Donagent |
 | Try the policy of your own project | Nothing, in your project |
 | Repeat the tests of a pull request | Its `number`, in the project itself |
+| See if the tests of a pull request depend on its change | Its `number`, with `tests` in the policy |
 | Run the check of a [job](compute.md) instead of the tests | Also the `job` |
 
 ## Try a Policy
@@ -30,6 +31,25 @@ A record says in which environment the tests ran. If you later change the image,
 3. It writes the status `donagent/tests`, and grades the pull request again.
 
 The result counts for the last commit and for this environment only. After a new commit or another change of the environment, start it again. A pull request with conflicts has no merge, so solve those first.
+
+## Check the Tests of a Change
+
+A test that passes with a change only proves something if it fails without it. Tell Donagent which files are tests:
+
+```toml
+tests = ["tests/", "*.test.ts"]
+```
+
+The patterns work like those of [`deny`](maintainers.md#write-the-policy). They only see whole files, so tests in the same file as the code, as in many Rust projects, do not count.
+
+The comment of Intake then lists the test files that a pull request adds, changes, or removes. It quotes lines that are gone from tests, and new lines with words such as `skip` or `ignore`. Lines that only moved do not count as gone.
+
+If a pull request changes tests and other files, Preflight also runs the changed tests on the default branch without the rest of the change. This happens on a second machine, after the tests of the whole change have passed. The result is in the status `donagent/before` and in the comment:
+
+- **They fail.** The tests depend on the change. Look at the log, as a test that does not compile, or that runs out of time, fails too.
+- **They pass.** The tests do not show that the change works. That is normal if it only cleans up the code or adds tests for old behavior.
+
+This never refuses a pull request, because a program cannot tell which of the two is right. A pull request without a record gets no comment, so its list is only in the summary of the Intake run.
 
 ## Add It to Your Project
 

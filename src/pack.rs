@@ -11,7 +11,8 @@ use crate::{
     change::sha256,
     gate::{Means, Plan},
     job,
-    policy::{Policy, denied},
+    paths::denied,
+    policy::Policy,
     text,
 };
 

@@ -14,6 +14,7 @@ use crate::{
     record::{MARK, Means, RUNS, Record, Source, Summary, read},
 };
 
+mod changes;
 mod facts;
 mod proof;
 mod rules;
@@ -39,7 +40,7 @@ pub struct Options {
     /// The answer of GitHub to queries/pull.graphql
     #[arg(long)]
     pull: PathBuf,
-    /// The directory with `COMMIT.attested.json` from `gh attestation verify`, or `COMMIT.RUN.ARTIFACT.record.json` and `RUN.run.json`, with `RUN.jobs.json`, with `COMMIT.paths`, the files that a commit changes, and with `tests.json`, the last status about repeated tests, if any
+    /// The directory with `COMMIT.attested.json` from `gh attestation verify`, or `COMMIT.RUN.ARTIFACT.record.json` and `RUN.run.json`, with `RUN.jobs.json`, with `COMMIT.paths`, the files that a commit changes, with `files.json`, the files of the whole pull request, and with `tests.json` and `before.json`, the last statuses about repeated tests, if any
     #[arg(long)]
     proofs: PathBuf,
     /// A commit of the workflow to accept besides those of the policy: the one that the owner lets grade the work
@@ -340,6 +341,7 @@ pub fn run(options: &Options) -> Result<()> {
     if known > 0 && evidence == Evidence::Reported {
         text += "\nNo commit of the workflow is approved, so a changed workflow could have signed this.\n";
     }
+    text += &changes::section(&policy, &options.proofs);
     text += "\nThis shows where the change comes from, not whether it is right.\n";
     std::fs::write(options.output.join("status.json"), status.to_string())?;
     std::fs::write(options.output.join("comment.md"), text)?;
