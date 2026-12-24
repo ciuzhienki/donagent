@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# usage: scripts/preflight/report DIRECTORY NUMBER
+# Tells in the status donagent/tests of the commit HEAD whether the repeated tests of pull request NUMBER passed, as PASSED says, and in which environment, whose hash is DIGEST. Then it grades the pull request again. DIRECTORY/bin has the programs.
+set -euo pipefail
+
+[[ $# == 2 && $HEAD =~ ^[0-9a-f]{40}$ && $DIGEST =~ ^[0-9a-f]{64}$ ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 number=$2 state=failure project=$GITHUB_REPOSITORY
+[[ $PASSED != true ]] || state=success
+gh api --method POST "repos/$project/statuses/$HEAD" -f "state=$state" -f context=donagent/tests -f "description=Repeated tests: $state in the environment $DIGEST" \
+  -f "target_url=$GITHUB_SERVER_URL/$project/actions/runs/$GITHUB_RUN_ID" --silent
+gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml" >"$directory/donagent.toml"
+"$(dirname "$0")/../intake" "$directory" "$number"
+"$(dirname "$0")/../board" "$directory"

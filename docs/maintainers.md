@@ -11,6 +11,7 @@ Donagent works from outside your project and needs no GitHub App. Add only the f
 | Also `intake.yml` | Each pull request gets a grade for its evidence, blocked people stay out, and the board stays up to date |
 | Also `submit.yml` | Contributors need no fork, as the project opens the pull requests for their runs. This workflow can push to your project |
 | Also `duty.yml` | A [list of facts](duty.md) about open work, and advice from a model if you turn that on |
+| Also `preflight.yml` | You can [repeat the tests](preflight.md) of a pull request without a model |
 | Also `donagent.yml` | People can start runs from a fork of your project, without a fork of Donagent |
 
 Runs only create branches in the repositories of contributors. Intake writes comments, statuses, labels, and the board, and closes what blocked people open. It has no permission to push code. Only Submit has that.
@@ -96,6 +97,10 @@ Work with a record gets a comment that lists the model, the tokens, and the test
 - The record belongs to someone else's run, to a rehearsal, or to a commit of the workflow that is not approved.
 - A job of the run used a machine outside GitHub, or GitHub no longer knows the run.
 - The tests failed, or the model is not accepted.
+- The change is larger than `limits` allows, or has a path that `deny` closes.
+- The tests ran in another environment than that of the policy.
+
+The comment answers two questions apart. **Origin** says whether the record is genuine, which stays true. **Policy** says whether the change fits your rules of today. After you change the policy, Intake holds all open pull requests until each has a new grade, and old evidence stays readable in the comment. Merged work keeps its grade. If only the environment has changed, [Preflight](preflight.md#repeat-the-tests-of-a-pull-request) repeats the tests without a model.
 
 Write your feedback in the pull request, and the contributor can let an agent go on with it. Each run leaves a record for its own commit. Commits by hand, and merges from the Update branch button, have none. With `evidence = "reported"`, the status then says how many commits have a record. With a higher grade, the whole pull request fails.
 
@@ -105,7 +110,7 @@ The status only shows where a change comes from. You still decide whether it is 
 
 ## Keep a Board
 
-Create an issue, pin it, and put its number in `board`. Its description becomes the board, so do not edit it by hand. Intake updates it a minute or two after it checks a pull request, and when one is merged or closed. You can also start Intake by hand. Without `board`, the board only appears in the summary of a run.
+Create an issue, pin it, and put its number in `board`. Its description becomes the board, so do not edit it by hand. Intake updates it a minute or two after it checks a pull request, and when one is merged or closed. You can also start Intake by hand, which grades all open pull requests again. Without `board`, the board only appears in the summary of a run.
 
 | What You Want to See | Where It Is |
 | --- | --- |

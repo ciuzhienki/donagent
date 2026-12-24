@@ -205,29 +205,42 @@ impl std::fmt::Display for Marker {
     }
 }
 
-/// The tokens that the runs of a day used, by the names of their artifacts. A run that never said what it used counts with all it had held.
+/// What the artifacts of a run say about a day.
+#[derive(Default)]
+struct Spent {
+    held: u64,
+    used: u64,
+    /// Whether the run said what it used, on this day or another one.
+    ended: bool,
+}
+
+/// The tokens that the runs of a day used, by the names of their artifacts. A run counts for the day on which it ended. One that never said what it used counts with all it had held, on each day that it could have reached.
 pub fn spent<'a>(names: impl Iterator<Item = &'a str>, day: &str) -> u64 {
-    let mut runs = std::collections::HashMap::<&str, (u64, Option<u64>)>::new();
-    let prefix = format!("donagent-{day}-");
+    let mut runs = std::collections::HashMap::<&str, Spent>::new();
     for name in names {
-        let Some((rest, tokens)) = name
-            .strip_prefix(&prefix)
-            .and_then(|name| name.rsplit_once('-'))
-        else {
+        let parts = name
+            .strip_prefix("donagent-")
+            .and_then(|name| name.split_once('-'))
+            .and_then(|(of, name)| Some((of, name.rsplit_once('-')?)));
+        let Some((of, (rest, tokens))) = parts else {
             continue;
         };
         let (Some((run, state)), Ok(tokens)) = (rest.rsplit_once('-'), tokens.parse()) else {
             continue;
         };
+        let today = if of == day { tokens } else { 0 };
         let entry = runs.entry(run).or_default();
         match state {
-            "held" => entry.0 = tokens,
-            "used" => entry.1 = Some(tokens),
+            "held" => entry.held = entry.held.max(today),
+            "used" => {
+                entry.used = entry.used.max(today);
+                entry.ended = true;
+            }
             _ => {}
         }
     }
     runs.values()
-        .map(|(held, used)| used.unwrap_or(*held))
+        .map(|run| if run.ended { run.used } else { run.held })
         .fold(0, u64::saturating_add)
 }
 
@@ -340,6 +353,30 @@ pub mod tests {
         ];
         assert_eq!(spent(names.iter().map(String::as_str), "20261222"), 820);
         assert_eq!(spent(std::iter::empty(), "20261222"), 0);
+    }
+
+    #[test]
+    fn a_run_past_midnight_counts_where_it_ended() {
+        let held = [
+            "donagent-20261222-1-1-a-held-500",
+            "donagent-20261223-1-1-a-held-500",
+        ];
+        let count = |more: &[&str], day| {
+            let names = held.iter().chain(more).copied();
+            spent(names, day)
+        };
+        for (more, first, second) in [
+            // Someone stopped the machine, and nobody knows on which day.
+            (&[][..], 500, 500),
+            (&["donagent-20261222-1-1-a-used-90"], 90, 0),
+            (&["donagent-20261223-1-1-a-used-90"], 0, 90),
+            // The same task in a second run is another run.
+            (&["donagent-20261223-2-1-a-used-90"], 500, 590),
+        ] {
+            assert_eq!(count(more, "20261222"), first, "{more:?}");
+            assert_eq!(count(more, "20261223"), second, "{more:?}");
+            assert_eq!(count(more, "20261224"), 0, "{more:?}");
+        }
     }
 
     #[test]

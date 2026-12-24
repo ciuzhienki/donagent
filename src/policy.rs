@@ -1,10 +1,15 @@
 //! What the owner of a repository accepts, as `.github/donagent.toml` on its default branch says.
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use crate::{
+    change::sha256,
     gate::LEAST_TOKENS,
     job::{Job, Registered},
     provider::Provider,
@@ -171,6 +176,33 @@ pub struct Environment {
     pub variables: BTreeMap<String, String>,
 }
 
+impl Environment {
+    /// The SHA-256 hash of all that decides how the tests run.
+    pub fn digest(&self) -> Result<String> {
+        Ok(sha256(serde_json::to_vec(self)?))
+    }
+}
+
+#[derive(clap::Args)]
+pub struct Tested {
+    #[arg(long)]
+    policy: PathBuf,
+    /// The job whose check stands for the tests
+    #[arg(long)]
+    job: Option<String>,
+}
+
+/// Prints what the scripts need to test a change without an agent: the policy as in a plan, and the hash of the environment.
+pub fn tested(options: &Tested) -> Result<()> {
+    let mut policy = Policy::read(&options.policy)?;
+    policy.environment = policy
+        .environment(options.job.as_deref())
+        .context("this repository has no such job")?;
+    let digest = policy.environment.digest()?;
+    println!("{}", json!({"policy": policy, "digest": digest}));
+    Ok(())
+}
+
 impl Policy {
     pub fn read(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path)
@@ -233,6 +265,15 @@ impl Policy {
         self.jobs
             .iter()
             .try_for_each(|(name, job)| job.validate(name, self))
+    }
+
+    /// Where the tests of a change run, or the check of a job, if there is such a job.
+    pub fn environment(&self, job: Option<&str>) -> Option<Environment> {
+        let mut environment = self.environment.clone();
+        if let Some(job) = job {
+            environment.test.clone_from(&self.jobs.get(job)?.check);
+        }
+        Some(environment)
     }
 
     pub fn allows_provider(&self, provider: Provider) -> bool {

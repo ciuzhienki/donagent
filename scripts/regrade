@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# usage: scripts/regrade DIRECTORY|--hold
+# Grades all open pull requests of GITHUB_REPOSITORY again, since a grade is only true for the policy of its time. With --hold, it only makes each grade pending, which needs no program of Donagent, so that nothing old passes in the meantime. Where a new grade fails, that stays. DIRECTORY has the policy, and DIRECTORY/bin the programs.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+project=$GITHUB_REPOSITORY
+pulls=$(gh api --paginate "repos/$project/pulls?state=open&per_page=100" --jq '.[] | "\(.number) \(.head.sha)"')
+[[ $pulls ]] || exit 0
+if [[ $1 == --hold ]]; then
+  while read -r _ commit; do
+    gh api --method POST "repos/$project/statuses/$commit" -f state=pending -f context=donagent/evidence -f description='The rules may have changed, so a new grade follows' \
+      -f "target_url=$GITHUB_SERVER_URL/$project/actions/runs/$GITHUB_RUN_ID" --silent
+  done <<<"$pulls"
+  exit
+fi
+
+directory=$(realpath "$1") failed=()
+while read -r number _; do
+  mkdir "$directory/$number"
+  ln -s "$directory/bin" "$directory/$number/bin"
+  cp "$directory/donagent.toml" "$directory/$number/donagent.toml"
+  printf '## Pull request %s\n\n' "$number"
+  "$(dirname "$0")/intake" "$directory/$number" "$number" </dev/null || failed+=("$number")
+done <<<"$pulls"
+((! ${#failed[@]})) || {
+  echo "donagent: no new grade for ${failed[*]}, so start Intake again by hand" >&2
+  exit 1
+}

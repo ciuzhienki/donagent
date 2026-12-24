@@ -5,7 +5,7 @@ use anyhow::{Context as _, Result, ensure};
 
 use super::{
     facts::{Attestation, Certificate, Job, Jobs, Project, Run, Statement, Verification},
-    rules::objections,
+    rules::{Verdict, judge},
 };
 use crate::{
     change::subject,
@@ -24,7 +24,7 @@ pub struct Proof {
 
 /// Where the proofs are, and what they have to fit.
 pub struct Search<'a> {
-    /// The directory with `NAME.attested.json` from `gh attestation verify`, or `NAME.RUN.ARTIFACT.record.json` and `RUN.run.json`, and with `RUN.jobs.json`
+    /// The directory with `NAME.attested.json` from `gh attestation verify`, or `NAME.RUN.ARTIFACT.record.json` and `RUN.run.json`, with `RUN.jobs.json`, and with `NAME.paths`, the files that the change has
     pub proofs: &'a Path,
     pub policy: &'a Policy,
     pub project: &'a Project,
@@ -184,8 +184,10 @@ impl Search<'_> {
         Ok(proofs)
     }
 
-    /// Finds the best proof with a name for the subject of a change, or the reasons why each one fails.
-    pub fn best(&self, name: &str, text: &str) -> Result<Proof, Vec<String>> {
+    /// Finds the best proof with a name for the subject of a change and what speaks against it, or the reasons why each one fails.
+    pub fn best(&self, name: &str, text: &str) -> Result<(Proof, Verdict), Vec<String>> {
+        let paths = std::fs::read_to_string(self.proofs.join(format!("{name}.paths"))).ok();
+        let paths: Option<Vec<_>> = paths.map(|text| text.lines().map(str::to_owned).collect());
         let known = |proof: &Proof| {
             let record = &proof.record;
             text == subject(record.repository.id, &record.base, &record.change.tree)
@@ -201,10 +203,11 @@ impl Search<'_> {
         }
         // A run that failed can leave a record of the same change as one that passed.
         good.into_iter()
-            .min_by_key(|proof| {
-                let against = objections(self.policy, self.person, &proof.record);
-                (against.len(), Reverse(proof.evidence))
+            .map(|proof| {
+                let verdict = judge(self.policy, self.person, &proof.record, paths.as_deref());
+                (proof, verdict)
             })
+            .min_by_key(|(proof, verdict)| (verdict.count(), Reverse(proof.evidence)))
             .ok_or(reasons)
     }
 }

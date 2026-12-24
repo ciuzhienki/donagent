@@ -59,6 +59,9 @@ pub enum Means {
 pub struct Tests {
     pub command: String,
     pub image: String,
+    /// The hash of the environment. Older records have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
     pub passed: bool,
 }
 
@@ -130,6 +133,7 @@ pub fn run(options: Options) -> Result<()> {
         task: plan.task,
         means,
         tests: Tests {
+            environment: Some(plan.policy.environment.digest()?),
             command: plan.policy.environment.test,
             image: plan.policy.environment.image,
             passed: options.passed,

@@ -58,7 +58,7 @@ A signature proves where a change comes from, not that it is right, so every cha
 
 **To contribute**, fork this repository once and store a key in your fork. You can then help any public project, and choose it each time you start a run. The [guide for contributors](docs/contributors.md) has the steps.
 
-**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, follow the [setup guide](docs/setup.md), which goes from one file to a full setup in small steps. The [guide for maintainers](docs/maintainers.md) explains every choice.
+**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, follow the [setup guide](docs/setup.md), which goes from one file to a full setup in small steps. [Preflight](docs/preflight.md) then tries your rules without an agent or a key. The [guide for maintainers](docs/maintainers.md) explains every choice.
 
 Everything happens on the pages of GitHub, and nobody has to install a program. The one exception is a Claude subscription, whose token comes from running `claude setup-token` once.
 
@@ -70,9 +70,10 @@ Donagent works from outside. A run works on a copy in the account of the contrib
 | --- | --- | --- |
 | None | Contributors bring the rules | Nothing, but the pull request and its commit message name the agent, the model, and the run |
 | `donagent.toml` | Sets the tests, models, limits, and closed paths | Nothing more |
-| `workflows/intake.yml` | Checks evidence, answers claims, blocks people, and updates the board | Sets a status on every pull request, also those without an agent. It can write comments, labels, and the board, and close and lock what blocked people open, but not push code |
+| `workflows/intake.yml` | Checks evidence, also again after you change the policy, answers claims, blocks people, and updates the board | Sets a status on every pull request, also those without an agent. It can write comments, labels, and the board, and close and lock what blocked people open, but not push code |
 | `workflows/submit.yml` | Opens the pull request for a run, so that contributors need no fork | **Can push code.** It creates branches named `donagent/…` and pull requests in the project, and adds commits to those. It never pushes to another branch and never merges. You also have to let Actions create pull requests, which lets every workflow with the permission do so |
 | `workflows/duty.yml` | Lists pull requests that change the same files, and work left alone | Adds a form that starts by hand and can only read. Reviews by a model and comments are off until you [turn them on](docs/duty.md) |
+| `workflows/preflight.yml` | Tries the policy and repeats tests, without a model | Adds a form that starts by hand. It sets a status on the pull request whose tests it repeats |
 | `workflows/donagent.yml` | Lets people start runs from a fork of the project | Adds a form that starts by hand. A run in the project itself pushes its branch there |
 
 **Leave out `submit.yml`** if no workflow may push to your project. Contributors then use a fork.

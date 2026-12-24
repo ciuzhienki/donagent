@@ -19,6 +19,8 @@ fn script(home: &Path, name: &str, arguments: &[&str], event: &Value) -> Output 
     let program = home.join("gh");
     let answers = r#"#!/bin/sh
 case "$*" in
+*pulls?state=open*) cat others.json ;;
+*PATCH*) echo "$*" >>calls.txt ;;
 *repos/example/sample/pulls*) echo "$*" >>calls.txt; cat pulls.txt ;;
 *--method*) echo "$*" >>calls.txt ;;
 *comments*) echo '[]' ;;
@@ -127,7 +129,7 @@ fn a_change_becomes_one_commit_on_a_new_branch() {
         std::fs::create_dir(&directory).unwrap();
         let facts = json!({
             "kind": kind, "number": 7, "base": base, "tree": tree, "patch": "p",
-            "branch": format!("donagent/3/issue-7-{name}"), "title": "Fix `$(id)`", "message": "Words",
+            "branch": format!("donagent/3/issue-7-{name}"), "title": "Fix `$(id)`", "message": "Words", "pulls": 2, "single": true,
         });
         for (file, text) in [
             ("submission.json", facts.to_string()),
@@ -137,6 +139,10 @@ fn a_change_becomes_one_commit_on_a_new_branch() {
             std::fs::write(directory.join(file), text).unwrap();
         }
         std::fs::write(home.join("pulls.txt"), pulls).unwrap();
+        let others = home.join("others.json");
+        if !others.exists() {
+            std::fs::write(others, "[]").unwrap();
+        }
         std::fs::write(home.join("calls.txt"), "").unwrap();
         let output = script(home, "open", &[directory.to_str().unwrap()], &event(""));
         let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
@@ -151,6 +157,51 @@ fn a_change_becomes_one_commit_on_a_new_branch() {
     let commit = git(&project, &["log", "-1", format, "donagent/3/issue-7-1"]);
     let person = "someone|3+someone@users.noreply.github.com|github-actions[bot]";
     assert_eq!(commit, format!("{base}|{tree}|{person}|Fix `$(id)`"));
+
+    // Another submission at the same time was faster, so this one gives way. Its own number is 12.
+    let other = |number: u64, login: &str, id: u64, branch: &str, fork: u64| json!({"number": number, "user": {"login": login, "id": id}, "head": {"ref": branch, "repo": {"id": fork}}, "base": {"repo": {"id": 1}}});
+    let robot = "github-actions[bot]";
+    for (index, (others, reason)) in [
+        (
+            vec![other(11, robot, 9, "donagent/3/issue-7-8", 1)],
+            "#11 is open for this issue",
+        ),
+        (
+            vec![
+                other(10, robot, 9, "donagent/3/issue-5-8", 1),
+                other(11, "someone", 3, "donagent/issue-6-8", 2),
+            ],
+            "the limit is 2",
+        ),
+        // Later ones, those of others, and what only looks like a submission do not count.
+        (
+            vec![
+                other(13, robot, 9, "donagent/3/issue-7-8", 1),
+                other(10, robot, 9, "donagent/33/issue-7-8", 1),
+                other(9, robot, 9, "donagent/3/issue-7-8", 2),
+                other(8, "other", 4, "donagent/issue-7-8", 2),
+                other(7, robot, 9, "donagent/3/issue-77-8", 1),
+            ],
+            "",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        std::fs::write(home.join("others.json"), json!(others).to_string()).unwrap();
+        let name = format!("4{index}");
+        let (good, _, calls) = open(&name, "issue", &tree, "12\n");
+        let branch = git(
+            &project,
+            &["branch", "--list", &format!("donagent/3/issue-7-{name}")],
+        );
+        assert_eq!(good, reason.is_empty(), "{calls}");
+        assert_eq!(branch.is_empty(), !good);
+        assert_eq!(calls.contains("PATCH repos/example/sample/pulls/12"), !good);
+        let answer = home.join(&name).join("comment.md");
+        assert!(std::fs::read_to_string(answer).unwrap().contains(reason));
+    }
+    std::fs::remove_file(home.join("others.json")).unwrap();
 
     // A patch that gives other files than the record says goes nowhere.
     let (good, _, calls) = open("2", "issue", &base, "13\n");

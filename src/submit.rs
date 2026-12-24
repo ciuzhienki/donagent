@@ -9,7 +9,7 @@ use crate::{
     pack,
     policy::{Evidence, Policy, hex},
     record::{Means, read},
-    verify::{Project, Proof, Search, objections},
+    verify::{Project, Search},
 };
 
 /// Words with which GitHub skips the checks of a commit.
@@ -89,6 +89,10 @@ struct Submission {
     branch: String,
     title: String,
     message: String,
+    /// The most open pull requests of the person, counted again once this one is open.
+    pulls: Option<usize>,
+    /// Whether the person may have only one for the issue. A job can have many answers.
+    single: bool,
 }
 
 pub fn run(options: &Options) -> Result<()> {
@@ -119,17 +123,14 @@ pub fn run(options: &Options) -> Result<()> {
         person: Some(person),
     };
     let text = std::fs::read_to_string(options.proofs.join("change.txt"))?;
-    let Proof {
-        evidence,
-        record,
-        link,
-    } = match search.best("change", &text) {
+    let (proof, verdict) = match search.best("change", &text) {
         Ok(proof) => proof,
         Err(reasons) if reasons.is_empty() => {
             bail!("GitHub has no signature or record for the change of this run")
         }
         Err(reasons) => bail!("{}", reasons.join("; ")),
     };
+    let (evidence, record, link) = (proof.evidence, proof.record, proof.link);
     if record.run.actor_id != person {
         bail!("only the person who started the run can submit it");
     }
@@ -137,7 +138,8 @@ pub fn run(options: &Options) -> Result<()> {
         record.repository.id == project.id,
         "the run was for another project"
     );
-    let against = objections(&policy, Some(person), &record);
+    // Old tests are no reason to lose the work, since maintainers can repeat them on the pull request, and until then it does not pass.
+    let against = [verdict.origin, verdict.policy].concat();
     ensure!(against.is_empty(), "{}", against.join("; "));
     ensure!(
         evidence >= policy.evidence.max(Evidence::Recorded),
@@ -216,6 +218,8 @@ pub fn run(options: &Options) -> Result<()> {
         patch: record.change.patch,
         branch,
         title,
+        pulls: policy.limits.pulls,
+        single: matches!(record.means, Means::Agent { .. }),
         message: format!("{what} worked on {work_name} in {link}"),
     };
     std::fs::write(options.output.join("body.md"), body)?;

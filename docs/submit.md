@@ -38,4 +38,4 @@ If the project opens pull requests itself, the summary shows a comment such as `
 
 The branch is in your project, so **its checks can read the secrets of your project** and run code that an agent wrote. GitHub therefore waits until a maintainer approves them. Read the change before you do. Look first at changes to tests and build scripts. Submit itself runs nothing of the change.
 
-Submit always asks for a record, whatever `evidence` says, and holds each person to `pulls` when it opens a pull request. If its author no longer answers, close it, or push to the branch yourself. After a merge, delete the branch, or let GitHub do that under Settings → General.
+Submit always asks for a record, whatever `evidence` says, and holds each person to `pulls` when it opens a pull request. It judges the change by the policy of that moment, not by the one of the run. If its author no longer answers, close it, or push to the branch yourself. After a merge, delete the branch, or let GitHub do that under Settings → General.

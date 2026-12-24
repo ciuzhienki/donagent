@@ -1,6 +1,6 @@
 use super::*;
 use crate::policy::tests::simple;
-use crate::verify::rules::same;
+use crate::verify::rules::{judge, same};
 
 #[test]
 fn a_weaker_model_needs_a_record_of_simple_work() {
@@ -12,7 +12,11 @@ fn a_weaker_model_needs_a_record_of_simple_work() {
     for (easy, count) in [(false, 1), (true, 0)] {
         record["task"]["simple"] = json!(easy);
         let record = serde_json::from_value(record.clone()).unwrap();
-        assert_eq!(objections(&policy, Some(3), &record).len(), count);
+        let paths = ["src/a.rs".to_owned()];
+        assert_eq!(
+            judge(&policy, Some(3), &record, Some(&paths)).count(),
+            count
+        );
     }
 }
 

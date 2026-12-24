@@ -12,6 +12,7 @@ fn answer(machine: &str, seconds: Option<u64>) -> Value {
     record["machine"] = json!(machine);
     record["seconds"] = json!(seconds);
     record["rehearsal"] = json!(false);
+    record["tests"]["command"] = json!("sh check.sh");
     record
 }
 
@@ -19,6 +20,7 @@ fn answer(machine: &str, seconds: Option<u64>) -> Value {
 fn an_answer_to_a_job_is_graded() {
     let mut case = Case::new();
     case.policy = offering();
+    case.changes(COMMIT, "best.txt\n");
     case.policy.workflows = vec![WORKFLOW_COMMIT.into()];
     for (machine, seconds, shown) in [
         ("github", Some(90), "a machine of GitHub, 90 s"),
@@ -64,6 +66,7 @@ fn an_answer_to_a_job_is_graded() {
 fn a_known_machine_counts_until_the_policy_drops_it() {
     let mut case = Case::new();
     case.policy = offering();
+    case.changes(COMMIT, "best.txt\n");
     case.policy.workflows = vec![WORKFLOW_COMMIT.into()];
     case.policy.jobs.get_mut("search").unwrap().elsewhere = false;
     let mut record = answer("elsewhere", None);

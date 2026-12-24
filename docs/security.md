@@ -20,6 +20,8 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Contributor | Claim issues and never work on them | A claim ends on its own. Each person has one at a time, and waits a day before they can claim the same issue again |
 | Contributor | Have the project open a pull request for the run of someone else, or with another change | Submit asks for a signed record of the same person, computes the files again, and compares their hash with the record |
 | Contributor | Make Submit push something else, or to another branch | One job reads what the contributor sent and cannot push. Another one pushes, and runs only Git. It only makes new branches, and only adds to those that it made for the same person. Nothing is ever forced |
+| Contributor | Keep a grade from before the policy became stricter | A change of the policy makes every grade pending until Intake has judged the work again. If that fails, nothing passes |
+| Contributor | Send two submissions at once to get around `pulls` | Submit counts again once the pull request is open, and closes the later one |
 | Stranger | Instruct the agent in a comment | Only the author, maintainers, and installed apps are heard. The words of others count once one of these has replied after them |
 | Agent, or an issue that misleads it | Steal the key, spend too much, or send data out | The container has no network and no privileges. The proxy is the only way out, and it limits the address, the requests, the model, the fields, the kinds of content, and the total use |
 | Agent | Attack the machine that reads its files | A Git repository that the agent never saw computes the change. Links, submodules, hidden characters, likely credentials, and closed paths are refused |

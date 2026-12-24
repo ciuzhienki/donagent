@@ -72,16 +72,8 @@ if ! file "$project" "$reference" .github/donagent.toml >"$policy"; then
 fi
 "$directory/bin/donagent" policy "$policy" >"$directory/policy.json"
 
-# Intake approves the commit that it runs from and those of the policy. It would refuse the work of any other, so stop before that costs tokens.
-if [[ $REHEARSE != true ]] && ((! ${#guest[@]})) && file "$project" "$reference" .github/workflows/intake.yml >"$directory/intake.yml"; then
-  pins=$(sed -n 's|.*uses:.*ciuzhienki/donagent/\.github/workflows/intake\.yml@\([^[:space:]"'"'"']*\).*|\1|p' "$directory/intake.yml")
-  approved=$(jq -r '.workflows[]' "$directory/policy.json")
-  known=" ${pins//$'\n'/ } ${approved//$'\n'/ } "
-  # Nobody can tell from here which commit a tag or a branch means.
-  if [[ $pins$approved && ! $pins =~ [^0-9a-f[:space:]] && $known != *" $WORKFLOW_SHA "* ]]; then
-    stop "$project accepts no runs of the workflow commit $WORKFLOW_SHA, so write another one in your donagent.yml: ${pins:-$approved}"
-  fi
-fi
+# Intake would refuse the work of another version, so stop before that costs tokens.
+[[ $REHEARSE == true || ${#guest[@]} != 0 ]] || "$(dirname "$0")/../approved" "$project" "$reference" "$WORKFLOW_SHA" "$directory/policy.json"
 
 # Claims keep two people from the same issue. A job can have many answers, and a project without rules hands out no claims.
 hours=$(jq '.claim // 0' "$directory/policy.json") claimed=() now=$(date +%s)

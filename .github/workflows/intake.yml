@@ -12,7 +12,11 @@ on:
   # arbitre ignore=dangerous-triggers
   issue_comment:
     types: [created, edited]
-  # Only for the board.
+  # A new policy, or a new version of Donagent, judges all open pull requests again.
+  push:
+    branches: [main]
+    paths: [.github/donagent.toml, .github/workflows/intake.yml, scripts/intake, scripts/proof, scripts/regrade, src/**]
+  # The same by hand, and the board.
   workflow_dispatch:
   workflow_call:
 
@@ -69,9 +73,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   check:
-    if: github.event_name != 'issue_comment' && github.event.action != 'labeled'
+    if: github.event_name != 'issue_comment' && github.event.action != 'labeled' && (github.event_name != 'push' || github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     permissions:
       contents: read
       issues: write
@@ -84,6 +88,11 @@ jobs:
       - id: block
         if: github.event.action != 'closed'
         run: tool/scripts/block >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # Nothing that passed under the old policy counts until it has a new grade. If anything below fails, this stays.
+      - if: "!github.event.action"
+        run: tool/scripts/regrade --hold
         env:
           GH_TOKEN: ${{ github.token }}
       - if: steps.block.outputs.blocked != 'true'
@@ -106,6 +115,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      - if: "!github.event.action"
+        run: tool/scripts/regrade run >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
       - if: always() && !github.event.issue && steps.block.outputs.blocked != 'true'
         run: tool/scripts/board run >>"$GITHUB_STEP_SUMMARY"

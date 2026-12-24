@@ -47,6 +47,7 @@ struct Case {
     work: Value,
     claims: Value,
     waiting: usize,
+    paths: &'static str,
 }
 
 impl Case {
@@ -67,6 +68,7 @@ impl Case {
             work: issue(),
             claims: json!([]),
             waiting: 0,
+            paths: "src/a.rs\n",
         }
     }
 
@@ -79,6 +81,7 @@ impl Case {
         write("9.run.json", run_facts().to_string());
         write("9.jobs.json", jobs().to_string());
         write("change.txt", subject(1, BASE, TREE));
+        write("change.paths", self.paths.into());
         write("work.json", json!([self.work]).to_string());
         write("claims.json", self.claims.to_string());
         write("branches.txt", String::new());
@@ -119,6 +122,10 @@ impl Case {
 #[test]
 fn a_run_on_an_issue_becomes_a_pull_request() {
     let (submission, body) = Case::new().submit().unwrap();
+    assert_eq!(
+        (&submission["pulls"], &submission["single"]),
+        (&json!(null), &json!(true))
+    );
     assert_eq!(submission["branch"], "donagent/3/issue-7-9");
     assert_eq!(submission["title"], "Fix empty input (skip ci)");
     assert_eq!(submission["base"], BASE);
@@ -211,6 +218,23 @@ fn a_claim_that_ended_only_matters_if_someone_else_has_one() {
     assert!(case.submit().is_ok());
     case.claims = claim(4);
     case.refuses("someone else has one now");
+}
+
+#[test]
+fn a_new_policy_judges_the_result_of_an_older_run() {
+    let mut case = Case::new();
+    case.policy.deny.push("src/a.rs".into());
+    case.refuses("agents may not change src/a.rs");
+    let mut case = Case::new();
+    case.policy.limits.lines = 1;
+    case.refuses("1 files and 2 lines");
+    let mut case = Case::new();
+    case.paths = "";
+    case.refuses("nobody could tell");
+    // The tests can run again on the pull request, without the quota of the contributor.
+    let mut case = Case::new();
+    case.policy.environment.test = "cargo test --all".into();
+    case.submit().unwrap();
 }
 
 #[test]

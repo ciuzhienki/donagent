@@ -38,6 +38,7 @@ patch=$(jq -r .change.patch "$directory/record.json")
 [[ $patch =~ ^[0-9a-f]{64}$ ]] || refuse 'its record names no change'
 fetch "donagent-change-$patch" change.patch >"$directory/change.patch" || refuse 'its change is gone'
 [[ $(sha256sum <"$directory/change.patch" | cut -d ' ' -f 1) == "$patch" ]] || refuse 'its change is not the one of the record'
+git apply --numstat -z "$directory/change.patch" | tr '\0' '\n' | cut -f 3- >"$proofs/change.paths" || refuse 'its change is no patch'
 # Only the contributor vouches for these words. Older runs did not save them.
 fetch "donagent-change-$patch" answer.md >"$directory/answer.md"
 

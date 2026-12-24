@@ -182,6 +182,14 @@ pub struct Workflow {
     pub sha: String,
 }
 
+/// The status with which a workflow of the project tells that it repeated the tests, on the last commit of a pull request.
+#[derive(Deserialize)]
+pub struct Repeated {
+    pub state: String,
+    /// It ends with the hash of the environment.
+    pub description: Option<String>,
+}
+
 /// The jobs of all attempts of a run, as GitHub lists them.
 #[derive(Deserialize)]
 pub struct Jobs {

@@ -112,6 +112,10 @@ fn only_known_steps_get_a_secret() {
     let workflows = read("contribute.yml") + &read("advise.yml");
     // Not even a mistake in a script can change something on GitHub from there.
     assert!(!read("advise.yml").contains(": write") && !read("duty.yml").contains(": write"));
+    // The job that runs a change again cannot write either. Another one reports the result.
+    let preflight = read("preflight.yml");
+    let (check, _) = preflight.split_once("\n  report:\n").unwrap();
+    assert!(!check.contains(": write") && check.contains("scripts/contribute/test"));
     for line in workflows.lines().filter(|line| line.contains("$KEY")) {
         assert!(
             line.contains("run: printf '%s' \"$KEY\" | env --unset KEY "),

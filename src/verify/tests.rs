@@ -10,6 +10,7 @@ use crate::{
 mod jobs;
 mod models;
 mod ordinary;
+mod stale;
 
 const COMMIT: &str = "cccccccccccccccccccccccccccccccccccccccc";
 const WORKFLOW_COMMIT: &str = "dddddddddddddddddddddddddddddddddddddddd";
@@ -24,7 +25,7 @@ pub fn record() -> Value {
             "tokens": 1200, "requests": 2, "refused": 0, "failed": 0, "unmetered": 0,
             "models": [{"requested": "gemini-4-neon", "served": "gemini-4-neon-001", "requests": 2, "input": 1000, "cached": 100, "output": 200, "reasoning": 50}],
         },
-        "tests": {"command": "cargo test", "image": "i", "passed": true}, "guest": false,
+        "tests": {"command": "cargo test", "image": policy().environment.image, "passed": true}, "guest": false,
         "run": {"repository_id": 5, "run_id": 9, "attempt": 1, "actor": "someone", "actor_id": 3, "workflow": WORKFLOW_COMMIT},
     })
 }
@@ -86,7 +87,14 @@ impl Case {
         case.write("pull.json", &pull());
         case.write("9.run.json", &run_facts());
         case.write("9.jobs.json", &jobs());
+        case.changes(COMMIT, "src/a.rs\n");
+        case.changes(&"e".repeat(40), "src/a.rs\n");
         case
+    }
+
+    /// Sets the files that a commit changes.
+    fn changes(&self, commit: &str, paths: &str) {
+        std::fs::write(self.home.path().join(format!("{commit}.paths")), paths).unwrap();
     }
 
     fn write(&self, name: &str, value: &Value) {

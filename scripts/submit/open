@@ -47,5 +47,22 @@ if ! new=$(gh api --method POST "repos/$project/pulls" -f "title=$(submission ti
   answer 'GitHub did not let the workflow open a pull request. A maintainer has to turn on "Allow GitHub Actions to create and approve pull requests" under Settings → Actions → General. Then ask again.'
   exit 1
 fi
+# Two submissions can pass the checks at the same time, so look again now that others can see this one. The first of them stays.
+problem=$(gh api --paginate "repos/$project/pulls?state=open&per_page=100" |
+  jq --raw-output --slurp --argjson new "$new" --argjson actor "$actor" --slurpfile submission "$directory/submission.json" '
+    $submission[0] as $asked
+    | [.[][] | select(.number < $new) | select(
+        (.user.id == $actor and (.head.ref | startswith("donagent/issue-")))
+        or (.user.login == "github-actions[bot]" and .head.repo.id == .base.repo.id and (.head.ref | startswith("donagent/\($actor)/issue-"))))] as $own
+    | [$own[] | select($asked.single and (.head.ref | contains("/issue-\($asked.number)-"))) | .number] as $same
+    | if ($same | length) > 0 then "your pull request #\($same[0]) is open for this issue, so go on with that one"
+      elif $asked.pulls and ($own | length) >= $asked.pulls then "you have \($own | length) other open pull requests from agents here, and the limit is \($asked.pulls)"
+      else empty end')
+if [[ $problem ]]; then
+  gh api --method PATCH "repos/$project/pulls/$new" -f state=closed --silent
+  remote push --quiet --delete "$GITHUB_SERVER_URL/$project.git" "refs/heads/$branch"
+  answer "this run cannot have a pull request now: $problem."
+  exit 1
+fi
 answer "your run is now pull request #$new. A maintainer has to approve its checks. To answer a review, start a run with \`$new\` under \`work\`, and submit it there."
 echo "number=$new"

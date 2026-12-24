@@ -26,7 +26,7 @@ Before you add a feature, describe the maintenance problem that it solves in an 
 - `src/job.rs` has the rules for jobs, which a machine does instead of an agent. `scripts/contribute/compute` gets the answer, and all later steps are the same.
 - `src/pack.rs` turns the files that an agent left into a patch, `src/change.rs` names a change, and `src/record.rs` joins the facts of a run.
 - `src/guard.rs` looks for the key in everything that a run is about to publish.
-- `src/verify.rs` grades the evidence of a pull request, and `src/board.rs` writes the board.
+- `src/verify.rs` grades the evidence of a pull request. `src/verify/rules.rs` keeps the origin of a change apart from its fit to the policy of today. `scripts/regrade` does this for all open pull requests, and `scripts/preflight/` tries a policy or repeats tests. `src/submit.rs` checks what Submit may open, and `src/board.rs` writes the board.
 - `crates/relay` is the only program of Donagent inside the container. It connects a local port to the socket of the proxy. It has no dependencies and links into one static file, so it runs in any image.
 - `agents/` has the launch script, the fixed version, and the prompt of each agent. `scripts/contribute/` has the steps of a run, `scripts/intake` and `scripts/block` those of Intake, and `queries/` the GraphQL queries.
 
@@ -55,6 +55,7 @@ Run `mise run fmt` and `mise run ci` before you commit. When you change a rule, 
 ## Decisions
 
 - A claim is a comment of Intake with the time when it ends. Nothing has to run at that time, and no storage or extra permission is needed. A label or an assignment would stay until something removes it.
+- A grade compares the facts of a record with the policy of today, one by one. A hash of the whole policy would make all work outdated with each edit, even one of the board. Only the environment has a hash, since any part of it can change what the tests say.
 - There is no server. Trust comes from the machines, identities, and signatures of GitHub. GitHub deletes runs, artifacts, and statuses after a while, so what has to last goes into a comment on the pull request.
 - There are no signatures of our own for agents. The key of a contributor would prove who speaks, but not which model ran or how much it used. A known machine has a key for just that reason, as a maintainer trusts who speaks.
 - A record belongs to a tree of files, not to a commit. A new commit message does not break the evidence, and the pull request needs no pointer to it.

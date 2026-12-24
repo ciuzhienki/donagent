@@ -37,6 +37,8 @@ enum Command {
     },
     /// Check the policy of a repository, and print it as JSON
     Policy { file: PathBuf },
+    /// Print the policy and the hash of its environment, to test a change without an agent
+    Environment(policy::Tested),
     /// Choose the work for an agent or a job, and plan the run
     Plan(Box<gate::Options>),
     /// Decide whether a person can claim an issue, and print when the claim ends
@@ -84,6 +86,7 @@ async fn main() -> ExitCode {
         Command::Policy { file } => {
             policy::Policy::read(&file).map(|policy| println!("{}", serde_json::json!(policy)))
         }
+        Command::Environment(options) => policy::tested(&options),
         Command::Plan(options) => gate::run(&options),
         Command::Take(options) => gate::take(&options),
         Command::Holder(options) => claim::run(&options),

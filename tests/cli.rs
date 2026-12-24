@@ -194,6 +194,7 @@ fn a_change_goes_from_the_issue_to_the_graded_pull_request() {
     std::fs::write(home.join("9.run.json"), run.to_string()).unwrap();
     let jobs = json!({"total_count": 1, "jobs": [{"conclusion": "success", "runner_group_id": 0}]});
     std::fs::write(home.join("9.jobs.json"), jobs.to_string()).unwrap();
+    std::fs::write(home.join(format!("{commit}.paths")), "answer.txt\n").unwrap();
     works(
         home,
         &[

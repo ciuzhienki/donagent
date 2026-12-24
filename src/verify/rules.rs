@@ -1,8 +1,8 @@
-//! What speaks against a change whose origin is proven.
+//! What speaks against a change that has a proof: its origin, which never changes, and the policy, which may be another one than at the time of the run.
 use crate::{
-    job::{Machine, Signer},
+    job::{self, Machine, Signer},
     ledger::{ModelUse, Report},
-    policy::Policy,
+    policy::{Policy, denied},
     record::{Means, Record},
 };
 
@@ -20,8 +20,63 @@ pub fn same(requested: &str, served: &str) -> bool {
         && parts.all(|part| part == "preview" || number(part))
 }
 
-/// Reasons against a change whose origin is proven, in the pull request of a person.
-pub fn objections(policy: &Policy, person: Option<u64>, record: &Record) -> Vec<String> {
+/// The reasons against a change.
+#[derive(Default)]
+pub struct Verdict {
+    /// Why its origin is not to be trusted.
+    pub origin: Vec<String>,
+    /// Why it does not fit the policy of today.
+    pub policy: Vec<String>,
+    /// Whether the tests passed in another environment than that of today, and the hash of the latter. Tests can run again without a model.
+    pub stale: Option<String>,
+}
+
+impl Verdict {
+    pub fn count(&self) -> usize {
+        self.origin.len() + self.policy.len() + usize::from(self.stale.is_some())
+    }
+}
+
+/// Judges a change in the pull request of a person. The paths are those that it changes, as GitHub or Git says.
+pub fn judge(
+    policy: &Policy,
+    person: Option<u64>,
+    record: &Record,
+    paths: Option<&[String]>,
+) -> Verdict {
+    let mut against: Vec<_> = size(policy, record).into_iter().collect();
+    against.extend(closed(policy, record, paths));
+    match &record.means {
+        Means::Agent { usage, .. } => against.extend(models(policy, record.task.simple, usage)),
+        Means::Job {
+            job,
+            machine,
+            signer,
+            ..
+        } => against.extend(source(
+            policy,
+            record.run.actor_id,
+            job,
+            *machine,
+            signer.as_ref(),
+        )),
+    }
+    Verdict {
+        origin: origin(person, record),
+        policy: against,
+        stale: stale(policy, record),
+    }
+}
+
+/// The name of the job that a record is for, if it is for one.
+fn job(record: &Record) -> Option<&str> {
+    match &record.means {
+        Means::Agent { .. } => None,
+        Means::Job { job, .. } => Some(job),
+    }
+}
+
+fn origin(person: Option<u64>, record: &Record) -> Vec<String> {
     let mut reasons = Vec::new();
     if person != Some(record.run.actor_id) {
         reasons.push(format!(
@@ -36,24 +91,59 @@ pub fn objections(policy: &Policy, person: Option<u64>, record: &Record) -> Vec<
         reasons.push("the run followed rules of the contributor, not those of this project".into());
     }
     match &record.means {
-        Means::Agent { usage, .. } => reasons.extend(models(policy, record.task.simple, usage)),
-        Means::Job {
-            rehearsal: true, ..
-        } => reasons.push("the run was a rehearsal".into()),
-        Means::Job {
-            job,
-            machine,
-            signer,
-            ..
-        } => reasons.extend(source(
-            policy,
-            record.run.actor_id,
-            job,
-            *machine,
-            signer.as_ref(),
-        )),
+        Means::Agent { usage, .. } => {
+            if usage.simulated {
+                reasons.push("the run was a rehearsal without a real model".into());
+            }
+            if usage.models.is_empty() {
+                reasons.push("no answer of the provider named its model and its use".into());
+            }
+        }
+        Means::Job { rehearsal, .. } => {
+            if *rehearsal {
+                reasons.push("the run was a rehearsal".into());
+            }
+        }
     }
     reasons
+}
+
+/// The reason against the size of a change, if any.
+fn size(policy: &Policy, record: &Record) -> Option<String> {
+    let (change, limits) = (&record.change, policy.limits);
+    (change.files > limits.files || change.lines > limits.lines).then(|| {
+        format!(
+            "the change has {} files and {} lines, more than the limit of {} files and {} lines",
+            change.files, change.lines, limits.files, limits.lines
+        )
+    })
+}
+
+/// The reason against the paths of a change, if any.
+fn closed(policy: &Policy, record: &Record, paths: Option<&[String]>) -> Option<String> {
+    // The run counted a new name as two files.
+    let Some(paths) = paths.filter(|paths| paths.len() >= record.change.files) else {
+        return Some("nobody could tell which files the change has".into());
+    };
+    if let Some(path) = paths.iter().find(|path| denied(&policy.deny, path)) {
+        return Some(format!("agents may not change {path}"));
+    }
+    let job = policy.jobs.get(job(record)?)?;
+    let other = paths.iter().find(|path| !job::holds(&job.paths, path))?;
+    Some(format!("{other} is not among the paths of the job"))
+}
+
+/// The hash of the environment of today, if the tests ran in another one.
+fn stale(policy: &Policy, record: &Record) -> Option<String> {
+    // Without the job, there is a stronger reason against the change.
+    let environment = policy.environment(job(record))?;
+    let digest = environment.digest().ok()?;
+    let tests = &record.tests;
+    let same = match &tests.environment {
+        Some(known) => *known == digest,
+        None => tests.command == environment.test && tests.image == environment.image,
+    };
+    (!same).then_some(digest)
 }
 
 /// The reason against the machine that answered a job, if any. The policy may have dropped the machine since.
@@ -80,15 +170,9 @@ fn source(
 /// Reasons against the models of an agent.
 fn models(policy: &Policy, simple: bool, usage: &Report) -> Vec<String> {
     let mut reasons = Vec::new();
-    if usage.simulated {
-        reasons.push("the run was a rehearsal without a real model".into());
-    }
     if !policy.allows_provider(usage.provider) {
         let provider = usage.provider.name();
         reasons.push(format!("the provider {provider} is not accepted here"));
-    }
-    if usage.models.is_empty() {
-        reasons.push("no answer of the provider named its model and its use".into());
     }
     for ModelUse {
         requested, served, ..

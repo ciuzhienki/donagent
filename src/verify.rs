@@ -2,7 +2,7 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fmt::Write as _,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use anyhow::{Result, ensure};
@@ -19,9 +19,8 @@ mod proof;
 mod rules;
 
 pub use facts::Project;
-use facts::{Answer, Commit, Node, Parent, Pull, Target};
-pub use proof::{Proof, Search};
-pub use rules::objections;
+use facts::{Answer, Commit, Node, Parent, Pull, Repeated, Target};
+pub use proof::Search;
 
 #[derive(clap::Args)]
 pub struct Subjects {
@@ -40,7 +39,7 @@ pub struct Options {
     /// The answer of GitHub to queries/pull.graphql
     #[arg(long)]
     pull: PathBuf,
-    /// The directory with `COMMIT.attested.json` from `gh attestation verify`, or `COMMIT.RUN.ARTIFACT.record.json` and `RUN.run.json`, and with `RUN.jobs.json`
+    /// The directory with `COMMIT.attested.json` from `gh attestation verify`, or `COMMIT.RUN.ARTIFACT.record.json` and `RUN.run.json`, with `RUN.jobs.json`, with `COMMIT.paths`, the files that a commit changes, and with `tests.json`, the last status about repeated tests, if any
     #[arg(long)]
     proofs: PathBuf,
     /// A commit of the workflow to accept besides those of the policy: the one that the owner lets grade the work
@@ -114,6 +113,23 @@ pub fn cell(text: &str) -> String {
     format!("`{}`", text.replace('|', "\\|"))
 }
 
+/// Whether the tests passed again on the last commit, in the environment with this hash.
+fn repeated(proofs: &Path, digest: &str) -> Option<bool> {
+    let repeated: Repeated = read(&proofs.join("tests.json")).ok()?;
+    let known = repeated.description?.split(' ').next_back() == Some(digest);
+    known.then_some(repeated.state == "success")
+}
+
+/// Lists the reasons under one of the two questions.
+fn judged(question: &str, good: &str, bad: &str, reasons: &[String]) -> String {
+    let answer = if reasons.is_empty() { good } else { bad };
+    let mut text = format!("- **{question}:** {answer}\n");
+    for reason in reasons {
+        text += &format!("  - {}\n", cell(reason));
+    }
+    text
+}
+
 pub fn run(options: &Options) -> Result<()> {
     let mut policy = Policy::read(&options.policy)?;
     if let Some(workflow) = &options.workflow {
@@ -135,7 +151,7 @@ pub fn run(options: &Options) -> Result<()> {
     let (mut runs, mut places) = (BTreeMap::new(), HashMap::new());
     let (mut known, mut total) = (0, 0);
     let mut evidence = Evidence::Attested;
-    let mut reasons = Vec::new();
+    let (mut origin, mut against) = (Vec::new(), Vec::new());
     let commits = pull.commits.nodes.iter().map(|node| &node.commit);
     for commit in commits.filter(|commit| !joins(pull, commit)) {
         total += 1;
@@ -144,11 +160,11 @@ pub fn run(options: &Options) -> Result<()> {
         let found = change(&target, commit)
             .ok_or_else(Vec::new)
             .and_then(|text| search.best(&commit.oid, &text));
-        let proof = match found {
-            Ok(proof) => proof,
+        let (proof, verdict) = match found {
+            Ok(found) => found,
             Err(failed) => {
                 writeln!(table, "| `{short}` | none | | | | | | |")?;
-                reasons.extend(failed);
+                origin.extend(failed);
                 continue;
             }
         };
@@ -196,7 +212,17 @@ pub fn run(options: &Options) -> Result<()> {
                 )?;
             }
         }
-        reasons.extend(objections(&policy, person, &record));
+        origin.extend(verdict.origin);
+        against.extend(verdict.policy);
+        if let Some(digest) = verdict.stale {
+            match repeated(&options.proofs, &digest) {
+                Some(true) => {}
+                Some(false) => against.push("the tests failed when they ran again".into()),
+                None => against.push(
+                    "the policy has another environment now, so a maintainer has to repeat the tests with Preflight".into(),
+                ),
+            }
+        }
         let run = (record.run.run_id, record.run.attempt);
         let place = proof.link.strip_prefix("https://github.com/");
         if let Some((place, _)) = place.and_then(|place| place.split_once("/actions/")) {
@@ -249,7 +275,7 @@ pub fn run(options: &Options) -> Result<()> {
         tokens: tokens.fold(0, u64::saturating_add),
         passed: runs.values().all(|(_, record)| record.tests.passed),
     };
-    let claimed = known > 0 || !reasons.is_empty();
+    let claimed = known > 0 || !origin.is_empty();
     // Runs name their branches, and maintainers and Intake give the label.
     let agents = claimed
         || pull.head_ref_name.starts_with("donagent/")
@@ -259,42 +285,56 @@ pub fn run(options: &Options) -> Result<()> {
             .iter()
             .any(|label| label.name == policy.label);
     if agents && pull.commits.total_count != pull.commits.nodes.len() {
-        reasons.push("the pull request has too many commits to check".into());
+        origin.push("the pull request has too many commits to check".into());
     }
     if known < total && claimed && policy.evidence > Evidence::Reported {
-        reasons.push("not every commit has a record".into());
+        against.push("not every commit has a record".into());
     } else if agents && evidence < policy.evidence {
-        reasons.push(format!(
+        against.push(format!(
             "this repository asks for {} evidence",
             policy.evidence.name()
         ));
     }
     if known == 0 && !policy.ordinary {
-        reasons.push("this repository only takes work with a record of Donagent".into());
+        against.push("this repository only takes work with a record of Donagent".into());
     }
-    let description = match reasons.first() {
+    origin.dedup();
+    against.dedup();
+    let description = match origin.first().or(against.first()) {
         Some(reason) => format!("Not accepted: {reason}"),
         None if claimed => summary.to_string(),
         None => "No agent record, so review it like any other pull request".into(),
     };
     let description: String = description.chars().take(140).collect();
-    let state = if reasons.is_empty() {
-        "success"
-    } else {
-        "failure"
-    };
+    let good = origin.is_empty() && against.is_empty();
+    let state = if good { "success" } else { "failure" };
     let status =
         json!({"state": state, "context": "donagent/evidence", "description": description});
     let status = json!({"sha": pull.head_ref_oid, "claimed": claimed, "status": status});
+    // What a run did stays true under any later policy, so the board can still read it.
+    let first = if known > 0 && origin.is_empty() {
+        summary.to_string()
+    } else {
+        description
+    };
     let mut text = format!(
-        "{MARK}{description}\n{RUNS}{} -->\n\n{table}\n",
-        json!(sources)
+        "{MARK}{first}\n{RUNS}{} -->\n\n{table}\n{}{}",
+        json!(sources),
+        judged(
+            "Origin",
+            "proven as far as the table says",
+            "not to be trusted",
+            &origin
+        ),
+        judged(
+            "Policy",
+            "the change fits the rules of today",
+            "the change does not fit the rules of today",
+            &against
+        ),
     );
-    for reason in &reasons {
-        writeln!(text, "- {}", cell(reason))?;
-    }
     if known > 0 && evidence == Evidence::Reported {
-        text += "- No commit of the workflow is approved, so a changed workflow could have signed this.\n";
+        text += "\nNo commit of the workflow is approved, so a changed workflow could have signed this.\n";
     }
     text += "\nThis shows where the change comes from, not whether it is right.\n";
     std::fs::write(options.output.join("status.json"), status.to_string())?;

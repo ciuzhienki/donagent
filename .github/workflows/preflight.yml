@@ -1,0 +1,97 @@
+# Tries the rules of a project without an agent, a key, or a model: the policy, the image, the setup, and the tests. In the project itself, it can also repeat the tests of a pull request after the environment of the policy has changed. The guide in docs/preflight.md says more.
+name: Preflight
+run-name: Preflight${{ inputs.number && format(' of {0}', inputs.number) || '' }}${{ inputs.project && format(' for {0}', inputs.project) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs: &inputs
+      project:
+        description: "The project to try, as in owner/name; empty: this repository"
+        type: string
+      number:
+        description: "A pull request of this repository whose tests to repeat; empty: the default branch"
+        type: string
+      job:
+        description: "The job whose check to run; empty: the tests"
+        type: string
+  workflow_call:
+    inputs: *inputs
+
+permissions: {}
+
+concurrency:
+  group: donagent-preflight-${{ inputs.number || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # The change may be hostile, so this job can only read, and the tests have no network.
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      passed: ${{ steps.test.outputs.passed }}
+      head: ${{ steps.plan.outputs.head }}
+      digest: ${{ steps.plan.outputs.digest }}
+    steps:
+      - &source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+      - run: tool/scripts/contribute/build run/bin
+      - id: plan
+        run: tool/scripts/preflight/plan run >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ inputs.project }}
+          NUMBER: ${{ inputs.number }}
+          JOB: ${{ inputs.job }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.plan.outputs.project }}
+          ref: ${{ steps.plan.outputs.base }}
+          path: run/files
+          persist-credentials: false
+      - run: tool/scripts/contribute/prepare run
+      - run: tool/scripts/preflight/change run "$COMMIT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.plan.outputs.commit }}
+      - id: test
+        run: tool/scripts/contribute/test run >>"$GITHUB_OUTPUT"
+      - if: steps.test.outputs.passed != 'true'
+        run: echo '::error::The tests failed. The log of the step before shows why.' && exit 1
+      - run: echo 'The policy, the image, the setup, and the tests without network work.' >>"$GITHUB_STEP_SUMMARY"
+
+  report:
+    needs: check
+    if: always() && inputs.number && needs.check.outputs.passed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: read
+      attestations: read
+      statuses: write
+    steps:
+      - *source
+      - run: tool/scripts/contribute/build run/bin
+      - run: tool/scripts/preflight/report run "$NUMBER" >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ inputs.number }}
+          PASSED: ${{ needs.check.outputs.passed }}
+          HEAD: ${{ needs.check.outputs.head }}
+          DIGEST: ${{ needs.check.outputs.digest }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}

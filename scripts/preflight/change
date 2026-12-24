@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# usage: scripts/preflight/change DIRECTORY [COMMIT]
+# Checks that the setup in DIRECTORY/files left nothing that would become part of a change. Then it replaces the files with those of COMMIT of GITHUB_REPOSITORY, if any. They may be hostile, so nothing here runs them, and Git reads no settings of theirs.
+set -euo pipefail
+
+(($# == 1 || $# == 2)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$(realpath "$1") commit=${2:-}
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=$directory/base.git GIT_WORK_TREE=$directory/files
+cd "$directory/files"
+left=$(git -c core.fsmonitor=false status --porcelain)
+[[ -z $left ]] || {
+  printf 'donagent: the setup changes files that Git does not ignore, so they would become part of each change:\n%s\n' "$left" >&2
+  exit 1
+}
+[[ $commit ]] || exit 0
+git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$commit"
+git -c core.hooksPath=/dev/null read-tree -u --reset "$commit"

@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# usage: scripts/preflight/plan DIRECTORY
+# Reads the policy of PROJECT, or of this repository without one, and prints project=, base=, digest=, and commit= for later steps. DIRECTORY gets plan.json, with which the scripts of a contribution prepare and test. NUMBER is the pull request whose tests to repeat, if any, and only the project itself can do that. Then commit is the merge of it that GitHub made, and base the commit of the project below. JOB names the job whose check stands for the tests. All three come from the environment, as people type them into a form.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 here=$(dirname "$0")
+stop() {
+  echo "donagent: $*" >&2
+  exit 1
+}
+# shellcheck disable=SC2153 # PROJECT comes from the environment.
+project=${PROJECT#https://github.com/} project=${project%/} project=${project:-$GITHUB_REPOSITORY}
+[[ $project =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ && ! $project =~ /\.\.?$ ]] || stop 'name the project as in owner/name'
+[[ $NUMBER =~ ^([1-9][0-9]*)?$ ]] || stop 'name the pull request by its number'
+facts=$(gh api "repos/$project" --jq '"\(.full_name) \(.default_branch)"') || stop "there is no public repository $project"
+read -r project branch <<<"$facts"
+base=$(gh api "repos/$project/commits/$branch" --jq .sha)
+
+file() { gh api --header 'Accept: application/vnd.github.raw+json' "repos/$1/contents/$3?ref=$2" 2>"$directory/problem.txt"; }
+policy=$directory/donagent.toml own=true
+if ! file "$project" "$base" .github/donagent.toml >"$policy"; then
+  grep --quiet 'HTTP 404' "$directory/problem.txt" || stop "$(<"$directory/problem.txt")"
+  own=
+  file "$GITHUB_REPOSITORY" "$GITHUB_SHA" ".github/donagent/$project.toml" >"$policy" ||
+    stop "$project has no .github/donagent.toml on the branch $branch, and this repository has no .github/donagent/$project.toml"
+fi
+"$directory/bin/donagent" environment --policy "$policy" ${JOB:+"--job=$JOB"} >"$directory/plan.json"
+
+commit=
+if [[ $NUMBER ]]; then
+  [[ ${project,,} == "${GITHUB_REPOSITORY,,}" ]] || stop 'only the project itself can repeat the tests of a pull request'
+  # GitHub computes the merge only once somebody asks.
+  for _ in {1..20}; do
+    pull=$(gh api "repos/$project/pulls/$NUMBER")
+    [[ $(jq .mergeable <<<"$pull") == null && $(jq -r .state <<<"$pull") == open ]] || break
+    sleep 3
+  done
+  read -r state target mergeable commit head < <(jq -r '"\(.state) \(.base.ref) \(.mergeable) \(.merge_commit_sha) \(.head.sha)"' <<<"$pull")
+  [[ $state == open && $target == "$branch" ]] || stop "pull request $NUMBER is not open for the branch $branch"
+  [[ $mergeable == true ]] || stop "pull request $NUMBER has conflicts with the branch $branch"
+  read -r base second more < <(gh api "repos/$project/git/commits/$commit" --jq '[.parents[].sha] | join(" ")')
+  [[ $second == "$head" && -z $more ]] || stop "GitHub has no merge of the last commit of pull request $NUMBER yet, so try again"
+  echo "head=$head"
+elif [[ $own ]] && form=$(file "$GITHUB_REPOSITORY" "$GITHUB_SHA" .github/workflows/donagent.yml); then
+  # The version of the runs that people start here.
+  "$directory/bin/donagent" policy "$policy" >"$directory/policy.json"
+  pin=$(sed -n 's|.*uses:.*ciuzhienki/donagent/\.github/workflows/contribute\.yml@\([0-9a-f]\{40\}\).*|\1|p' <<<"$form")
+  [[ -z $pin ]] || "$here/../approved" "$project" "$base" "$pin" "$directory/policy.json"
+fi
+echo "project=$project"
+echo "base=$base"
+echo "commit=$commit"
+echo "digest=$(jq -r .digest "$directory/plan.json")"

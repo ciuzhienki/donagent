@@ -170,12 +170,23 @@ jobs:
       - if: needs.plan.outputs.provider
         run: tool/scripts/contribute/fetch run
       - id: hold
-        run: echo "name=$(run/bin/donagent marker "$(date --utc +%Y%m%d)" "$RUN" held "$(jq '.limits.tokens // 0' run/plan.json)")" >>"$GITHUB_OUTPUT"
+        # This job may last until the next day, which then has to know about it too, even if the machine stops before the job can say what it used.
+        run: |
+          held() { run/bin/donagent marker "$1" "$RUN" held "$(jq '.limits.tokens // 0' run/plan.json)"; }
+          day=$(date --utc +%Y%m%d) last=$(date --utc --date '+330 minutes' +%Y%m%d)
+          echo "name=$(held "$day")" >>"$GITHUB_OUTPUT"
+          [[ $last == "$day" ]] || echo "next=$(held "$last")" >>"$GITHUB_OUTPUT"
         env: &run
           RUN: ${{ github.run_id }}-${{ github.run_attempt }}-${{ fromJSON(needs.plan.outputs.plan).task.sha256 }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ steps.hold.outputs.name }}
+          path: run/plan.json
+          retention-days: 2
+      - if: steps.hold.outputs.next
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.hold.outputs.next }}
           path: run/plan.json
           retention-days: 2
       - if: inputs.rehearse

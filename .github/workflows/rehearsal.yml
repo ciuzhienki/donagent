@@ -3,7 +3,7 @@ name: Rehearsal
 
 on:
   pull_request:
-    paths: [".github/workflows/advise.yml", ".github/workflows/contribute.yml", ".github/workflows/rehearsal.yml", agents/**, crates/**, scripts/contribute/**, scripts/duty/**, scripts/rehearse, src/**, tests/**, Cargo.*]
+    paths: [".github/workflows/advise.yml", ".github/workflows/contribute.yml", ".github/workflows/preflight.yml", ".github/workflows/rehearsal.yml", agents/**, crates/**, scripts/contribute/**, scripts/duty/**, scripts/preflight/**, scripts/rehearse, src/**, tests/**, Cargo.*]
   workflow_dispatch:
     inputs:
       work:
@@ -74,6 +74,18 @@ jobs:
       effort: low
       tokens: 300000
       rehearse: true
+
+  # Without a number, it writes nothing, but GitHub wants all permissions that the file names.
+  preflight:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: read
+      attestations: read
+      statuses: write
+    uses: ./.github/workflows/preflight.yml
 
   look:
     permissions:

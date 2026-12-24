@@ -53,6 +53,14 @@ CARGO_HOME = "/home/agent/.cargo"
 
 Commands can only write to the project, to the home directory, and to `/tmp`, and only the first two last until the test. What `setup` leaves in the project has to be in `.gitignore`, or it becomes part of the change. The [guide for maintainers](maintainers.md#write-the-policy) lists all settings.
 
+### Try It without an Agent
+
+Before you offer any work, let [Preflight](preflight.md) try the policy. It needs no key and no model:
+
+1. Fork [Donagent](https://github.com/ciuzhienki/donagent), and enable the workflows under Actions in the fork.
+2. Open Actions → Preflight → Run workflow, and enter your project as `owner/name`.
+3. If the run succeeds, the policy, the image, the setup, and the tests work. If not, its log says which one to fix.
+
 ## 2. Offer Your First Issue
 
 1. Create the label `donagent` under Issues → Labels.
@@ -74,6 +82,9 @@ on:
     types: [opened, reopened, edited, synchronize, closed, labeled]
   issue_comment:
     types: [created, edited]
+  push:
+    branches: [main]
+    paths: [.github/donagent.toml, .github/workflows/intake.yml]
   workflow_dispatch:
 permissions: {}
 jobs:
@@ -87,6 +98,8 @@ jobs:
       statuses: write
     uses: ciuzhienki/donagent/.github/workflows/intake.yml@<commit>
 ```
+
+Write the name of your default branch under `push`. This trigger grades all open pull requests again when you change the policy or the version, so do not leave it out.
 
 Leave out `issue_comment` if you use no claims and Codex should not block anyone. Leave out `issues` if you do not check the text of issues and do not want to block people there.
 
@@ -112,10 +125,10 @@ This step lets a workflow push to your project, so read [what that means](submit
 | GitHub says that a nested job asks for a permission | Copy the `permissions` of the example completely |
 | `unknown field` | Your commit of Donagent is older than that setting, so use a newer one |
 | A run says that the project accepts only another commit | The contributor writes your commit in their `donagent.yml`, or you add theirs to `workflows` |
-| The tests fail before an agent changed anything | They need the network, or files outside the project and the home directory. Download those in `setup` |
+| Preflight fails, or the tests fail before an agent changed anything | They need the network, or files outside the project and the home directory. Download those in `setup` |
 
 ## Update or Remove Donagent
 
-**To update,** write the new commit in all your workflows at once. Add the old one to `workflows` in the policy until the pull requests with its records are merged.
+**To update,** write the new commit in all your workflows at once. In the same commit, add the old one to `workflows` in the policy until the pull requests with its records are merged. Intake then grades the open ones again.
 
 **To remove it,** follow the [README](../README.md#footprint-in-a-project).
