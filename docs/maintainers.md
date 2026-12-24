@@ -106,7 +106,7 @@ The comment answers two questions apart. **Origin** says whether the record is g
 
 Write your feedback in the pull request, and the contributor can let an agent go on with it. Each run leaves a record for its own commit. Commits by hand, and merges from the Update branch button, have none. With `evidence = "reported"`, the status then says how many commits have a record. With a higher grade, the whole pull request fails.
 
-A pull request that shows no sign of an agent passes by default, and its status says that it has no record. Donagent cannot tell if someone used an agent without saying so.
+A pull request that shows no sign of an agent passes by default. Intake leaves it alone, and only sets the status if a rule of the branch asks for it or if something is wrong. Donagent cannot tell if someone used an agent without saying so.
 
 The status only shows where a change comes from. You still decide whether it is right and wanted. The [guide to abuse](moderation.md) says how to use Codex for a first look without wasting your quota.
 

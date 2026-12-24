@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/regrade DIRECTORY|--hold
-# Grades all open pull requests of GITHUB_REPOSITORY again, since a grade is only true for the policy of its time. With --hold, it only makes each grade pending, which needs no program of Donagent, so that nothing old passes in the meantime. Where a new grade fails, that stays. BEFORE is the commit before the push to GITHUB_SHA that started this, if any. DIRECTORY/bin has the programs.
+# Grades all open pull requests of GITHUB_REPOSITORY again, since a grade is only true for the policy of its time. With --hold, it only makes each grade that is there pending, which needs no program of Donagent, so that nothing old passes in the meantime. Where a new grade fails, that stays. BEFORE is the commit before the push to GITHUB_SHA that started this, if any. DIRECTORY/bin has the programs.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -9,18 +9,26 @@ set -euo pipefail
 }
 project=$GITHUB_REPOSITORY here=$(dirname "$0")
 pulls=$(gh api --paginate "repos/$project/pulls?state=open&per_page=100" --jq '.[] | "\(.number) \(.head.sha)"')
-# With the same rules as before a push, only those need a new grade that count on repeated tests, which were for the branch below as it was, and those that still wait for one.
+same='' hold=''
 if [[ $pulls && ${BEFORE:-} =~ ^[0-9a-f]{40}$ && ! $BEFORE =~ ^0+$ ]] && old=$("$here/rules" "$BEFORE") && [[ $old == "$("$here/rules" "$GITHUB_SHA")" ]]; then
+  same=1
+fi
+[[ $1 != --hold ]] || hold=1
+# With the same rules as before a push, only those need a new grade that count on repeated tests, which were for the branch below as it was, and those that still wait for one. There is nothing to hold where no grade is.
+if [[ $pulls && $same$hold ]]; then
   some=
   while read -r number commit; do
     waits=$(gh api --paginate "repos/$project/commits/$commit/statuses?per_page=100" --jq '.[] | "\(.context) \(.state)"' |
-      awk '$1 == "donagent/tests" { found = 1 } $1 == "donagent/evidence" && !seen++ && $2 == "pending" { found = 1 } END { print found }')
+      awk -v same="$same" -v hold="$hold" '
+        $1 == "donagent/tests" { tests = 1 }
+        $1 == "donagent/evidence" && !grade { grade = $2 }
+        END { if ((!hold || grade) && (!same || tests || grade == "pending")) print 1 }')
     [[ -z $waits ]] || some+="$number $commit"$'\n'
   done <<<"$pulls"
   pulls=${some%$'\n'}
 fi
 [[ $pulls ]] || exit 0
-if [[ $1 == --hold ]]; then
+if [[ $hold ]]; then
   while read -r _ commit; do
     gh api --method POST "repos/$project/statuses/$commit" -f state=pending -f context=donagent/evidence -f description='The rules may have changed, so a new grade follows' \
       -f "target_url=$GITHUB_SERVER_URL/$project/actions/runs/$GITHUB_RUN_ID" --silent

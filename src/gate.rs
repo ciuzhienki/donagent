@@ -330,20 +330,29 @@ pub fn model<'a>(model: &'a str, policy: &Policy) -> Result<&'a str> {
     );
     ensure!(
         policy.allows_model(model, true),
-        "this repository does not accept {model}"
+        "this repository does not accept {model}, only {}",
+        policy.known_models().join(", ")
     );
     Ok(model)
+}
+
+/// Finds the provider that pays for an agent, if the project accepts it.
+pub fn provider(agent: Agent, wanted: Option<Provider>, policy: &Policy) -> Result<Provider> {
+    let provider = agent.provider(wanted)?;
+    let known: Vec<_> = policy.providers.iter().map(|known| known.name()).collect();
+    ensure!(
+        policy.allows_provider(provider),
+        "this repository does not accept the provider {}, only {}",
+        provider.name(),
+        known.join(", ")
+    );
+    Ok(provider)
 }
 
 /// Plans the use of an agent, whose prompt follows once the work is known.
 fn lend(options: &Options, policy: &Policy, model: &str, artifacts: &str) -> Result<Lent> {
     let agent = options.agent.context("name an agent or a job")?;
-    let provider = agent.provider(options.provider)?;
-    ensure!(
-        policy.allows_provider(provider),
-        "this repository does not accept the provider {}",
-        provider.name()
-    );
+    let provider = provider(agent, options.provider, policy)?;
     let spent = ledger::spent(artifacts.lines(), &options.day);
     let left = options.daily_tokens.saturating_sub(spent);
     let tokens = options.tokens.min(left);

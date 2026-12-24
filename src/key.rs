@@ -1,7 +1,7 @@
 //! Reads a key, and says why a provider may refuse it without showing any part of it, as others may read the log.
-use std::io::Read;
+use std::io::{Read, stdin};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 
 use crate::provider::Provider;
@@ -16,9 +16,22 @@ pub fn read(source: impl Read) -> Result<String> {
     let key: String = text.lines().map(str::trim).collect();
     ensure!(
         !key.is_empty() && key.bytes().all(|byte| byte.is_ascii_graphic()),
-        "the secret for this provider is empty or holds more than a key"
+        "the secret is empty or holds more than a key"
     );
     Ok(key)
+}
+
+/// Fails if there is no key, before a run prepares anything for it.
+pub fn check(provider: Provider) -> Result<()> {
+    let name = provider.name();
+    let key =
+        read(stdin()).with_context(|| format!("the environment donagent has no key for {name}"))?;
+    if let Some(start) = provider.start().filter(|start| !key.starts_with(start)) {
+        println!(
+            "::warning::The key for {name} does not start with {start}, as they do for this provider."
+        );
+    }
+    Ok(())
 }
 
 /// Repeats the plain words of the reason in a reply, and compares the key with others of its provider.

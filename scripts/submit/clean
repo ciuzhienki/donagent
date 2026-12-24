@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# usage: scripts/submit/clean
+# Deletes the branches that Submit made in GITHUB_REPOSITORY once their pull request is closed, so that they do not pile up. A branch with later commits stays, and so does one below another open pull request. GitHub keeps the commits, and the page of the pull request can restore the branch.
+set -euo pipefail
+
+(($# == 0)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+project=$GITHUB_REPOSITORY
+gh api --paginate "repos/$project/git/matching-refs/heads/donagent/" --jq '.[] | "\(.object.sha) \(.ref | ltrimstr("refs/heads/"))"' |
+  while read -r commit branch; do
+    [[ $branch =~ ^donagent/[0-9]+/issue-[0-9]+-[0-9]+$ ]] || continue
+    # Another run may have made the branch, and is about to open its pull request.
+    gh api "repos/$project/pulls?state=all&head=${project%/*}:$branch&per_page=100" |
+      jq --exit-status --arg commit "$commit" 'length > 0 and all(.state == "closed" and .head.sha == $commit and .user.login == "github-actions[bot]")' >/dev/null || continue
+    [[ $(gh api "repos/$project/pulls?state=open&base=$branch&per_page=1" --jq length) == 0 ]] || continue
+    gh api --method DELETE "repos/$project/git/refs/heads/$branch" --silent
+    echo "donagent: deleted the branch $branch, whose pull request is closed" >&2
+  done

@@ -287,6 +287,16 @@ impl Policy {
         self.providers.is_empty() || self.providers.contains(&provider)
     }
 
+    /// The models that may work here at all. Those for simple work come last.
+    pub fn known_models(&self) -> Vec<&str> {
+        let simple = self.simple.iter().flat_map(|simple| &simple.models);
+        self.models
+            .iter()
+            .chain(simple)
+            .map(String::as_str)
+            .collect()
+    }
+
     /// Whether a model may do the work, which is simple if it has the label for that.
     pub fn allows_model(&self, model: &str, simple: bool) -> bool {
         let model = common(model);

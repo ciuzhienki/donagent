@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/intake DIRECTORY NUMBER
-# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status donagent/evidence of the last commit and in a comment, and prints the comment. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. WORKFLOW_SHA is the commit of this workflow, whose records count too. It grades again if the policy, the branch below, or the repeated tests change in the meantime, and gives up if Intake has a new version. DIRECTORY/bin has the programs.
+# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status donagent/evidence of the last commit and in a comment, and prints the comment. A pull request without any sign of an agent gets neither, unless the rules of the branch below ask for the status. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. WORKFLOW_SHA is the commit of this workflow, whose records count too. It grades again if the policy, the branch below, or the repeated tests change in the meantime, and gives up if Intake has a new version. DIRECTORY/bin has the programs.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -39,9 +39,9 @@ facts() {
   main=$(gh api "repos/$project/commits/$branch" --jq .sha)
   "$here/rules" "$main"
   gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml?ref=$main" >"$directory/donagent.toml"
+  gh api --paginate --slurp "repos/$project/commits/$commit/statuses?per_page=100" | jq 'add // []' >"$directory/statuses.json"
   # Preflight may have repeated the tests on the last commit. Only a workflow of the project can write this status under this name.
-  gh api --paginate "repos/$project/commits/$commit/statuses?per_page=100" --jq '.[] | select(.context == "donagent/tests" and .creator.login == "github-actions[bot]")' |
-    jq --slurp '.[0] // empty' >"$proofs/tests.json"
+  jq 'map(select(.context == "donagent/tests" and .creator.login == "github-actions[bot]"))[0] // empty' "$directory/statuses.json" >"$proofs/tests.json"
   # The result is for one merge. Without a merge, as with conflicts, it does not count.
   if [[ -s $proofs/tests.json ]]; then
     merge=$(GIT_DIR=$directory/merge.git "$here/merge" "$main" "$commit") || merge=
@@ -51,16 +51,25 @@ facts() {
   echo "$merge"
 }
 status() { gh api --method POST "repos/$project/statuses/$commit" --input - --silent; }
+# Whether the status is due: it says something, someone waits for it, or it replaces another one.
+due() {
+  [[ $(jq .news "$directory/status.json") != false ]] ||
+    [[ $(jq 'any(.context == "donagent/evidence")' "$directory/statuses.json") != false ]] ||
+    [[ $("$here/required" "$(jq -r .data.repository.pullRequest.baseRefName "$directory/pull.json")") != false ]]
+}
 
-link=$GITHUB_SERVER_URL/$project/actions/runs/$GITHUB_RUN_ID
+link=$GITHUB_SERVER_URL/$project/actions/runs/$GITHUB_RUN_ID told=
 now=$(facts)
 "$here/rules" "$branch" "$WORKFLOW_SHA"
 while true; do
   "$directory/bin/donagent" verify --policy "$directory/donagent.toml" --pull "$directory/pull.json" --proofs "$proofs" --workflow "$WORKFLOW_SHA" --output "$directory"
-  jq --arg link "$link" '.status + {target_url: $link}' "$directory/status.json" | status
+  if [[ $told ]] || due; then
+    jq --arg link "$link" '.status + {target_url: $link}' "$directory/status.json" | status
+    told=1
+  fi
   # A run that began under older rules must not have the last word. If its own version is out of date, nobody knows whether the newer one was here before.
   "$here/rules" "$branch" "$WORKFLOW_SHA" || {
-    jq --null-input --arg link "$link" '{state: "pending", context: "donagent/evidence", description: "Intake has a new version, so start it again by hand", target_url: $link}' | status
+    [[ ! $told ]] || jq --null-input --arg link "$link" '{state: "pending", context: "donagent/evidence", description: "Intake has a new version, so start it again by hand", target_url: $link}' | status
     exit 1
   }
   before=$now now=$(facts)

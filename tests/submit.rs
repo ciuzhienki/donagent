@@ -5,14 +5,10 @@ use std::{
     process::{Command, Output},
 };
 
+use scripts::ready;
 use serde_json::{Value, json};
 
-/// Whether jq is there. The image in which agents work has none. Their changes cannot reach these scripts, and CI has it.
-fn ready() -> bool {
-    let found = Command::new("jq").arg("--version").output().is_ok();
-    assert!(found || std::env::var_os("CI").is_none(), "jq is missing");
-    found
-}
+mod scripts;
 
 /// Runs a script with a stand-in for the program of GitHub, which writes down each change.
 fn script(home: &Path, name: &str, arguments: &[&str], event: &Value) -> Output {
@@ -64,6 +60,85 @@ fn git(directory: &Path, arguments: &[&str]) -> String {
         .unwrap();
     assert!(output.status.success(), "{arguments:?}: {output:?}");
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+#[test]
+fn only_branches_of_closed_submissions_go() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let pull = |state: &str, commit: &str, login: &str| json!({"state": state, "head": {"sha": commit}, "user": {"login": login}});
+    let robot = "github-actions[bot]";
+    for (index, (branch, pulls, below, goes)) in [
+        (
+            "donagent/3/issue-7-9",
+            json!([pull("closed", "a", robot)]),
+            0,
+            true,
+        ),
+        // It is still open, or was opened again for the same branch.
+        (
+            "donagent/3/issue-7-9",
+            json!([pull("open", "a", robot)]),
+            0,
+            false,
+        ),
+        (
+            "donagent/3/issue-7-9",
+            json!([pull("closed", "a", robot), pull("open", "a", robot)]),
+            0,
+            false,
+        ),
+        // Someone pushed a commit since, or opened the pull request without Submit.
+        (
+            "donagent/3/issue-7-9",
+            json!([pull("closed", "b", robot)]),
+            0,
+            false,
+        ),
+        (
+            "donagent/3/issue-7-9",
+            json!([pull("closed", "a", "someone")]),
+            0,
+            false,
+        ),
+        // Another run is about to open it, and another pull request builds on it.
+        ("donagent/3/issue-7-9", json!([]), 0, false),
+        (
+            "donagent/3/issue-7-9",
+            json!([pull("closed", "a", robot)]),
+            1,
+            false,
+        ),
+        // Runs in the project itself name their branches like this.
+        (
+            "donagent/issue-7-9",
+            json!([pull("closed", "a", robot)]),
+            0,
+            false,
+        ),
+        (
+            "donagent/3/other",
+            json!([pull("closed", "a", robot)]),
+            0,
+            false,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let cases = format!(
+            "*matching-refs*) echo 'a {branch}' ;;\n*state=all*'head=example:{branch}'*) echo '{pulls}' ;;\n*state=open*'base={branch}'*) echo {below} ;;\n"
+        );
+        let output = scripts::script(home, "submit/clean", &[], &cases, &[]);
+        assert!(output.status.success(), "{index} {output:?}");
+        let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
+        let call = format!("--method DELETE repos/example/sample/git/refs/heads/{branch} ");
+        assert_eq!(calls.contains(&call), goes, "{index} {calls}");
+        assert_eq!(calls.is_empty(), !goes);
+    }
 }
 
 #[test]

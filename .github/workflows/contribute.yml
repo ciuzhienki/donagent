@@ -97,6 +97,13 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: tool
           persist-credentials: false
+      # A job for a machine needs no key.
+      - if: "!inputs.rehearse && inputs.agent != 'compute'"
+        run: tool/scripts/contribute/settings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The names of those that this job can read without the environment.
+          OPEN: ${{ secrets.gemini && 'gemini ' || '' }}${{ secrets.anthropic && 'anthropic ' || '' }}${{ secrets.claude-subscription && 'claude-subscription ' || '' }}${{ secrets.openai && 'openai ' || '' }}${{ secrets.openrouter && 'openrouter ' || '' }}${{ secrets.fork-token && 'fork-token' || '' }}
       - run: tool/scripts/contribute/build run/bin ${{ inputs.rehearse && '--stand-in' || '' }}
       - id: plan
         run: |
@@ -155,6 +162,12 @@ jobs:
         env:
           HASH: ${{ needs.plan.outputs.programs }}
           PLAN: ${{ needs.plan.outputs.plan }}
+      # Before the image and the setup, which can take minutes.
+      - if: needs.plan.outputs.provider
+        run: printf '%s' "$KEY" | env --unset KEY run/bin/donagent key "$(jq -r .provider run/plan.json)"
+        env: &key
+          # Each term asks for the provider, so that no key goes to another one if its own is missing.
+          KEY: ${{ inputs.rehearse && format('rehearsal-{0}', github.run_id) || needs.plan.outputs.provider == 'gemini' && secrets.gemini || needs.plan.outputs.provider == 'anthropic' && secrets.anthropic || needs.plan.outputs.provider == 'claude-subscription' && secrets.claude-subscription || needs.plan.outputs.provider == 'openai' && secrets.openai || needs.plan.outputs.provider == 'openrouter' && secrets.openrouter || '' }}
       - if: "!fromJSON(needs.plan.outputs.plan).submit && fromJSON(needs.plan.outputs.plan).fork != github.repository"
         run: tool/scripts/contribute/reach run
         env:
@@ -194,9 +207,7 @@ jobs:
       - id: agent
         if: needs.plan.outputs.provider
         run: printf '%s' "$KEY" | env --unset KEY tool/scripts/contribute/agent run ${{ inputs.rehearse && '4190' || '' }}
-        env: &key
-          # Each term asks for the provider, so that no key goes to another one if its own is missing.
-          KEY: ${{ inputs.rehearse && format('rehearsal-{0}', github.run_id) || needs.plan.outputs.provider == 'gemini' && secrets.gemini || needs.plan.outputs.provider == 'anthropic' && secrets.anthropic || needs.plan.outputs.provider == 'claude-subscription' && secrets.claude-subscription || needs.plan.outputs.provider == 'openai' && secrets.openai || needs.plan.outputs.provider == 'openrouter' && secrets.openrouter || '' }}
+        env: *key
       # A job needs no key. Its command has no network either.
       - id: compute
         if: "!needs.plan.outputs.provider"
@@ -302,13 +313,34 @@ jobs:
       - if: needs.test.outputs.passed != 'true'
         run: echo '::error::The tests failed, so nothing is published. The log of the job for tests shows why.' && exit 1
 
+  # The change goes to another repository, or the project opens the pull request itself. Either way, nothing here has to change this repository.
   publish:
     needs: [plan, agent, test, record]
-    if: needs.test.outputs.passed == 'true' && !inputs.rehearse
+    if: needs.test.outputs.passed == 'true' && !inputs.rehearse && (fromJSON(needs.plan.outputs.plan).submit || fromJSON(needs.plan.outputs.plan).fork != github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Only the token for another repository needs the environment, and then a person can read the change before they approve.
-    environment: ${{ !fromJSON(needs.plan.outputs.plan).submit && fromJSON(needs.plan.outputs.plan).fork != github.repository && 'donagent' || '' }}
+    environment: ${{ !fromJSON(needs.plan.outputs.plan).submit && 'donagent' || '' }}
+    permissions:
+      contents: read
+    steps:
+      - *source
+      - *change
+      - *patch
+      - *base
+      - &apply
+        run: mv run/files/.git run/base.git && tool/scripts/contribute/apply run
+      - run: tool/scripts/contribute/publish run >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ !fromJSON(needs.plan.outputs.plan).submit && secrets.fork-token || github.token }}
+          PROOF: ${{ needs.record.outputs.proof }}
+
+  # The only job that can write to this repository, for a run in a fork of the project or in the project itself.
+  push:
+    needs: [plan, agent, test, record]
+    if: needs.test.outputs.passed == 'true' && !inputs.rehearse && !fromJSON(needs.plan.outputs.plan).submit && fromJSON(needs.plan.outputs.plan).fork == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -316,8 +348,8 @@ jobs:
       - *change
       - *patch
       - *base
-      - run: mv run/files/.git run/base.git && tool/scripts/contribute/apply run
+      - *apply
       - run: tool/scripts/contribute/publish run >>"$GITHUB_STEP_SUMMARY"
         env:
-          GH_TOKEN: ${{ !fromJSON(needs.plan.outputs.plan).submit && fromJSON(needs.plan.outputs.plan).fork != github.repository && secrets.fork-token || github.token }}
+          GH_TOKEN: ${{ github.token }}
           PROOF: ${{ needs.record.outputs.proof }}

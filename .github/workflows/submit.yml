@@ -92,6 +92,11 @@ jobs:
         run: tool/scripts/submit/open run >>"$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
+      # What this leaves behind does not matter for the new pull request.
+      - continue-on-error: true
+        run: tool/scripts/submit/clean
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   # GitHub starts no Intake for what a workflow opened.
   grade:

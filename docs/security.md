@@ -26,7 +26,7 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Agent, or an issue that misleads it | Steal the key, spend too much, or send data out | The container has no network and no privileges. The proxy is the only way out, and it limits the address, the requests, the model, the fields, the kinds of content, and the total use |
 | Agent | Attack the machine that reads its files | A Git repository that the agent never saw computes the change. Links, submodules, hidden characters, likely credentials, and closed paths are refused |
 | Agent | Send data out through the tests | `setup` has network access but runs before the change is there. The tests have the change but no network, so a change cannot add a dependency |
-| Agent | Write to other repositories with the token for the push | Only the steps that check the access and push the change get the token, and they run no code from the agent. The token covers chosen repositories and only their contents, and a person approves the push |
+| Agent | Write to other repositories with the token for the push | Only the steps that check the access and push the change get the token, and they run no code from the agent. The token covers chosen repositories and only their contents, and a person approves the push. The token of GitHub for the run can only write in the one job that pushes to the same repository |
 | Project | Change its workflow to read the keys of contributors | The keys are in an environment that asks the contributor first, as the [guide for contributors](contributors.md) explains |
 | Anyone | Wear out maintainers and reviewers with useless work | GitHub limits open pull requests, Intake keeps out blocked people before it checks anything, and people decide when a cloud review runs. See the [guide to abuse](moderation.md) |
 | Anyone | Talk Codex into blocking someone else | Codex can only block the author of the pull request that it reviews, and nobody with write access or merged work. Removing a label lifts the block |
@@ -41,6 +41,7 @@ No step needs a person to look for keys. These checks run on their own:
 | --- | --- |
 | Before each commit, and in CI | `gitleaks` looks for credentials in the staged changes, and then in the whole history |
 | In each test run | A test lists every step of a workflow that gets a secret, and fails if there is a new one. Another one lets an agent print the key, and expects that the log does not show it |
+| Before each run | The environment `donagent` has to ask a person, no key may be outside of it, and the token for the push has to be a fine-grained one |
 | In each rehearsal | A hostile script looks for a test key in the environment, the processes, and the files that it can reach |
 | At the end of each run | The real key is compared with the logs, the answer, the count of tokens, and the change before any of them is published |
 | In each change of an agent | A change that adds something like a credential is refused, whoever it belongs to |

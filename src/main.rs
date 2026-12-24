@@ -60,6 +60,8 @@ enum Command {
     Advise(duty::Advise),
     /// Make the last message of an agent fit to be read on GitHub
     Advice(duty::Advice),
+    /// Fail if standard input holds no key for a provider
+    Key { provider: provider::Provider },
     /// Hold an API key, read from standard input, and forward the requests of an agent within a budget
     Proxy(proxy::Options),
     /// Name the artifact that tells what a run may use or has used
@@ -109,6 +111,7 @@ async fn main() -> ExitCode {
         Command::Look(options) => duty::look(&options),
         Command::Advise(options) => duty::advise(&options),
         Command::Advice(options) => duty::advice(&options),
+        Command::Key { provider } => key::check(provider),
         Command::Proxy(options) => proxy::run(options).await,
         Command::Marker(marker) => {
             println!("{marker}");

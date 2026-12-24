@@ -106,7 +106,7 @@ Leave out `issue_comment` if you use no claims and Codex should not block anyone
 
 Then start Intake once by hand under Actions. If it succeeds, the policy is valid, and the summary shows an empty board. To keep the board in an issue, create one and write its number in the policy, as in `board = 12`.
 
-To enforce the evidence, require the check `donagent/evidence` in the rules of the default branch. Do this last, once you have seen it on a pull request.
+To enforce the evidence, require the check `donagent/evidence` in the rules of the default branch. Do this last, once you have seen it on the pull request of an agent. Then start Intake by hand once more, since other pull requests only get this status while a rule asks for it.
 
 ## 4. Take Pull Requests without Forks
 

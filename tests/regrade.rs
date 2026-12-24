@@ -10,13 +10,14 @@ fn every_open_pull_request_gets_a_new_grade() {
     }
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
-    let list = "*pulls?state=open*) printf '7 a\\n8 b\\n' ;;\n";
+    // The last one has no grade, as nothing shows an agent and nobody asks for the status.
+    let list = "*pulls?state=open*) printf '7 a\\n8 b\\n9 c\\n' ;;\n*commits/c/statuses*) echo 'ci/other success' ;;\n*commits/*/statuses*) echo 'donagent/evidence success' ;;\n";
     let held = script(home, "regrade", &["--hold"], list, &[]);
     assert!(held.status.success(), "{held:?}");
     let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
-    for commit in ["a", "b"] {
+    for (commit, expected) in [("a", true), ("b", true), ("c", false)] {
         let call = format!("statuses/{commit} -f state=pending -f context=donagent/evidence");
-        assert!(calls.contains(&call), "{calls}");
+        assert_eq!(calls.contains(&call), expected, "{calls}");
     }
 
     // One without a new grade does not keep the others from theirs, and the run fails.
@@ -24,7 +25,7 @@ fn every_open_pull_request_gets_a_new_grade() {
     let graded = script(home, "regrade", &["run"], list, &[]);
     assert!(!graded.status.success());
     let error = String::from_utf8(graded.stderr).unwrap();
-    assert!(error.contains("no new grade for 7 8"), "{error}");
+    assert!(error.contains("no new grade for 7 8 9"), "{error}");
 
     let none = "*pulls?state=open*) ;;\n";
     assert!(
@@ -117,6 +118,74 @@ fn a_grade_under_an_older_policy_is_replaced() {
 }
 
 #[test]
+fn an_ordinary_pull_request_gets_a_status_only_if_someone_waits_for_it() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    std::fs::create_dir_all(home.join("run/bin")).unwrap();
+    std::os::unix::fs::symlink(
+        env!("CARGO_BIN_EXE_donagent"),
+        home.join("run/bin/donagent"),
+    )
+    .unwrap();
+    let policy = format!(
+        "[environment]\nimage = \"a@sha256:{}\"\ntest = \"true\"\n",
+        "a".repeat(64)
+    );
+    std::fs::write(home.join("policy.toml"), &policy).unwrap();
+    let grade = |branch: &str, rules: &str, classic: &str, statuses: &str| {
+        let pull = serde_json::json!({"data": {"repository": {"databaseId": 1, "visibility": "PUBLIC", "defaultBranchRef": {"name": "main"}, "pullRequest": {
+            "headRefOid": HEAD, "headRefName": branch, "baseRefName": "next/one", "labels": {"nodes": []}, "author": {"databaseId": 3},
+            "commits": {"totalCount": 1, "nodes": [{"commit": {"oid": HEAD, "tree": {"oid": "t"}, "parents": {"nodes": [{"oid": "b", "tree": {"oid": "s"}}]}}}]},
+        }}}});
+        std::fs::write(home.join("pull.json"), pull.to_string()).unwrap();
+        std::fs::write(home.join("statuses.json"), statuses).unwrap();
+        let cases = format!(
+            "*graphql*) cat pull.json ;;\n*commits/main*) echo m ;;\n*donagent.toml*--jq*) cksum <policy.toml ;;\n*donagent.toml*) cat policy.toml ;;\n*comments*) echo '[]' ;;\n*--input*) cat >>calls.txt ;;\n*/statuses?*) cat statuses.json ;;\n*rules/branches/next%2Fone*) {rules} ;;\n*branches/next%2Fone*) {classic} ;;\n"
+        );
+        let output = script(
+            home,
+            "intake",
+            &["run", "7"],
+            &cases,
+            &[("WORKFLOW_SHA", HEAD)],
+        );
+        assert!(output.status.success(), "{output:?}");
+        std::fs::read_to_string(home.join("calls.txt")).unwrap()
+    };
+    let old = r#"[[{"context": "ci/other", "state": "success", "creator": {"login": "x"}}], [{"context": "donagent/evidence", "state": "pending", "creator": {"login": "github-actions[bot]"}}]]"#;
+    for (branch, rules, classic, statuses, expected) in [
+        ("topic", ":", ":", "[[]]", ""),
+        (
+            "topic",
+            "echo check",
+            "echo donagent/evidence-2",
+            "[[]]",
+            "",
+        ),
+        ("topic", "echo donagent/evidence", ":", "[[]]", "success"),
+        ("topic", ":", "echo donagent/evidence", "[[]]", "success"),
+        // Nobody knows, or an older status would be wrong now.
+        ("topic", "exit 1", ":", "[[]]", "success"),
+        ("topic", ":", "exit 1", "[[]]", "success"),
+        ("topic", ":", ":", old, "success"),
+        // The name of the branch is a sign of an agent.
+        ("donagent/issue-1-2", ":", ":", "[[]]", "success"),
+    ] {
+        let calls = grade(branch, rules, classic, statuses);
+        assert_eq!(calls.contains("\"state\""), !expected.is_empty(), "{calls}");
+        assert!(
+            calls.contains(expected),
+            "{branch} {rules} {classic} {calls}"
+        );
+        // It has no record, so there is nothing to say in a comment.
+        assert!(!calls.contains("/comments") && !calls.contains("/labels"));
+    }
+}
+
+#[test]
 fn a_push_without_new_rules_only_concerns_repeated_tests() {
     if !ready() {
         return;
@@ -125,26 +194,32 @@ fn a_push_without_new_rules_only_concerns_repeated_tests() {
     let home = home.path();
     let cases = |rules: &str| {
         format!(
-            "*pulls?state=open*) printf '7 a\\n8 b\\n9 c\\n' ;;\n{rules}*donagent.toml*) echo p ;;\n*commits/a/statuses*) echo 'donagent/tests success' ;;\n*commits/b/statuses*) echo 'donagent/evidence success'; echo 'donagent/evidence pending' ;;\n*commits/c/statuses*) echo 'donagent/evidence pending' ;;\n"
+            "*pulls?state=open*) printf '7 a\\n8 b\\n9 c\\n10 d\\n' ;;\n{rules}*donagent.toml*) echo p ;;\n*commits/a/statuses*) echo 'donagent/tests success'; echo 'donagent/evidence success' ;;\n*commits/b/statuses*) echo 'donagent/evidence success'; echo 'donagent/evidence pending' ;;\n*commits/c/statuses*) echo 'donagent/evidence pending' ;;\n*commits/d/statuses*) echo 'donagent/tests success' ;;\n"
         )
     };
     let before = "d".repeat(40);
     let new = format!("*donagent.toml?ref={before}*) echo q ;;\n");
     let zero = "0".repeat(40);
-    for (rules, before, expected) in [
-        ("", before.as_str(), "ac"),
-        (&new, &before, "abc"),
-        ("", "", "abc"),
-        ("", &zero, "abc"),
+    for (run, rules, before, expected, graded) in [
+        ("1", "", before.as_str(), "ac", "7 9 10"),
+        ("2", &new, &before, "abc", "7 8 9 10"),
+        ("3", "", "", "abc", "7 8 9 10"),
+        ("4", "", &zero, "abc", "7 8 9 10"),
     ] {
         let facts = [("BEFORE", before)];
         let output = script(home, "regrade", &["--hold"], &cases(rules), &facts);
         assert!(output.status.success(), "{output:?}");
         let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
-        for commit in ["a", "b", "c"] {
+        for commit in ["a", "b", "c", "d"] {
             let held = calls.contains(&format!("statuses/{commit} -f state=pending"));
             assert_eq!(held, expected.contains(commit), "{before} {commit} {calls}");
         }
+        // One whose tests were repeated needs a new look even without a grade.
+        std::fs::create_dir_all(home.join(run).join("bin")).unwrap();
+        let output = script(home, "regrade", &[run], &cases(rules), &facts);
+        let error = String::from_utf8(output.stderr).unwrap();
+        let expected = format!("no new grade for {graded}, so");
+        assert!(error.contains(&expected), "{before} {error}");
     }
 }
 

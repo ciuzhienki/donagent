@@ -98,6 +98,8 @@ fn only_known_steps_get_a_secret() {
             // The proxy and the check of its outputs, the push, and the check that the push can work.
             "contribute.yml GH_TOKEN",
             "contribute.yml KEY",
+            // Only the names of those that lie outside of the environment.
+            "contribute.yml OPEN",
             "contribute.yml TOKEN",
             // What the form hands to the workflow.
             "donagent.yml anthropic",

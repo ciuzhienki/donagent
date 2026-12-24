@@ -230,12 +230,7 @@ pub fn advise(options: &Advise) -> Result<()> {
         "the policy does not allow this, so set `{name} = true` under `[duty]` first"
     );
     ensure!(hex(&options.base, 40), "the base is no commit");
-    let provider = options.agent.provider(options.provider)?;
-    ensure!(
-        policy.allows_provider(provider),
-        "this repository does not accept the provider {}",
-        provider.name()
-    );
+    let provider = gate::provider(options.agent, options.provider, &policy)?;
     let model = gate::model(&options.model, &policy)?;
     let item: Item = read(&options.item)?;
     let body = text::clean(item.body.as_deref().unwrap_or_default());

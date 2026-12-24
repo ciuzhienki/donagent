@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/settings
+# Checks that GITHUB_REPOSITORY asks a person before a run gets a key: the environment donagent needs a required reviewer, and no key may be outside of it, where every other workflow could read it. OPEN names the secrets that a job without the environment can read. This needs no program of Donagent, so that a mistake costs no time. On most plans, GitHub has no required reviewers for private repositories, so there it only warns.
+set -euo pipefail
+
+(($# == 0)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+private=$(jq -r .repository.private "$GITHUB_EVENT_PATH")
+wrong() {
+  if [[ $private == true ]]; then
+    echo "::warning::$1"
+  else
+    echo "::error::$1 The guide has the steps: https://github.com/ciuzhienki/donagent/blob/main/docs/contributors.md#setup"
+    exit 1
+  fi
+}
+[[ -z ${OPEN:-} ]] || wrong "Every workflow of $GITHUB_REPOSITORY can read these secrets: $OPEN. Move them to the environment donagent, which asks you first."
+if ! environment=$(gh api "repos/$GITHUB_REPOSITORY/environments/donagent" 2>&1); then
+  if [[ $environment == *'HTTP 404'* ]]; then
+    wrong "$GITHUB_REPOSITORY has no environment donagent, so nobody would have to approve the use of a key. Create it, and make yourself a required reviewer."
+  else
+    wrong "GitHub does not tell how the environment donagent is protected: ${environment//$'\n'/ }."
+  fi
+elif [[ $(jq '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length' <<<"$environment") == 0 ]]; then
+  wrong 'The environment donagent has no required reviewer, so a run would use a key before anyone has seen its plan. Make yourself one.'
+elif [[ $(jq .deployment_branch_policy <<<"$environment") == null ]]; then
+  echo '::warning::Workflows on any branch can ask for the environment donagent. Allow only the default branch.'
+fi

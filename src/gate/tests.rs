@@ -205,7 +205,10 @@ fn a_job_needs_an_issue_of_its_own() {
 fn a_run_outside_the_rules_is_not_planned() {
     type Change = fn(&mut Options);
     let cases: [(Change, &str); 10] = [
-        (|o| o.model = "gemini-3.8-flash".into(), "does not accept"),
+        (
+            |o| o.model = "gemini-3.8-flash".into(),
+            "does not accept gemini-3.8-flash, only gemini-4-*, gpt-5.5-codex",
+        ),
         (|o| o.model = "--help".into(), "no name"),
         (|o| o.model = "z/m:Online:free".into(), "searches the web"),
         (|o| o.base = "main".into(), "no commit"),
@@ -216,7 +219,7 @@ fn a_run_outside_the_rules_is_not_planned() {
                 let rules = rules.replace("providers = []", "providers = [\"openrouter\"]");
                 std::fs::write(&o.policy, rules).unwrap();
             },
-            "does not accept the provider gemini",
+            "does not accept the provider gemini, only openrouter",
         ),
         (|o| o.tokens = 100, "needs 20000"),
         (|o| o.daily_tokens = 410_000, "10000 tokens are left"),

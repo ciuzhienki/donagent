@@ -33,7 +33,7 @@ Only people who can write to the project can start the workflow, and it only sta
 
    `tokens` is the most that one piece of advice can use. The policy also limits the `models` and the `providers`.
 
-2. Store a key in the environment `donagent` of the project, under the [names for contributors](contributors.md#setup). Make yourself a required reviewer there, so that nothing uses the key before you agree. With a Claude subscription, a run leaves half of each limit of your plan unused.
+2. Store a key in the environment `donagent` of the project, under the [names for contributors](contributors.md#setup). Make yourself a required reviewer there, so that nothing uses the key before you agree. In a public project, the workflow stops without one. With a Claude subscription, a run leaves half of each limit of your plan unused.
 
 3. To post the advice, also add this job to `duty.yml`. Without it, the setting `comment` does nothing, since the other jobs can only read.
 

@@ -93,6 +93,10 @@ jobs:
       comment: ${{ steps.advice.outputs.comment }}
     steps:
       - *source
+      - if: "!inputs.rehearse"
+        run: tool/scripts/contribute/settings
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: tool/scripts/contribute/build run/bin ${{ inputs.rehearse && '--stand-in' || '' }}
       - id: plan
         run: |

@@ -337,7 +337,10 @@ pub fn run(options: &Options) -> Result<()> {
     let state = if good { "success" } else { "failure" };
     let status =
         json!({"state": state, "context": "donagent/evidence", "description": description});
-    let status = json!({"sha": pull.head_ref_oid, "claimed": claimed, "status": status});
+    // An ordinary pull request that passes tells nobody anything, so it can go without a status.
+    let news = agents || !good;
+    let status =
+        json!({"sha": pull.head_ref_oid, "claimed": claimed, "news": news, "status": status});
     // What a run did stays true under any later policy, so the board can still read it.
     let first = if known > 0 && origin.is_empty() {
         summary.to_string()
