@@ -122,11 +122,11 @@ fn a_change_becomes_one_commit_on_a_new_branch() {
     git(&project, &["add", "--all"]);
     let tree = git(&project, &["write-tree"]);
 
-    let open = |name: &str, tree: &str, pulls: &str| {
+    let open = |name: &str, kind: &str, tree: &str, pulls: &str| {
         let directory = home.join(name);
         std::fs::create_dir(&directory).unwrap();
         let facts = json!({
-            "kind": "issue", "number": 7, "base": base, "tree": tree, "patch": "p",
+            "kind": kind, "number": 7, "base": base, "tree": tree, "patch": "p",
             "branch": format!("donagent/3/issue-7-{name}"), "title": "Fix `$(id)`", "message": "Words",
         });
         for (file, text) in [
@@ -144,7 +144,7 @@ fn a_change_becomes_one_commit_on_a_new_branch() {
         assert!(printed.is_empty() || output.status.success(), "{output:?}");
         (output.status.success(), printed, calls)
     };
-    let (good, printed, calls) = open("1", &tree, "12\n");
+    let (good, printed, calls) = open("1", "issue", &tree, "12\n");
     assert!(good && printed == "number=12\n", "{printed}");
     assert!(calls.contains("head=donagent/3/issue-7-1") && calls.contains("base=main"));
     let format = "--format=%P|%T|%an|%ae|%cn|%s";
@@ -153,7 +153,39 @@ fn a_change_becomes_one_commit_on_a_new_branch() {
     assert_eq!(commit, format!("{base}|{tree}|{person}|Fix `$(id)`"));
 
     // A patch that gives other files than the record says goes nowhere.
-    let (good, _, calls) = open("2", &base, "13\n");
+    let (good, _, calls) = open("2", "issue", &base, "13\n");
     assert!(!good && calls.is_empty(), "{calls}");
     assert!(git(&project, &["branch", "--list", "donagent/3/issue-7-2"]).is_empty());
+
+    // The change of a run on a pull request joins its branch, but only while nothing else has.
+    git(&project, &["branch", "donagent/3/issue-7-3", &base]);
+    let (good, printed, calls) = open("3", "pull", &tree, "");
+    assert!(good && printed == "number=7\n", "{printed}");
+    assert!(calls.contains("issues/7/comments") && !calls.contains("/pulls"));
+    let newer = git(&project, &["rev-parse", "donagent/3/issue-7-3"]);
+    assert_eq!(git(&project, &["rev-parse", &format!("{newer}^")]), base);
+    std::fs::remove_dir_all(home.join("3")).unwrap();
+    std::fs::write(project.join("a.txt"), "three\n").unwrap();
+    git(
+        &project,
+        &["checkout", "--quiet", "--force", "donagent/3/issue-7-3"],
+    );
+    git(
+        &project,
+        &[
+            "commit",
+            "--quiet",
+            "--no-verify",
+            "--allow-empty",
+            "-m",
+            "y",
+        ],
+    );
+    let newest = git(&project, &["rev-parse", "HEAD"]);
+    let (good, _, calls) = open("3", "pull", &tree, "");
+    assert!(!good && calls.contains("issues/7/comments"), "{calls}");
+    assert_eq!(
+        git(&project, &["rev-parse", "donagent/3/issue-7-3"]),
+        newest
+    );
 }
