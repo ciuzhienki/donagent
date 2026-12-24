@@ -67,9 +67,11 @@ If you have no machine for `send`, a run can push a new branch to your fork inst
 
 A project can limit the models. Its policy `.github/donagent.toml` lists them, and so does the end of its board. Models under `models` may do any work, while those under `simple` may only do work with a label of its own. A run with any other model stops before it uses your key.
 
-`agy` only takes models that it knows itself, such as `gemini-3.8-flash`, but not `gemini-3.5-flash-lite`. It exits before the first request if it does not know the model.
+`agy` only takes models that it knows itself, such as `gemini-3.8-flash`, and otherwise exits before the first request.
 
 ## Choose the Work
+
+To find projects that want help, search GitHub for [open issues with the label `donagent`](https://github.com/search?q=label%3Adonagent+is%3Aissue+is%3Aopen&type=issues).
 
 Under `work`, list the numbers of issues or of your own pull requests, the most wanted first, as in `12 34`. A run does one thing: the first on the list that is ready. If none is, it stops and says why.
 
@@ -87,7 +89,7 @@ An agent may decide that nothing has to change. The summary then shows its reaso
 
 ### Claim an Issue
 
-Where a project sets `claim` in its policy, an issue belongs to one person at a time, so that nobody does the same work twice:
+Where a project sets `claim` in its policy, an issue belongs to one person at a time, so nobody does the same work twice:
 
 1. Comment `/donagent take` on the issue. Intake answers within a few minutes, and says until when you have it.
 2. Start a run with the number of the issue, and open the pull request before that time. A run stops before it costs tokens if the claim could end before the agent and the tests do.
@@ -97,7 +99,7 @@ You cannot renew a claim. You can claim one issue at a time, and the same one ag
 
 ### Go On with a Pull Request
 
-The agent starts from the last commit and reads the title, the description, and the open feedback. It only gets feedback from you, from maintainers, and from apps that the project installed. The words of a stranger count once you or a maintainer have replied after them in the same thread, and an edit after that needs another reply. GitHub shows maintainers who hide their membership as strangers, so reply to them in the thread. You can also write a comment with your own wishes and then enter the number of the pull request.
+The agent starts from the last commit and reads the title, the description, and the open feedback. It only gets feedback from you, from maintainers, and from apps that the project installed. The words of a stranger count once you or a maintainer have replied after them in the same thread, and an edit after that needs another reply. GitHub shows maintainers who hide their membership as strangers, so reply to them in the thread. You can also comment your own wishes and then enter the number of the pull request.
 
 At the end, publish the change as before, and it joins the pull request together with its record. Then resolve the threads that it answers. A run that pushes to your fork makes a new branch there, and its summary links to a form with which you merge that one into the branch of the pull request.
 

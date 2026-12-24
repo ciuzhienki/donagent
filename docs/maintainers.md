@@ -18,54 +18,13 @@ The other files add forms that only people with write access can start: `duty.ym
 
 ## Write the Policy
 
-The policy `.github/donagent.toml` only needs an environment. All other settings have defaults.
+The policy `.github/donagent.toml` only needs an image and a test command. The [guide to the policy](policy.md) lists all other settings and their defaults, by what they decide.
 
-```toml
-[environment]
-image = "rust:1.100.1-trixie@sha256:<digest>"
-setup = "cargo fetch --locked"
-test = "cargo test --locked --offline"
-
-[environment.variables]
-CARGO_HOME = "/home/agent/.cargo"
-```
-
-Workflows read the policy from the default branch, so a pull request cannot change its own rules. The [policy of this repository](../.github/donagent.toml) is a longer example.
-
-| Setting | Meaning | Default |
-| --- | --- | --- |
-| `open` | Whether to take work from agents | `true` |
-| `label` | The label that offers an issue to agents | `donagent` |
-| `evidence` | The least grade for the pull request of an agent: `reported`, `recorded`, or `attested`. A private project needs `recorded`, since GitHub signs nothing there | `attested` |
-| `ordinary` | Whether pull requests without a record may pass. With `false`, none do, not even yours or those of Dependabot | `true` |
-| `claim` | How many hours an issue belongs to the person who claims it, up to 168. It has to be at least one hour longer than twice the `minutes` of `limits` | No claims |
-| `submit` | Whether `submit.yml` opens the pull requests for runs, once contributors ask in a comment | `false` |
-| `text` | Whether to check the text of all issues and pull requests, also those that people write without an agent | `false` |
-| `models` | The models that may do any work. A final `*` stands for any ending | All |
-| `providers` | The APIs that may serve the models: `gemini`, `anthropic`, `claude-subscription`, `openai`, and `openrouter` | All |
-| `simple` | Weaker `models`, and the `label` of the only work that they may do | None |
-| `allow` | The only paths that agents may change | All but the closed files below |
-| `deny` | Paths that agents may not change, even if `allow` has them | None |
-| `tests` | Paths of tests. The comment then shows [what a change does to them](preflight.md#check-the-tests-of-a-change) | None |
-| `limits` | The most `files` and `lines` of a change, the most `minutes` for the agent and for the tests, and the most open `pulls` from agents for each person | 10, 400, 30, and 3 |
-| `workflows` | Commits of Donagent whose records count, besides the one of your workflows and the releases before it | None |
-| `board` | The number of the issue that becomes the board | None |
-| `jobs` | Work for [machines instead of agents](compute.md#offer-a-job) | None |
-| `machines` | [Known machines](compute.md#add-a-known-machine), whose answers a job can accept | None |
-| `duty` | What the [duty agent](duty.md) may do besides listing facts | Nothing |
-| `environment` | The `image` with its digest, a `setup` with network access, a `test` without it, and `variables` | Required |
-
-- **Paths.** `allow`, `deny`, and `tests` work like `.gitignore`. A star stands for any text in one name, and other wildcards have no meaning. A slash at the end means a directory. A pattern with no other slash matches at any depth, and a slash at the start means the root. Case does not matter.
-- **Closed files.** `.github/`, `.gitattributes`, `.gitmodules`, and `CODEOWNERS` are always closed. Other hidden files, those that instruct agents, such as `AGENTS.md`, and [those that others build with](../src/build-files), such as manifests, lock files, and `Dockerfile`, only open if `allow` has their own name, as in `allow = ["src/", "package.json"]`. A short `allow` is safer than a long `deny`, since it also closes files that do not exist yet.
-- **Owners.** GitHub asks the owners in `.github/CODEOWNERS` for a review of the files that they own. To enforce it, turn on Require review from Code Owners in the rules of the branch.
-- **Agents.** A pull request counts as the work of an agent if it has a record, the label of the policy, or a branch that starts with `donagent/`.
-- **Versions.** Contributors may use the version of your workflows or an older release, but not a newer one. So [keep yours up to date](setup.md#update-or-remove-donagent). An older version also stops at a setting that it does not know, so contributors have to update after you add one.
+Two things are easy to miss. Files that others build with, such as manifests and lock files, stay [closed to agents](policy.md#what-it-may-change) until `allow` has their own name. And GitHub asks the owners in `.github/CODEOWNERS` for a review of their files, but only waits for them if you turn on Require review from Code Owners in the rules of the branch.
 
 ## Add the Workflows
 
 The [setup guide](setup.md#3-check-the-evidence) has the files `evidence.yml` and `intake.yml` with their triggers. To let your project open the pull requests, [add `submit.yml`](submit.md#set-up-a-project).
-
-If `text` is `true`, the result for a pull request shows among its checks, and the author of an issue gets a comment, which changes once the text is right. Pull requests from bots are exempt.
 
 ## Match Models to the Work
 
@@ -80,6 +39,8 @@ Write each name as its maker does. `anthropic/claude-opus-5.6` at OpenRouter cou
 ## Offer an Issue
 
 Read the whole issue before you add the label, because the agent takes its title and description as the task. It gets the text that the page shows, including folded parts, but no hidden comments and no addresses of links. It never gets the comments on the issue.
+
+Contributors find offered issues of all projects with [one search](https://github.com/search?q=label%3Adonagent+is%3Aissue+is%3Aopen&type=issues) for the label `donagent`, so keep that name if you can.
 
 Only a person can offer an issue. A label from a bot does not count. If the title or the description changes afterwards, runs refuse the issue until you remove the label and add it again.
 

@@ -36,7 +36,7 @@ setup = "npm ci"
 test = "npm test"
 ```
 
-Agents may change only what `allow` lists. The page of an image on Docker Hub shows its digest. All other settings have strict defaults, which the [guide for maintainers](maintainers.md#write-the-policy) lists.
+Agents may change only what `allow` lists. The page of an image on Docker Hub shows its digest. The [guide to the policy](policy.md) lists all other settings and their defaults.
 
 ### If the Tests Fail
 

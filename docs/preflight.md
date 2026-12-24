@@ -51,7 +51,7 @@ A test that passes with a change only proves something if it fails without it. T
 tests = ["tests/", "*.test.ts"]
 ```
 
-The patterns work like those of [`deny`](maintainers.md#write-the-policy). They only see whole files, so tests in the same file as the code, as in many Rust projects, do not count.
+The patterns work like those of [`deny`](policy.md#what-it-may-change). They only see whole files, so tests in the same file as the code, as in many Rust projects, do not count.
 
 The comment of Intake then lists the test files that a pull request adds, changes, or removes. It quotes lines that are gone from tests, and new lines with words such as `skip` or `ignore`. Lines that only moved do not count as gone.
 

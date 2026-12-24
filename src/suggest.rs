@@ -305,7 +305,7 @@ impl Project {
         }
 
         let mut text = format!(
-            "# What this project accepts from agents. The guide has all settings: https://github.com/ciuzhienki/donagent/blob/main/docs/maintainers.md#write-the-policy\n\n# The label that offers an issue to agents.\nlabel = \"donagent\"\n# Only work with a signature of GitHub passes.\nevidence = \"attested\"\n# The only paths that agents may change. Hidden files, and those that others build with, such as manifests, stay closed unless this has their own name.\nallow = [{}]\n",
+            "# What this project accepts from agents. The guide has all settings: https://github.com/ciuzhienki/donagent/blob/main/docs/policy.md\n\n# The label that offers an issue to agents.\nlabel = \"donagent\"\n# Only work with a signature of GitHub passes.\nevidence = \"attested\"\n# The only paths that agents may change. Hidden files, and those that others build with, such as manifests, stay closed unless this has their own name.\nallow = [{}]\n",
             list(&allow)
         );
         let tests = [tests, patterns(habit.tests)].concat();

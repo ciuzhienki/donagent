@@ -59,7 +59,7 @@ A signature proves where a change comes from, not that it is right, so every cha
 
 **To contribute**, set up a small repository for your runs and your key once, with one command or by hand. You can then help any public project. The [guide for contributors](docs/contributors.md) has the steps.
 
-**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, follow the [setup guide](docs/setup.md), which goes from one file to a full setup in small steps. [Preflight](docs/preflight.md) writes and tries the first rules, without an agent or a key. The [guide for maintainers](docs/maintainers.md) explains every choice.
+**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, follow the [setup guide](docs/setup.md) in small steps. [Preflight](docs/preflight.md) writes and tries the first rules, without an agent or a key. The [guide for maintainers](docs/maintainers.md) explains every choice, and the [guide to the policy](docs/policy.md) every setting.
 
 To see it work first, follow the [quick start](#quick-start). Contributors use two short scripts, which only need GitHub CLI and Git. Without them, everything can happen on the pages of GitHub, except that the token for a Claude subscription comes from running `claude setup-token` once.
 
