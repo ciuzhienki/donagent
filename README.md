@@ -78,7 +78,9 @@ Donagent works from outside. A run works on a copy in the account of the contrib
 | `workflows/preflight.yml` | Tries the policy and repeats tests, without a model | Adds a form that starts by hand. It sets a status on the pull request whose tests it repeats |
 | `workflows/donagent.yml` | Lets people start runs from a fork of the project | Adds a form that starts by hand |
 
-**To keep the footprint smallest,** add no file, and write your own commit message in a squash merge. **To remove Donagent,** first stop requiring its check, then delete the files, and forbid Actions to create pull requests again. Branches, comments, labels, and the board stay until you delete them.
+In a public project, a policy of GitHub Actions also has to [let pull requests start](docs/setup.md#let-pull-requests-start-it) `evidence.yml` or `intake.yml`.
+
+**To keep the footprint smallest,** add no file, and write your own commit message in a squash merge. **To remove Donagent,** first stop requiring its check, then delete the files and the policy of GitHub Actions, and forbid Actions to create pull requests again. Branches, comments, labels, and the board stay until you delete them.
 
 ## Usage
 
@@ -116,7 +118,7 @@ Any other API is refused. A project can narrow this down with `providers` and `m
 
 ### Lend a Machine
 
-Some work needs computing time and no agent. The policy describes it as a job, with a command that checks each answer on a clean machine of GitHub. An answer can come from a run in your account, which is free for public repositories, from a machine whose key a maintainer has added to the policy, or from any other if the job allows that. The [guide to jobs](docs/compute.md) has the details.
+Some work needs computing time and no agent. The policy describes it as a job, with a command that checks each answer on a clean machine of GitHub. A run in your account computes an answer, which is free for public repositories, or a machine of your own does if the job allows that. The [guide to jobs](docs/compute.md) has the details.
 
 ### Receive Contributions
 
@@ -127,7 +129,7 @@ Some work needs computing time and no agent. The policy describes it as a job, w
 
 ### See Who Contributes
 
-The board is an issue that Intake keeps up to date, like [ours](https://github.com/ciuzhienki/donagent/issues/1). It ranks people by their merged pull requests, and then by how many of those have a signed record for each commit. Tokens and computing time are shown but do not count. The names are accounts of GitHub, which do not prove who the person behind them is. [Create one](docs/maintainers.md#keep-a-board) for your project, or leave it out.
+The board is an issue that Intake keeps up to date, like [ours](https://github.com/ciuzhienki/donagent/issues/1). It ranks people by their merged pull requests, and then by how many of those have a signed record for each commit. Tokens and computing time are shown but do not count. [Create one](docs/maintainers.md#keep-a-board) for your project, or leave it out.
 
 ## Maintenance
 

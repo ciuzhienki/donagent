@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/preflight/explain DIRECTORY PROJECT
-# Prints in plain words what the policy in DIRECTORY/donagent.toml accepts from the agents that work on PROJECT, whose repository is in DIRECTORY/files, and what looks like a mistake there.
+# Prints in plain words what the policy in DIRECTORY/donagent.toml accepts from the agents that work on PROJECT, whose repository is in DIRECTORY/files, what looks like a mistake there, and whether pull requests start the check of their evidence.
 set -euo pipefail
 
 [[ $# == 2 ]] || {
@@ -15,3 +15,4 @@ if gh api --paginate "repos/$project/labels?per_page=100" --jq '.[].name' >"$dir
   facts+=(--labels "$directory/labels.txt")
 fi
 "$directory/bin/donagent" explain "$directory/donagent.toml" "${facts[@]}"
+"$(dirname "$0")/starts" "$project"

@@ -1,4 +1,4 @@
-//! Checks that the scripts and the workflows call the program with commands and options that it has, and send people to parts of the guides that are there. Nothing else notices a mistake where no test goes.
+//! Checks that the scripts and the workflows call the program with commands and options that it has, and send people to parts of the guides that are there, and that the guides agree with each other. Nothing else notices a mistake where no test goes.
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -166,4 +166,34 @@ fn every_link_to_a_guide_leads_there() {
         }
     }
     assert!(found > 5, "{found}");
+}
+
+#[test]
+fn the_policy_in_the_guide_allows_each_trigger() {
+    let guide = std::fs::read_to_string(format!("{ROOT}/docs/setup.md")).unwrap();
+    let (_, rest) = guide.split_once("--input - <<'END'\n").unwrap();
+    let policy: serde_json::Value =
+        serde_json::from_str(rest.split_once("\nEND\n").unwrap().0).unwrap();
+    let texts = |path: &str| -> BTreeSet<String> {
+        let list = policy.pointer(path).and_then(serde_json::Value::as_array);
+        let texts = list.unwrap().iter().map(|text| text.as_str().unwrap());
+        texts.map(str::to_owned).collect()
+    };
+    let (mut files, mut triggers) = (BTreeSet::new(), BTreeSet::new());
+    for part in guide.split("```yaml\n").skip(1) {
+        let example = part.split("```").next().unwrap();
+        let on = example.split_once("\non:\n");
+        let Some((_, on)) = on.filter(|(_, on)| on.contains("pull_request_target")) else {
+            continue;
+        };
+        let lines = on.lines().take_while(|line| line.starts_with(' '));
+        let names = lines.filter(|line| !line.starts_with("   "));
+        triggers.extend(names.map(|line| line.trim().trim_end_matches(':').to_owned()));
+        let (_, uses) = example.split_once("/workflows/").unwrap();
+        let name = uses.split_once('@').unwrap().0;
+        files.insert(format!(".github/workflows/{name}"));
+    }
+    assert_eq!(files.len(), 2, "{files:?}");
+    assert_eq!(texts("/conditions/workflow_path/include"), files);
+    assert_eq!(texts("/rules/0/parameters/allowed_events"), triggers);
 }

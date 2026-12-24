@@ -4,7 +4,7 @@ name: Intake
 on:
   issues:
     types: [opened, reopened, edited, labeled]
-  # Only this trigger judges a pull request from a fork by the rules of the default branch.
+  # Only this trigger judges a pull request from a fork by the rules of the default branch. In public projects, GitHub blocks it until a policy of GitHub Actions allows it for this file.
   # arbitre ignore=dangerous-triggers
   pull_request_target:
     types: [opened, reopened, edited, synchronize, closed, labeled]
@@ -132,6 +132,11 @@ jobs:
         run: tool/scripts/regrade --hold
         env:
           BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+      - name: See if pull requests start this
+        if: "!github.event.action"
+        run: tool/scripts/preflight/starts "$GITHUB_REPOSITORY" >>"$GITHUB_STEP_SUMMARY"
+        env:
           GH_TOKEN: ${{ github.token }}
       - name: Get the programs
         if: steps.block.outputs.blocked != 'true'

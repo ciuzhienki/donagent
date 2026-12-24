@@ -24,7 +24,7 @@ Two things are easy to miss. Files that others build with, such as manifests and
 
 ## Add the Workflows
 
-The [setup guide](setup.md#3-check-the-evidence) has the files `evidence.yml` and `intake.yml` with their triggers. To let your project open the pull requests, [add `submit.yml`](submit.md#set-up-a-project).
+The [setup guide](setup.md#3-check-the-evidence) has the files `evidence.yml` and `intake.yml` with their triggers, one of which GitHub blocks until you [allow it](setup.md#let-pull-requests-start-it). To let your project open the pull requests, [add `submit.yml`](submit.md#set-up-a-project).
 
 ## Match Models to the Work
 

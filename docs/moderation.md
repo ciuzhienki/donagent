@@ -32,7 +32,7 @@ When you add the label, Intake closes and locks everything that the person has o
 
 People who can write to the repository are never blocked, unless they hide their membership of your organization, since GitHub then shows them as strangers. Everyone can see the label in a public repository. For a block that nobody sees, use the one of GitHub.
 
-The label works once Intake has the triggers `labeled` and, for issues, `issues`. The [setup guide](setup.md#add-intake) has the full list.
+The label works once Intake has the triggers of the [setup guide](setup.md#add-intake), and [pull requests can start it](setup.md#let-pull-requests-start-it).
 
 ## Use Codex Sparingly
 

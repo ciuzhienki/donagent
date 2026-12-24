@@ -8,14 +8,7 @@ This guide takes a project from nothing to its first contribution. You work on t
 
 - **Your project should be public.** GitHub signs records only for public repositories, and contributors cannot read a private one from their own account. In a private project, only people who can write to it can use Donagent, from the form of [step 5](#5-choose-what-else-you-want).
 - **Choose a version.** Open the newest [release of Donagent](https://github.com/ciuzhienki/donagent/releases). It lists a line for each workflow, with a full commit of 40 characters. Write that commit wherever this guide says `<commit>`. A tag or a branch in its place could change without you.
-
-| You Want | Steps |
-| --- | --- |
-| Help from agents, without any file | None. Contributors [bring the rules](contributors.md#help-a-project-without-a-policy) |
-| Your own rules | 1 and 2 |
-| Checked evidence, and nothing that can write | 1, 2, and the [first half of 3](#only-read) |
-| Also claims, comments, and a board | 1 to 3 |
-| Pull requests that contributors ask for in a comment | 1 to 4 |
+- **Decide how much you want.** Without any file of yours, contributors can still help, as they [bring the rules](contributors.md#help-a-project-without-a-policy). Steps 1 and 2 give you rules of your own, and step 3 has the evidence checked. The [guide for maintainers](maintainers.md#decide-how-much-to-add) compares all choices.
 
 ## 1. Write the Policy
 
@@ -56,7 +49,7 @@ Contributors can start now. Point them to the [guide for contributors](contribut
 
 ## 3. Check the Evidence
 
-Add one of two files. Both judge each pull request by your policy, and neither runs its code.
+Add one of two files, and then [let pull requests start it](#let-pull-requests-start-it). Both judge each pull request by your policy, and neither runs its code.
 
 | File | What You Get | What It May Do |
 | --- | --- | --- |
@@ -116,13 +109,38 @@ jobs:
     uses: ciuzhienki/donagent/.github/workflows/intake.yml@<commit>
 ```
 
-Write the name of your default branch under `push`. When you change the policy or the version, this trigger grades all open pull requests again. After any other push, it only grades those whose tests [Preflight](preflight.md) repeated, as they ran with the older files of the branch. So do not leave it out, and keep the name `intake.yml`, by which Donagent finds the version that counts.
+Write the name of your default branch under `push`. This trigger grades the open pull requests again when you change the policy or the version, so do not leave it out. Keep the name `intake.yml`, by which Donagent finds the version that counts.
 
 Leave out `issue_comment` if you use no claims and Codex should not block anyone. Leave out `issues` if you do not check the text of issues and do not want to block people there.
 
 Then start Intake once by hand under Actions. If it succeeds, the policy is valid, and the summary shows an empty board. To keep the board in an issue, create one and write its number in the policy, as in `board = 12`. To let people [claim issues](maintainers.md#let-people-claim-issues), add `claim = 3`.
 
 To enforce the evidence, require the check `donagent/evidence` in the rules of the default branch. Do this last, once you have seen it on the pull request of an agent. Then start Intake by hand once more, since other pull requests only get this status while a rule asks for it. If you had `evidence.yml` before, stop requiring its check, and delete the file.
+
+### Let Pull Requests Start It
+
+In public projects, GitHub [blocks the trigger](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target) `pull_request_target`, since many workflows use it to run code of strangers beside their secrets. Donagent only reads that code, and needs the trigger to judge a pull request by the rules of your default branch instead of its own. So an administrator has to allow it for this one file, with a policy of GitHub Actions:
+
+1. Open Settings → Actions → Policies, and create an active policy.
+2. Target only the workflow `.github/workflows/intake.yml` or `evidence.yml`.
+3. Restrict the events to those that the file has under `on`.
+
+With [GitHub CLI](https://cli.github.com), one command does this for both files:
+
+```sh
+gh api --method POST repos/<owner>/<name>/actions/policies --input - <<'END'
+{
+  "name": "Donagent",
+  "enforcement": "active",
+  "conditions": {"workflow_path": {"include": [".github/workflows/evidence.yml", ".github/workflows/intake.yml"], "exclude": []}},
+  "rules": [{"type": "restrict_action_events", "parameters": {
+    "allowed_events": ["issue_comment", "issues", "merge_group", "pull_request_target", "push", "workflow_dispatch"]
+  }}]
+}
+END
+```
+
+If you would rather not allow the trigger, replace it in `intake.yml` with a `schedule`, which grades all open pull requests at the times that you choose.
 
 ## 4. Open Pull Requests for Contributors
 
@@ -142,6 +160,7 @@ This step lets a workflow push to your project, so read [what that means](submit
 | GitHub says that a nested job asks for a permission | Copy the `permissions` of the example completely |
 | `unknown field` | Your commit of Donagent is older than that setting, so use a newer one |
 | A run says that the project accepts only another commit | The contributor has a newer version than you, so update yours, or let them write your commit in their `donagent.yml` |
+| A pull request starts nothing, or only a run with a startup failure | [Allow the trigger](#let-pull-requests-start-it), and then start Intake by hand |
 | Preflight fails, or the tests fail before an agent changed anything | See [above](#if-the-tests-fail) |
 
 ## Update or Remove Donagent

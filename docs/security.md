@@ -17,6 +17,7 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Author of an issue, or an agent | Turn off the checks of the project with words such as `[skip ci]` | The commit and the pull request get the words without their effect |
 | Contributor | Make Submit publish the run of someone else, another change, or on another branch | Submit asks for a signed record of the same person, and computes the files again to compare their hash. The job that reads what the contributor sent cannot push. The one that pushes runs only Git, and adds only to branches that it made for this person |
 | Contributor | Keep a grade from before the policy became stricter | A change of the policy makes every grade pending until Intake has judged the work again |
+| Stranger | Send code in a pull request that runs with the rights of the project | Intake and Evidence come from the default branch, and only read what a pull request brings. Their tokens cannot push. That is why you can [allow their trigger](setup.md#let-pull-requests-start-it) |
 | Stranger | Instruct the agent in a comment | Only the author, maintainers, and installed apps are heard. The words of others count once one of these has replied after them |
 | Agent, or an issue that misleads it | Steal the key, spend too much, or send data out | The container has no network and no privileges. The proxy is the only way out, and it limits the address, the requests, the model, the fields, the kinds of content, and the total use |
 | Agent | Attack the machine that reads its files | Repositories among them are deleted, since their settings can name commands, and Git uses one that the agent never saw. Links, hidden characters, likely credentials, and closed paths are refused |
@@ -43,7 +44,7 @@ In the Rehearsal workflow, a hostile setup and a hostile agent try these attacks
 | In each rehearsal of Donagent | A hostile script looks for a test key in the environment, the processes, and the files |
 | In each test of Donagent | Every step of a workflow that gets a secret is on a list, and a new one fails. `gitleaks` looks for credentials in the whole history |
 
-The check at the end of a run also finds a key that is backwards, in hex, in Base64, or broken into lines, and any 20 letters and digits of it in a row, but none that is encrypted or cut into shorter pieces. It only matters if the container fails to keep the key from the agent.
+The check at the end of a run also finds a key that is backwards, in hex, in Base64, or broken into lines, and any 20 letters and digits of it in a row, but none that is encrypted or cut into shorter pieces.
 
 In a public repository, also turn on Secret Protection and Push protection under Settings → Advanced Security.
 
@@ -64,4 +65,3 @@ A record belongs to a change, not to a commit. Its name is a hash of the number 
 - **Undeclared agents.** A pull request without a record looks like any other. Set `ordinary = false` to accept only work with a record.
 - **Limits on pull requests.** `limits.pulls` counts what is open when a run starts, so someone can first collect several runs. The limit of GitHub stops that.
 - **Private repositories.** `recorded` can be forged by anyone who can write to the repository, so use it only among people who trust each other.
-- **Codex.** The text that it reviews can mislead it, so its verdict does not replace a review.

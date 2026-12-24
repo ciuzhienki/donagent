@@ -27,7 +27,7 @@ Open Actions → Preflight → Run workflow. The run stops at the first problem:
 4. `setup` leaves nothing behind that Git does not ignore.
 5. `test` succeeds without network access.
 
-The summary says in plain words what the policy accepts, such as how many files are open to agents. It also names likely mistakes: a label that the project does not have, a pattern that fits no file, or a setting whose workflow is missing. It cannot see the settings of the repository. Whether GitHub Actions may open pull requests, for example, only shows with the first use of [Submit](submit.md).
+The summary says in plain words what the policy accepts, such as how many files are open to agents. It also names likely mistakes: a label that the project does not have, a pattern that fits no file, or a setting whose workflow is missing. It cannot see the settings of the repository, only what follows from them: whether the last pull request [could start Intake](setup.md#let-pull-requests-start-it), but not whether GitHub Actions may open pull requests for [Submit](submit.md).
 
 ## Repeat the Tests of a Pull Request
 

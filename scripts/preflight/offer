@@ -9,6 +9,7 @@ shopt -s inherit_errexit
   exit 2
 }
 directory=$1 project=$2 branch=${3:-} commit=${4:-} passed=${5:-} guides=$(realpath "$(dirname "$0")/../../docs")
+allow=$GITHUB_SERVER_URL/ciuzhienki/donagent/blob/main/docs/setup.md#let-pull-requests-start-it
 rules=$(<"$directory/donagent.toml")
 
 encode() { jq -Rrs '@uri' < <(printf '%s' "$1"); }
@@ -61,7 +62,8 @@ Each link opens a form of GitHub with the new file in it. Nothing changes before
 
 1. [Create \`donagent.toml\`]($(form "$project" "$branch" .github/donagent.toml "$rules")), which holds the rules. After that, each issue with the label \`donagent\` is open to agents.
 2. [Create \`evidence.yml\`]($(form "$project" "$branch" .github/workflows/evidence.yml "$(example evidence.yml)")) if you want to have the evidence of each pull request checked. It can only read. To get claims, comments, and a board as well, [create \`intake.yml\`]($(form "$project" "$branch" .github/workflows/intake.yml "$(example intake.yml)")) in its place.
+3. [Let pull requests start it]($allow), which GitHub blocks in public projects until you allow it.
 
-The [setup guide]($GITHUB_SERVER_URL/ciuzhienki/donagent/blob/main/docs/setup.md) explains both, and what else there is.
+The [setup guide](${allow%#*}) explains all of this, and what else there is.
 END
 [[ $passed != true ]] || here 'If You Want to Contribute' 'write the label by which the project asks for help, such as "help wanted", and start a run for the project. '"$mine"

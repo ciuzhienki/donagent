@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# usage: scripts/preflight/starts PROJECT
+# Says so if pull requests do not start the workflow that checks their evidence in PROJECT. In public projects, GitHub blocks the trigger pull_request_target until a policy of GitHub Actions allows it for that file. Only administrators can read such a policy, but everyone can see what became of the last run, and a blocked one fails before it has a job. After a push, it says nothing if there was no such run yet.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+project=$1 guide=https://github.com/ciuzhienki/donagent/blob/main/docs/setup.md#let-pull-requests-start-it
+# This is only advice, so nothing fails without it.
+[[ $(gh api "repos/$project" --jq .visibility) == public ]] || exit 0
+for name in intake evidence; do
+  text=$(gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/workflows/$name.yml" 2>/dev/null) || continue
+  grep --quiet '^[^#]*pull_request_target' <<<"$text" || continue
+  last=$(gh api "repos/$project/actions/workflows/$name.yml/runs?event=pull_request_target&per_page=1" --jq 'if .workflow_runs == [] then "none" else .workflow_runs[0].conclusion // "" end') || continue
+  if [[ $last == startup_failure ]]; then
+    echo "::warning::GitHub blocked $name.yml for the last pull request, so nothing has checked its evidence. The guide says how to allow it: $guide" >&2
+    printf '\n%s\n' "**GitHub blocked \`$name.yml\` for the last pull request,** so nothing has checked its evidence. If you have not done so since, [allow it]($guide)."
+  elif [[ $last == none && ${GITHUB_EVENT_NAME:-} != push ]]; then
+    printf '\n%s\n' "No pull request has started \`$name.yml\` yet. In a public project, GitHub blocks that until you [allow it]($guide)."
+  fi
+done
