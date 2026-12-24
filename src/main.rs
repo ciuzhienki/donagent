@@ -3,6 +3,7 @@
 
 mod board;
 mod change;
+mod claim;
 mod content;
 mod gate;
 mod guard;
@@ -36,6 +37,10 @@ enum Command {
     Policy { file: PathBuf },
     /// Choose the work for an agent or a job, and plan the run
     Plan(Box<gate::Options>),
+    /// Decide whether a person can claim an issue, and print when the claim ends
+    Take(gate::Take),
+    /// Print the comment and the person whose claim on an issue counts now
+    Holder(claim::Options),
     /// Hold an API key, read from standard input, and forward the requests of an agent within a budget
     Proxy(proxy::Options),
     /// Name the artifact that tells what a run may use or has used
@@ -68,6 +73,8 @@ async fn main() -> ExitCode {
             policy::Policy::read(&file).map(|policy| println!("{}", serde_json::json!(policy)))
         }
         Command::Plan(options) => gate::run(&options),
+        Command::Take(options) => gate::take(&options),
+        Command::Holder(options) => claim::run(&options),
         Command::Proxy(options) => proxy::run(options).await,
         Command::Marker(marker) => {
             println!("{marker}");

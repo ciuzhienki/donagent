@@ -60,6 +60,16 @@ A project can limit how many pull requests from agents you may have open. At the
 
 An agent may decide that nothing has to change. The summary then shows its reasons. A run does not pick the same work again until it changes, unless you enter its number.
 
+### Claim an Issue
+
+Some projects set `claim` in their policy. There, an issue belongs to one person at a time, so that nobody spends tokens on the same work as someone else:
+
+1. Comment `/donagent take` on the issue. Intake answers within a few minutes, and says until when you have it.
+2. Start a run with the number of the issue, and open the pull request before that time. A run stops before it costs tokens if the claim could end before the agent and the tests do.
+3. If you change your mind, comment `/donagent drop`.
+
+A claim ends on its own, and you cannot renew it. You can claim one issue at a time, and the same one again only a day after your last claim on it ended. You need no claim for jobs, for your own pull requests, or for an issue that a maintainer assigned to you.
+
 ### Go On with a Pull Request
 
 The agent starts from the last commit and reads the title, the description, and the open feedback. It only gets feedback from you, from maintainers, and from apps that the project installed. The words of a stranger count once you or a maintainer have replied after them in the same thread, and an edit after that needs another reply. GitHub shows maintainers who hide their membership as strangers, so reply to them in the thread. You can also write a comment with your own wishes and then enter the number of the pull request.

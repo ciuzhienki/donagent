@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# usage: scripts/claims PROJECT HOURS
+# Prints the claims on issues of PROJECT as JSON, where one lasts HOURS. Each is a comment of Intake whose first line, which nobody sees on the page, has the number of the person and the time when it ends. Only those are listed that still matter, which includes the day after the end.
+set -euo pipefail
+
+[[ $# == 2 && $2 =~ ^[0-9]+$ ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+since=$(date --utc --date "$(($2 + 25)) hours ago" +%Y-%m-%dT%H:%M:%SZ)
+gh api --paginate --slurp "repos/$1/issues/comments?since=$since&per_page=100" | jq '
+  [.[][] | select(.user.login == "github-actions[bot]")
+    | . as $comment
+    | .body | capture("\\A<!-- donagent claim (?<holder>[0-9]{1,15}) (?<until>[0-9]{1,12}) -->")
+    | {
+        issue: ($comment.issue_url | split("/") | last | tonumber),
+        id: $comment.id,
+        holder: (.holder | tonumber),
+        from: ($comment.created_at | fromdate),
+        until: (.until | tonumber)
+      }]'

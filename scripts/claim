@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# usage: scripts/claim DIRECTORY
+# Answers the comment of the event if it is `/donagent take`, which claims the issue for its author, or `/donagent drop`, which gives it back. The holder and maintainers can do the latter. DIRECTORY has the policy, and DIRECTORY/bin the programs.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 project=$GITHUB_REPOSITORY here=$(dirname "$0")
+event() { jq -r "$1" "$GITHUB_EVENT_PATH"; }
+number=$(event .issue.number) login=$(event .comment.user.login) actor=$(event .comment.user.id) role=$(event .comment.author_association)
+wish=$(event '.comment.body | gsub("^\\s+|\\s+$"; "")')
+[[ $wish =~ ^/donagent\ (take|drop)$ && $(event .comment.user.type) == User ]] || exit 0
+# A blocked person can still write on the issues of others.
+[[ $(gh api "repos/$project/issues?creator=$login&labels=donagent-blocked&state=all&per_page=1" | jq length) == 0 ]] || exit 0
+
+"$directory/bin/donagent" policy "$directory/donagent.toml" >"$directory/policy.json"
+hours=$(jq '.claim // 0' "$directory/policy.json")
+claims=$directory/claims.json now=$(date +%s)
+"$here/claims" "$project" "$hours" >"$claims"
+holds() { "$directory/bin/donagent" holder --claims "$claims" --now "$now" "$number"; }
+answer() {
+  printf '<!-- donagent answer -->\n@%s, %s\n' "$login" "$1" >"$directory/comment.md"
+  "$here/comment" "$number" "$directory/comment.md" --new
+}
+
+if [[ $wish == '/donagent drop' ]]; then
+  read -r comment holder < <(holds) || true
+  if [[ -z ${comment:-} ]]; then
+    answer 'nobody has a claim on this issue now.'
+  elif [[ $holder == "$actor" || $role =~ ^(OWNER|MEMBER|COLLABORATOR)$ ]]; then
+    gh api --method PATCH "repos/$project/issues/comments/$comment" --silent \
+      -f body="<!-- donagent claim $holder $now -->
+This claim has ended early, so others can take the issue with \`/donagent take\`."
+  else
+    answer 'only the person who has this issue or a maintainer can give it back.'
+  fi
+  exit
+fi
+
+queries=$here/../queries
+gh api graphql -F "query=@$queries/work.graphql" -f operationName=Named -f "owner=${project%/*}" -f "name=${project#*/}" -F "number=$number" |
+  jq '[.data.repository.issueOrPullRequest]' >"$directory/work.json"
+waiting=$(gh api graphql --paginate -F "query=@$queries/work.graphql" -f operationName=Waiting -f "search=repo:$project is:pr is:open author:$login" \
+  --jq '.data.search.nodes[].headRefName | select(startswith("donagent/issue-"))' | wc --lines)
+# Branches of the contributor do not matter yet, so there is no list of them.
+if ! until=$("$directory/bin/donagent" take --policy "$directory/donagent.toml" --work "$directory/work.json" --claims "$claims" --now "$now" \
+  --wanted "$number" --actor-id "$actor" --own-id 0 --branches /dev/null --waiting "$waiting" 2>"$directory/problem.txt"); then
+  reason=$(<"$directory/problem.txt")
+  answer "this issue is not yours to work on: ${reason#donagent: }."
+  exit
+fi
+comment=$(gh api --method POST "repos/$project/issues/$number/comments" --jq .id \
+  -f body="<!-- donagent claim $actor $until -->
+@$login has this issue until $(date --utc --date "@$until" '+%Y-%m-%d %H:%M') UTC. Start a run with \`$number\` under \`work\`, and open the pull request before that time. Then the claim ends, and others can take the issue. To give it back earlier, comment \`/donagent drop\`.")
+
+# Another run may have answered someone else at the same time, and the first comment counts.
+"$here/claims" "$project" "$hours" >"$claims"
+[[ $(holds) == "$comment $actor" ]] ||
+  gh api --method PATCH "repos/$project/issues/comments/$comment" -f body="@$login, another claim came first, so this one does not count." --silent

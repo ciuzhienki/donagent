@@ -68,13 +68,23 @@ if [[ $REHEARSE != true ]] && ((! ${#guest[@]})) && file "$project" "$reference"
   fi
 fi
 
+# Claims keep two people from the same issue. A job can have many answers, and a project without rules hands out no claims.
+hours=$(jq '.claim // 0' "$directory/policy.json") claimed=() now=$(date +%s)
+if ((hours && ! ${#guest[@]})) && [[ $REHEARSE != true && $AGENT != compute ]]; then
+  "$(dirname "$0")/../claims" "$project" "$hours" >"$directory/claims.json"
+  claimed=(--claims "$directory/claims.json" --now "$now")
+fi
+
 # The issues and pull requests to choose from. GitHub answers with an error and with null if a number does not exist.
 ask() { gh api graphql -F "query=@$queries/work.graphql" "$@"; }
-if ((${#wanted[@]})); then
-  for number in "${wanted[@]}"; do
+named() {
+  for number in "$@"; do
     { ask -f operationName=Named -f "owner=${project%/*}" -f "name=${project#*/}" -F "number=$number" || true; } |
       jq 'if .data.repository then [.data.repository.issueOrPullRequest] else error("GitHub did not answer") end'
   done
+}
+if ((${#wanted[@]})); then
+  named "${wanted[@]}"
 else
   open="repo:$project is:open sort:created-asc"
   label=$(jq -r .label "$directory/policy.json") simple=$(jq -r '.simple.label // empty' "$directory/policy.json")
@@ -86,6 +96,10 @@ else
   searches=("is:pr author:$GITHUB_ACTOR" "$offer assignee:$GITHUB_ACTOR")
   if ((${#guest[@]})); then
     searches+=("is:issue author:$GITHUB_ACTOR")
+  elif ((${#claimed[@]})); then
+    # Of the other issues, only those that the contributor has claimed can be ready.
+    mapfile -t numbers < <(jq --argjson actor "$GITHUB_ACTOR_ID" --argjson now "$now" '[.[] | select(.holder == $actor and .until > $now) | .issue] | unique[]' "$directory/claims.json")
+    named "${numbers[@]}"
   else
     searches+=("$offer author:$GITHUB_ACTOR" "$offer no:assignee -linked:pr" "$offer no:assignee linked:pr")
     # Weaker models may find none of theirs among the first of all.
@@ -110,7 +124,7 @@ if [[ $REHEARSE != true ]]; then
     done >"$directory/artifacts.txt"
 fi
 
-options=("${wanted[@]/#/--wanted=}" "${guest[@]}")
+options=("${wanted[@]/#/--wanted=}" "${guest[@]}" "${claimed[@]}")
 [[ $REHEARSE != true ]] || options+=(--rehearse)
 [[ -z $PROVIDER ]] || options+=(--provider "$PROVIDER")
 if [[ $AGENT == compute ]]; then

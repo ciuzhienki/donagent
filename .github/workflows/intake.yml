@@ -8,7 +8,7 @@ on:
   # arbitre ignore=dangerous-triggers
   pull_request_target:
     types: [opened, reopened, edited, synchronize, closed, labeled]
-  # Only for the reviews of Codex: the job checks who wrote the comment, and no code of the pull request runs.
+  # Only for the reviews of Codex and for claims on issues: the jobs check who wrote the comment, and no code of a pull request runs.
   # arbitre ignore=dangerous-triggers
   issue_comment:
     types: [created, edited]
@@ -47,6 +47,24 @@ jobs:
           path: tool
           persist-credentials: false
       - run: tool/scripts/block
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Someone claims an issue, or gives it back.
+  claim:
+    if: github.event_name == 'issue_comment' && github.event.action == 'created' && !github.event.issue.pull_request && startsWith(github.event.comment.body, '/donagent ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - *source
+      - run: tool/scripts/contribute/build run/bin
+      - run: |
+          gh api --header 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/donagent.toml" >run/donagent.toml
+          tool/scripts/claim run
         env:
           GH_TOKEN: ${{ github.token }}
 

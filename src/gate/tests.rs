@@ -24,6 +24,8 @@ fn options(home: &std::path::Path) -> Options {
             own_id: 2,
             branches: write("branches.txt", String::new()),
             waiting: 0,
+            claims: None,
+            now: 0,
             rehearse: false,
             guest: false,
         },

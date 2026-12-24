@@ -69,11 +69,27 @@ impl Setup {
                 own_id: 2,
                 branches,
                 waiting: 0,
+                claims: None,
+                now: 0,
                 rehearse: false,
                 guest: false,
             },
             home,
         }
+    }
+
+    /// Asks for claims of three hours, and sets those that there are, each as an issue, a person, a start, and an end.
+    fn claim(&mut self, all: &[(u64, u64, u64, u64)]) {
+        let all: Vec<_> = (1..)
+            .zip(all)
+            .map(|(id, (issue, holder, from, until))| {
+                json!({"id": id, "issue": issue, "holder": holder, "from": from, "until": until})
+            })
+            .collect();
+        let path = self.home.path().join("claims.json");
+        std::fs::write(&path, json!(all).to_string()).unwrap();
+        self.contributor.claims = Some(path);
+        self.policy.claim = Some(3);
     }
 
     fn branch(&self, line: &str) {
@@ -137,6 +153,106 @@ fn new_issues_wait_while_a_contributor_has_enough_open() {
     assert!(skipped[0].1.contains("wait for a review"));
     setup.contributor.rehearse = true;
     assert_eq!(setup.pick(&[issue(7)]), Ok(7), "a rehearsal");
+}
+
+#[test]
+fn a_run_needs_a_claim_that_lasts() {
+    let solved = json!([{"number": 30, "state": "OPEN", "author": person("x", 8)}]);
+    let mut waiting = issue(7);
+    waiting["closedByPullRequestsReferences"]["nodes"] = solved;
+    let mut assigned = issue(7);
+    assigned["assignees"]["nodes"] = json!([person("me", ME)]);
+    // The agent and the tests may need 40 minutes.
+    for (claims, item, now, reason) in [
+        (&[][..], issue(7), 0, Some("nobody has claimed")),
+        (&[(7, 8, 0, 9000)][..], issue(7), 0, Some("someone else")),
+        (&[(7, ME, 0, 9000)][..], issue(7), 6600, None),
+        (
+            &[(7, ME, 0, 9000)][..],
+            issue(7),
+            6601,
+            Some("ends in 39 minutes"),
+        ),
+        (
+            &[(7, ME, 0, 9000)][..],
+            issue(7),
+            9000,
+            Some("nobody has claimed"),
+        ),
+        (&[(7, ME, 0, 9000)][..], waiting, 0, None),
+        (&[][..], assigned, 0, None),
+        (&[][..], pull(7), 0, None),
+    ] {
+        let mut setup = Setup::new(&[]);
+        setup.claim(claims);
+        setup.contributor.now = now;
+        match (setup.pick(std::slice::from_ref(&item)), reason) {
+            (Ok(number), None) => assert_eq!(number, 7),
+            (Err(error), Some(reason)) => assert!(error.contains(reason), "{error}"),
+            (result, _) => panic!("{result:?} instead of {reason:?}"),
+        }
+        setup.contributor.rehearse = true;
+        assert_eq!(setup.pick(&[item]), Ok(7), "a rehearsal");
+    }
+    let mut setup = Setup::new(&[]);
+    setup.policy.claim = Some(3);
+    assert!(setup.pick(&[issue(7)]).unwrap_err().contains("missing"));
+}
+
+#[test]
+fn an_issue_goes_to_one_person_at_a_time() {
+    const DAY: u64 = crate::claim::WAIT;
+    let mut taken = issue(7);
+    taken["assignees"]["nodes"] = json!([person("other", 8)]);
+    let mut mine = issue(7);
+    mine["assignees"]["nodes"] = json!([person("me", ME)]);
+    let mut plain = issue(7);
+    plain["labels"]["nodes"] = json!([]);
+    for (claims, item, now, reason) in [
+        (&[][..], issue(7), 5, None),
+        (&[(7, 8, 0, 90)][..], issue(7), 89, Some("someone else has")),
+        (&[(7, 8, 0, 90)][..], issue(7), 90, None),
+        (
+            &[(7, ME, 0, 90)][..],
+            issue(7),
+            89,
+            Some("you have claimed"),
+        ),
+        (&[(7, ME, 0, 90)][..], issue(7), 90, Some("others go first")),
+        (&[(7, ME, 0, 90)][..], issue(7), 90 + DAY, None),
+        (
+            &[(8, ME, 0, 90)][..],
+            issue(7),
+            89,
+            Some("claim on issue 8"),
+        ),
+        (&[(8, ME, 0, 90)][..], issue(7), 90, None),
+        (&[][..], taken, 0, Some("someone else")),
+        (&[][..], mine, 0, Some("no claim")),
+        (&[][..], plain, 0, Some("no label")),
+        (&[][..], pull(7), 0, Some("only an issue")),
+    ] {
+        let mut setup = Setup::new(&[7]);
+        setup.claim(claims);
+        setup.contributor.now = now;
+        let item = [serde_json::from_value(item).unwrap()];
+        match (setup.contributor.take(&item, &setup.policy), reason) {
+            (Ok(until), None) => assert_eq!(until, now + 3 * 3600),
+            (Err(error), Some(reason)) => assert!(error.to_string().contains(reason), "{error}"),
+            (result, _) => panic!("{result:?} instead of {reason:?}"),
+        }
+    }
+    let mut setup = Setup::new(&[7]);
+    let item = [serde_json::from_value(issue(7)).unwrap()];
+    let refused = |setup: &Setup| {
+        let result = setup.contributor.take(&item, &setup.policy);
+        result.unwrap_err().to_string()
+    };
+    assert!(refused(&setup).contains("needs a claim"));
+    setup.claim(&[]);
+    setup.contributor.waiting = 2;
+    setup.policy.limits.pulls = Some(2);
+    assert!(refused(&setup).contains("2 open pull requests"));
 }
 
 #[test]

@@ -361,9 +361,33 @@ fn lend(options: &Options, policy: &Policy, model: &str, artifacts: &str) -> Res
     })
 }
 
+#[derive(clap::Args)]
+pub struct Take {
+    #[arg(long)]
+    policy: PathBuf,
+    /// A list with the issue, as queries/work.graphql asks for it
+    #[arg(long)]
+    work: PathBuf,
+    #[command(flatten)]
+    contributor: Contributor,
+}
+
+/// Prints when the claim of a contributor on an issue would end, or fails with the reason why they cannot have it.
+pub fn take(options: &Take) -> Result<()> {
+    let policy = Policy::read(&options.policy)?;
+    ensure!(policy.open, "this repository takes no work from agents now");
+    let items: Vec<Item> = read(&options.work)?;
+    println!("{}", options.contributor.take(&items, &policy)?);
+    Ok(())
+}
+
 pub fn run(options: &Options) -> Result<()> {
     let mut policy = Policy::read(&options.policy)?;
     ensure!(policy.open, "this repository takes no work from agents now");
+    // Many people can answer one job, and nobody hands out claims for a project without rules.
+    if options.job.is_some() || options.contributor.guest {
+        policy.claim = None;
+    }
     let mut items: Vec<Item> = read::<Vec<Option<Item>>>(&options.work)?
         .into_iter()
         .flatten()

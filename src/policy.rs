@@ -44,6 +44,9 @@ pub struct Policy {
     /// The label with which a maintainer offers an issue to agents.
     #[serde(default = "label")]
     pub label: String,
+    /// How many hours a claim on an issue lasts. Without it, nobody has to claim one before a run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<u64>,
     /// Whether Intake also checks the text of what people write, with or without an agent.
     #[serde(default)]
     pub text: bool,
@@ -177,6 +180,11 @@ impl Policy {
             "`limits` must be positive, and at most 300 minutes"
         );
         ensure!(
+            self.claim
+                .is_none_or(|hours| hours <= 168 && hours * 60 >= 2 * minutes + 60),
+            "`claim` takes at most 168 hours, and at least one more than the agent and the tests may need"
+        );
+        ensure!(
             self.environment.variables.keys().all(|name| {
                 name.chars()
                     .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
@@ -284,8 +292,13 @@ pub mod tests {
     #[test]
     fn mistakes_in_a_policy_are_found() {
         policy().validate().unwrap();
+        let claimed = Policy {
+            claim: Some(2),
+            ..policy()
+        };
+        claimed.validate().unwrap();
         type Case = (fn(&mut Policy), &'static str);
-        let cases: [Case; 9] = [
+        let cases: [Case; 11] = [
             (|p| p.label = " ".into(), "label"),
             (|p| p.environment.image = "rust:latest".into(), "digest"),
             (|p| p.workflows = vec!["main".into()], "commit"),
@@ -300,6 +313,8 @@ pub mod tests {
             (|p| p.limits.minutes = 301, "limits"),
             (|p| p.limits.files = 0, "limits"),
             (|p| p.limits.pulls = Some(0), "limits"),
+            (|p| p.claim = Some(1), "claim"),
+            (|p| p.claim = Some(169), "claim"),
             (
                 |p| {
                     p.environment.variables = [("a b".to_owned(), String::new())].into();

@@ -17,6 +17,7 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Contributor | Undo the work of others with a merge commit | A merge needs no record only if it keeps all the work that was there |
 | Author of an issue | Hide instructions, or change the issue after a maintainer offered it | The agent only gets text that the page shows. A run refuses hidden characters and any later change |
 | Author of an issue, or an agent | Turn off the checks of the project with words such as `[skip ci]` | The commit and the text for the pull request get the words without their effect |
+| Contributor | Claim issues and never work on them | A claim ends on its own. Each person has one at a time, and waits a day before they can claim the same issue again |
 | Stranger | Instruct the agent in a comment | Only the author, maintainers, and installed apps are heard. The words of others count once one of these has replied after them |
 | Agent, or an issue that misleads it | Steal the key, spend too much, or send data out | The container has no network and no privileges. The proxy is the only way out, and it limits the address, the requests, the model, the fields, the kinds of content, and the total use |
 | Agent | Attack the machine that reads its files | A Git repository that the agent never saw computes the change. Links, submodules, hidden characters, likely credentials, and closed paths are refused |

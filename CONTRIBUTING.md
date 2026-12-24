@@ -22,6 +22,7 @@ Before you add a feature, describe the maintenance problem that it solves in an 
 
 - `src/proxy.rs` forwards requests. `src/provider.rs` and `src/content.rs` decide which requests may cost money, `src/meter.rs` reads the use, `src/quota.rs` reads what a subscription has left, and `src/ledger.rs` keeps the budget.
 - `src/gate.rs` chooses the work and plans the run, `src/policy.rs` reads the policy, and `src/text.rs` checks text from strangers.
+- `src/claim.rs` decides which claims on issues count. `scripts/claims` reads them from the comments, and `scripts/claim` answers people.
 - `src/job.rs` has the rules for jobs, which a machine does instead of an agent. `scripts/contribute/compute` gets the answer, and all later steps are the same.
 - `src/pack.rs` turns the files that an agent left into a patch, `src/change.rs` names a change, and `src/record.rs` joins the facts of a run.
 - `src/guard.rs` looks for the key in everything that a run is about to publish.
@@ -53,6 +54,7 @@ Run `mise run fmt` and `mise run ci` before you commit. When you change a rule, 
 
 ## Decisions
 
+- A claim is a comment of Intake with the time when it ends. Nothing has to run at that time, and no storage or extra permission is needed. A label or an assignment would stay until something removes it.
 - There is no server. Trust comes from the machines, identities, and signatures of GitHub. GitHub deletes runs, artifacts, and statuses after a while, so what has to last goes into a comment on the pull request.
 - There are no signatures of our own for agents. The key of a contributor would prove who speaks, but not which model ran or how much it used. A known machine has a key for just that reason, as a maintainer trusts who speaks.
 - A record belongs to a tree of files, not to a commit. A new commit message does not break the evidence, and the pull request needs no pointer to it.

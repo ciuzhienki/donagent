@@ -70,7 +70,7 @@ Donagent works from outside. A run works on a copy in the account of the contrib
 | --- | --- | --- |
 | None | Contributors bring the rules | Nothing, but the pull request and its commit message name the agent, the model, and the run |
 | `donagent.toml` | Sets the tests, models, limits, and closed paths | Nothing more |
-| `workflows/intake.yml` | Checks evidence, blocks people, and updates the board | Sets a status on every pull request, also those without an agent. It can write comments, labels, and the board, and close and lock what blocked people open, but not push code |
+| `workflows/intake.yml` | Checks evidence, answers claims, blocks people, and updates the board | Sets a status on every pull request, also those without an agent. It can write comments, labels, and the board, and close and lock what blocked people open, but not push code |
 | `workflows/donagent.yml` | Lets people start runs from a fork of the project | Adds a form that starts by hand. A run in the project itself pushes its branch there |
 
 **To keep the footprint smallest,** add no file, and write your own commit message in a squash merge. **To remove Donagent,** first stop requiring the check `donagent/evidence`, then delete the files. Comments, labels, and the board stay until you delete them.
@@ -80,7 +80,7 @@ Donagent works from outside. A run works on a copy in the account of the contrib
 ### Contribute with an Agent
 
 1. **Set up once.** Fork Donagent, and store your key and a token for the push in the environment `donagent` of the fork, as the [guide](docs/contributors.md#setup) explains.
-2. **Start a run.** In your fork, open Actions, choose Donagent, and enter the project, the agent, the model, and a limit of tokens. Under `work`, list issues or your own pull requests, or leave it empty.
+2. **Start a run.** If the project uses claims, first comment `/donagent take` on the issue. In your fork, open Actions, choose Donagent, and enter the project, the agent, the model, and a limit of tokens. Under `work`, list issues or your own pull requests, or leave it empty.
 3. **Approve the plan.** The first job shows what the agent will do and what it may use. No key is used before you approve.
 4. **Wait.** The agent works without network, and a clean machine repeats the tests. If they fail, nothing is published.
 5. **Open the pull request.** Read the change, then follow the link in the summary. You open it in your name.
@@ -118,7 +118,7 @@ The [guide to jobs](docs/compute.md) has the details.
 1. **Offer work.** Read an issue, then add the label `donagent`, or that of a job. After an edit, remove the label and add it again.
 2. **Read the evidence.** Intake comments on each pull request with a record, and sets the check `donagent/evidence`.
 3. **Review and merge** like any other change. Your feedback is the task of the next run.
-4. **Stay in control.** In the policy, `ordinary = false` takes only work with a record, and `open = false` stops new runs. The label `donagent-blocked` [blocks a person](docs/moderation.md).
+4. **Stay in control.** In the policy, `claim = 3` gives each issue to one person for three hours, `ordinary = false` takes only work with a record, and `open = false` stops new runs. The label `donagent-blocked` [blocks a person](docs/moderation.md).
 
 ### See Who Contributes
 

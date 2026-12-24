@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{change::sha256, policy::Policy, text};
 
+mod claims;
 mod feedback;
 
 use feedback::{Comment, Review, Thread};
@@ -38,6 +39,12 @@ pub struct Contributor {
     /// How many pull requests that earlier runs made for issues are open in the project
     #[arg(long, default_value_t = 0)]
     pub waiting: usize,
+    /// The claims on issues of the project, as scripts/claims prints them
+    #[arg(long)]
+    pub claims: Option<PathBuf>,
+    /// The time, in seconds since 1970, which tells whether a claim has ended
+    #[arg(long, default_value_t = 0)]
+    pub now: u64,
     /// Take work that belongs to others or is done, as a rehearsal changes nothing
     #[arg(long)]
     pub rehearse: bool,
@@ -275,7 +282,8 @@ impl Contributor {
         })
     }
 
-    fn issue(&self, issue: &Issue, label: &str) -> Result<Work> {
+    /// Checks an issue. Someone else may have a pull request for it, which only keeps those from it who neither named nor claimed it.
+    fn issue(&self, issue: &Issue, label: &str, claimed: bool) -> Result<Work> {
         ensure!(issue.state == "OPEN", "the issue is not open");
         let wrote = issue.author.as_ref().is_some_and(|actor| self.is(actor));
         // Where nobody offers issues to agents, people can still send theirs to work on what they wrote.
@@ -304,7 +312,7 @@ impl Contributor {
                     pull.number
                 );
                 ensure!(
-                    !self.wanted.is_empty(),
+                    claimed || !self.wanted.is_empty(),
                     "pull request {} is open for it",
                     pull.number
                 );
@@ -390,7 +398,9 @@ impl Contributor {
             let work = match item {
                 Some(Item::Issue(issue)) => match &full {
                     Some(reason) => Err(anyhow!("{reason}")),
-                    None => self.issue(issue, &policy.label),
+                    None => self
+                        .claimed(issue, policy)
+                        .and_then(|claimed| self.issue(issue, &policy.label, claimed)),
                 },
                 Some(Item::PullRequest(pull)) => self.pull(pull),
                 None => Err(anyhow!("GitHub shows no such issue or pull request")),

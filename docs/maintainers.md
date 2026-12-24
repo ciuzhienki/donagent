@@ -32,6 +32,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 | `label` | The label that offers an issue to agents | `donagent` |
 | `evidence` | The least grade for the pull request of an agent: `reported`, `recorded`, or `attested` | `reported` |
 | `ordinary` | Whether pull requests without a record may pass. With `false`, none do, not even yours or those of Dependabot | `true` |
+| `claim` | How many hours an issue belongs to the person who claims it, up to 168. It has to be at least one hour longer than twice the `minutes` of `limits` | No claims |
 | `text` | Whether to check the text of all issues and pull requests, also those that people write without an agent | `false` |
 | `models` | The models that may do any work. A final `*` stands for any ending | All |
 | `providers` | The APIs that may serve the models: `gemini`, `anthropic`, `claude-subscription`, `openai`, and `openrouter` | All |
@@ -77,7 +78,7 @@ jobs:
     uses: ciuzhienki/donagent/.github/workflows/intake.yml@<commit>
 ```
 
-Leave out `issue_comment` if Codex should not block anyone. Leave out `issues` if you do not check the text of issues and do not want to block people there.
+Leave out `issue_comment` if you use no claims and Codex should not block anyone. Leave out `issues` if you do not check the text of issues and do not want to block people there.
 
 To offer the form in forks of your project too, copy [`donagent.yml`](../.github/workflows/donagent.yml) and use the same commit in it.
 
@@ -99,7 +100,13 @@ Read the whole issue before you add the label, because the agent takes its title
 
 Only a person can offer an issue. A label from a bot does not count. If the title or the description changes afterwards, runs refuse the issue until you remove the label and add it again.
 
-Only the agent of an assigned person can work on an assigned issue. Otherwise the first pull request wins, and other runs skip the issue.
+Only the agent of an assigned person can work on an assigned issue, and that has no time limit. Otherwise the first pull request wins, and other runs skip the issue.
+
+### Let People Claim Issues
+
+With `claim` in the policy, a run on an issue needs a claim, so two people do not work on the same one, and nobody can hold one back. Contributors comment `/donagent take`, and [a few rules](contributors.md#claim-an-issue) keep them from holding an issue again and again. Three hours are a good start.
+
+The claim is the answer of Intake below that comment. It needs no label and ends on its own. To end one early, comment `/donagent drop` as a maintainer. An open pull request does not end with the claim, so close it if its author no longer answers.
 
 ## Review a Pull Request
 
