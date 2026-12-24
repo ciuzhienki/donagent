@@ -283,43 +283,110 @@ fn text_and_boards_are_checked_from_files() {
 
 #[test]
 fn blocked_people_are_shut_out() {
+    // The image in which agents work has no jq. Their changes cannot reach this script, and CI has it.
+    if Command::new("jq").arg("--version").output().is_err() {
+        assert!(std::env::var_os("CI").is_none(), "jq is missing");
+        eprintln!("skipped, since jq is missing");
+        return;
+    }
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
-    // This stands in for the program of GitHub, and writes down what it is asked for.
+    // This stands in for the program of GitHub. It writes down each change, and answers the questions from files.
     let program = home.join("gh");
-    std::fs::write(&program, "#!/bin/sh\necho \"$*\" >>calls.txt\n").unwrap();
+    let script = r#"#!/bin/sh
+case "$*" in
+*--method*) echo "$*" >>calls.txt ;;
+*pulls/12/comments*) cat findings.json ;;
+*labels=donagent-blocked*) cat marked.json ;;
+*state=open*) echo '[[{"number":12},{"number":15}]]' ;;
+*) exit 1 ;;
+esac
+"#;
+    std::fs::write(&program, script).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", home.display(), std::env::var("PATH").unwrap());
-    let person = json!({"number": 12, "user": {"id": 345, "login": "Some-One"}});
-    let (pull, issue) = (json!({"pull_request": person}), json!({"issue": person}));
-    for (event, blocked, found) in [
-        (&pull, "other, @some-one", true),
-        (&issue, "345", true),
-        (&pull, "", false),
-        (&pull, "some 34 3456 some-one-else 12", false),
-        (&json!({}), "some-one 0", false),
+    let codex = "chatgpt-codex-connector[bot]";
+    let item = |role: &str| json!({"number": 12, "user": {"login": "someone", "type": "User"}, "author_association": role});
+    let opened = |role: &str| json!({"action": "opened", "pull_request": item(role)});
+    let labeled = |role: &str| json!({"action": "labeled", "issue": item(role)});
+    let said = |by: &str, role: &str| json!({"action": "edited", "issue": item(role), "comment": {"user": {"login": by}, "updated_at": "2026-01-01T10:00:00Z"}});
+    let finding = |by: &str, title: &str, time: &str| json!([[{"user": {"login": by}, "created_at": time, "body": format!("**<sub>![P0 Badge](https://example.org)</sub>  {title}**\n\nIt leaks a key.")}]]);
+    let (block, now) = ("Block the author", "2026-01-01T09:59:57Z");
+    let (marked, none) = (json!([{"number": 3}]), json!([]));
+    let verdict = finding(codex, block, now);
+    // The event, whether an item of the person has the label, the findings, and what gets closed.
+    for (event, marked, findings, closed) in [
+        (opened("NONE"), &marked, &none, &[12][..]),
+        (opened("NONE"), &none, &none, &[]),
+        (opened("COLLABORATOR"), &marked, &none, &[]),
+        (labeled("CONTRIBUTOR"), &marked, &none, &[12, 15]),
+        (labeled("OWNER"), &marked, &none, &[]),
+        (said(codex, "NONE"), &none, &verdict, &[12, 15]),
+        (said(codex, "CONTRIBUTOR"), &none, &verdict, &[]),
+        (said("someone", "NONE"), &none, &verdict, &[]),
+        (
+            said(codex, "NONE"),
+            &none,
+            &finding("someone", block, now),
+            &[],
+        ),
+        (
+            said(codex, "NONE"),
+            &none,
+            &finding(codex, "Block the author of this cache entry", now),
+            &[],
+        ),
+        // The block that this once brought was lifted since.
+        (
+            said(codex, "NONE"),
+            &none,
+            &finding(codex, block, "2026-01-01T09:00:00Z"),
+            &[],
+        ),
+        (json!({"action": "opened"}), &marked, &none, &[]),
     ] {
         std::fs::write(home.join("calls.txt"), "").unwrap();
-        std::fs::write(home.join("event.json"), event.to_string()).unwrap();
+        for (name, value) in [
+            ("event", &event),
+            ("marked", marked),
+            ("findings", findings),
+        ] {
+            std::fs::write(home.join(format!("{name}.json")), value.to_string()).unwrap();
+        }
         let output = Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/block"))
             .envs([
                 ("PATH", path.as_str()),
-                ("BLOCKED", blocked),
                 ("GITHUB_EVENT_PATH", "event.json"),
                 ("GITHUB_REPOSITORY", "example/sample"),
             ])
             .current_dir(home)
             .output()
             .unwrap();
-        assert!(output.status.success(), "{blocked}");
-        let said = String::from_utf8(output.stdout).unwrap();
-        assert_eq!(said, format!("blocked={found}\n"), "{blocked}");
-        let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
+        assert!(output.status.success(), "{event}: {output:?}");
+        let printed = String::from_utf8(output.stdout).unwrap();
         assert_eq!(
-            calls.contains("issues/12 -f state=closed"),
-            found,
-            "{calls}"
+            printed,
+            format!("blocked={}\n", !closed.is_empty()),
+            "{event}"
         );
-        assert_eq!(calls.contains("issues/12/lock"), found, "{calls}");
+        let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
+        for number in [12, 15] {
+            for part in [
+                format!("issues/{number} -f state=closed"),
+                format!("issues/{number}/lock"),
+            ] {
+                assert_eq!(
+                    calls.contains(&part),
+                    closed.contains(&number),
+                    "{event}: {calls}"
+                );
+            }
+        }
+        let labels = !closed.is_empty() && event.get("comment").is_some();
+        assert_eq!(
+            calls.contains("labels[]=donagent-blocked"),
+            labels,
+            "{event}: {calls}"
+        );
     }
 }

@@ -3,11 +3,15 @@ name: Intake
 
 on:
   issues:
-    types: [opened, reopened, edited]
+    types: [opened, reopened, edited, labeled]
   # Only this trigger judges a pull request from a fork by the rules of the default branch.
   # arbitre ignore=dangerous-triggers
   pull_request_target:
-    types: [opened, reopened, edited, synchronize, closed]
+    types: [opened, reopened, edited, synchronize, closed, labeled]
+  # Only for the reviews of Codex: the job checks who wrote the comment, and no code of the pull request runs.
+  # arbitre ignore=dangerous-triggers
+  issue_comment:
+    types: [created, edited]
   # Only for the board.
   workflow_dispatch:
   workflow_call:
@@ -15,7 +19,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: donagent-intake-${{ github.event.issue.number || github.event.pull_request.number }}
+  # A comment or a label must not end the run that grades a push.
+  group: donagent-intake-${{ (github.event_name == 'issue_comment' || github.event.action == 'labeled') && github.run_id || github.event.issue.number || github.event.pull_request.number }}
   # The end of a pull request waits for the grade of its last push.
   cancel-in-progress: ${{ github.event.action != 'closed' }}
 
@@ -24,7 +29,29 @@ defaults:
     shell: bash
 
 jobs:
+  # Someone added the label that blocks a person, or Codex reviewed a pull request and may ask for that.
+  block:
+    if: github.event.action == 'labeled' && github.event.label.name == 'donagent-blocked' || github.event.issue.pull_request && github.event.comment.user.login == 'chatgpt-codex-connector[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - &source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+      - run: tool/scripts/block
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   check:
+    if: github.event_name != 'issue_comment' && github.event.action != 'labeled'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -35,19 +62,12 @@ jobs:
       attestations: read
       statuses: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: tool
-          persist-credentials: false
-      # A variable takes effect at once and only shows to those who can write here, unlike a list in the policy.
+      - *source
       - id: block
         if: github.event.action != 'closed'
         run: tool/scripts/block >>"$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
-          BLOCKED: ${{ vars.DONAGENT_BLOCKED }}
       - if: steps.block.outputs.blocked != 'true'
         run: tool/scripts/contribute/build run/bin
       - if: steps.block.outputs.blocked != 'true'

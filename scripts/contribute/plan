@@ -21,7 +21,7 @@ read -ra wanted <<<"${WORK//[^0-9]/ }"
 # shellcheck disable=SC2153 # PROJECT comes from the environment.
 asked=${PROJECT#https://github.com/} asked=${asked%/} fork=$GITHUB_REPOSITORY
 if [[ $asked ]]; then
-  [[ $asked =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || stop 'name the project as in owner/name'
+  [[ $asked =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ && ! $asked =~ /\.\.?$ ]] || stop 'name the project as in owner/name'
   fork=${GITHUB_REPOSITORY%/*}/${asked#*/}
 fi
 facts=$(gh api "repos/$fork" --jq '"\(.full_name) \(.id) \(.default_branch) \(.parent.full_name // .full_name) \(.parent.id // .id)"') ||

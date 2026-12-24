@@ -5,7 +5,7 @@
 Follow the style guides in [`docs/style/`](docs/style/).
 <!-- endregion -->
 
-新增功能前请先说明希望解决的维护问题。修正缺陷可以直接提交 PR，说明改动和复现结果。请勿在公开投稿中粘贴凭据、私人日志或未公开的安全问题。
+Before you add a feature, describe the maintenance problem that it solves in an issue. A fix can go straight to a pull request that says what changed and how to reproduce the problem. Never paste credentials, private logs, or unpublished security problems into an issue or a pull request.
 
 ## Table of Contents
 
@@ -18,18 +18,18 @@ Follow the style guides in [`docs/style/`](docs/style/).
 
 ## Architecture
 
-`donagent` 是一个 Rust 程序，每个子命令对应工作流里的一步。除代理外，它不访问网络：脚本用 `gh` 取得 JSON，程序只负责判断，因此规则都能离线测试。
+`donagent` is one Rust program, and each of its commands is a step of a workflow. Only the proxy uses the network. Scripts fetch JSON with `gh`, and the program decides what it means, so every rule can be tested offline.
 
-- `src/proxy.rs` 转发请求，`src/provider.rs` 和 `src/content.rs` 决定哪些请求可以花钱，`src/meter.rs` 读取用量，`src/ledger.rs` 管理预算。
-- `src/gate.rs` 检查 Issue 并生成计划，`src/policy.rs` 解析所有者的策略，`src/text.rs` 检查外来文字。
-- `src/pack.rs` 把 agent 留下的文件变成补丁，`src/change.rs` 定义改动的标识，`src/record.rs` 汇总记录。
-- `src/verify.rs` 给 PR 的证据定级，`src/board.rs` 生成贡献榜。
-- `crates/relay` 是容器内唯一的 Donagent 程序，把本地端口接到代理的套接字。它没有依赖，静态链接后可以在任何镜像里运行。
-- `agents/` 保存各 CLI 的启动脚本、固定版本和提示词。`scripts/contribute/` 是工作流的步骤，`queries/` 是 GraphQL 查询。
+- `src/proxy.rs` forwards requests. `src/provider.rs` and `src/content.rs` decide which requests may cost money, `src/meter.rs` reads the use, `src/quota.rs` reads what a subscription has left, and `src/ledger.rs` keeps the budget.
+- `src/gate.rs` chooses the work and plans the run, `src/policy.rs` reads the policy, and `src/text.rs` checks text from strangers.
+- `src/pack.rs` turns the files that an agent left into a patch, `src/change.rs` names a change, and `src/record.rs` joins the facts of a run.
+- `src/verify.rs` grades the evidence of a pull request, and `src/board.rs` writes the board.
+- `crates/relay` is the only program of Donagent inside the container. It connects a local port to the socket of the proxy. It has no dependencies and links into one static file, so it runs in any image.
+- `agents/` has the launch script, the fixed version, and the prompt of each agent. `scripts/contribute/` has the steps of a run, `scripts/intake` and `scripts/block` those of Intake, and `queries/` the GraphQL queries.
 
 ## Development Setup
 
-日常开发只需 Rust 和 Git。完整检查还需 `mise` 和模板列出的工具。先阅读本地任务定义，再信任本仓库的配置。
+Rust and Git are enough for daily work. The full set of checks also needs `mise` and the tools of the template. Read the local tasks before you trust the configuration of this repository.
 
 ```sh
 cargo test --workspace --locked
@@ -39,20 +39,21 @@ mise trust && mise install
 mise run init
 ```
 
-测试只用临时目录和回环地址，依赖缓存后可以断网运行。容器隔离需要 Docker，用 `scripts/rehearse run hostile` 或 `scripts/rehearse run agy` 在本机预演，也可以交给 Rehearsal 工作流。
+The tests use only temporary directories and local addresses, so they run offline once the dependencies are there. The isolation of the container needs Docker. Try it with `scripts/rehearse run hostile` or `scripts/rehearse run agy`, or let the Rehearsal workflow do it.
 
 ## Workflow
 
-修改规则时，同时添加允许和拒绝两种用例。修改代理、容器或启动脚本时，先在 `tests/rehearsal/hostile` 写出对应的攻击。提交前运行 `mise run fmt` 和 `mise run ci`。
+Run `mise run fmt` and `mise run ci` before you commit. When you change a rule, add a case that it allows and one that it refuses. When you change the proxy, the container, or a launch script, first write the attack in `tests/rehearsal/hostile`.
 
-贡献者的运行使用 `.github/workflows/donagent.yml` 里固定的提交号，所以改动合并后还没有生效。要发布时另开一个 PR，把这个提交号和 `.github/donagent.toml` 的 `workflows` 一起换成 `main` 上的新提交。打开着的 PR 若有旧版本的记录，先保留旧的提交号，等它们合并后再删。
+**Releases.** Runs use the commit in `.github/workflows/donagent.yml`, so a merged change does not reach contributors yet. To release it, open another pull request that puts a new commit of `main` there and in `workflows` of `.github/donagent.toml`. A new setting of the policy has to wait for that release, since older versions refuse settings that they do not know. If open pull requests have records of the old commit, keep it in `workflows` until they are merged. Intake runs from `main`, so a change to it works at once.
 
-升级 CLI 时，在 `agents/releases.toml` 里同时更新版本、地址和校验和，再看预演结果。CLI 若使用新的请求字段或内容类型，代理会拒绝并在日志里写出名字，确认它不会联网、读取存储内容或改变计费后再放行。
+**Updates of an agent.** Change the version, the address, and the checksum in `agents/releases.toml` together, then read the results of the rehearsal. If the new version sends a field or a kind of content that the proxy does not know, the proxy refuses it and names it in the log. Allow it only when you know that it does not reach the network, read stored content, or change the price.
 
 ## Decisions
 
-- 不自建服务器。信任来自 GitHub 的机器、身份和签名。GitHub 会定期删除运行、产物和提交状态，所以需要长期保留的结论写进 PR 评论。
-- 不自制签名。贡献者自己的密钥只能证明谁在说话，证明不了模型和用量。
-- 记录绑定文件树而不是提交，改写提交说明不会使证据失效，也不需要在 PR 里放指针。
-- 代理按字节数预留输入上限。它偏保守，但能保证不超额。
-- 固定 GitHub Action 的提交号，因为这些任务经手密钥和签名。其余工程配置来自 [Copier 模板](https://github.com/ciuzhienki/template)。
+- There is no server. Trust comes from the machines, identities, and signatures of GitHub. GitHub deletes runs, artifacts, and statuses after a while, so what has to last goes into a comment on the pull request.
+- There are no signatures of our own. The key of a contributor would prove who speaks, but not which model ran or how much it used.
+- A record belongs to a tree of files, not to a commit. A new commit message does not break the evidence, and the pull request needs no pointer to it.
+- The proxy reserves input by the number of bytes. This is more than needed, but it guarantees that a run stays within its limit.
+- The list of blocked people is a label. Maintainers can read and change it without a commit, and it needs no storage or extra permission.
+- GitHub Actions are fixed to a commit where they handle keys or signatures. The rest of the tooling comes from a [Copier template](https://github.com/ciuzhienki/template).
