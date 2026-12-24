@@ -94,6 +94,10 @@ struct Submission {
 pub fn run(options: &Options) -> Result<()> {
     let mut policy = Policy::read(&options.policy)?;
     ensure!(
+        options.contributor.submit && !options.contributor.rehearse,
+        "this command needs `--submit`"
+    );
+    ensure!(
         policy.submit,
         "this repository opens no pull requests for others, so open yours from a fork"
     );

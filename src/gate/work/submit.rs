@@ -1,10 +1,32 @@
 //! Whether the result of a run still fits the work that it was for.
 use anyhow::{Result, bail, ensure};
 
-use super::{Contributor, Item, Work};
-use crate::{gate::Task, policy::Policy};
+use super::{Actor, Contributor, Item, Work};
+use crate::{gate::Task, policy::Policy, submit as submission};
 
 impl Contributor {
+    /// Whether a pull request is the contributor's, also if the project opened it for them.
+    pub(super) fn owns(
+        &self,
+        author: Option<&Actor>,
+        branch: &str,
+        crossing: Option<bool>,
+    ) -> bool {
+        author.is_some_and(|author| self.is(author)) || self.submitted(author, branch, crossing)
+    }
+
+    /// Whether the project opened a pull request for the contributor, on a branch that it made for this.
+    pub(super) fn submitted(
+        &self,
+        author: Option<&Actor>,
+        branch: &str,
+        crossing: Option<bool>,
+    ) -> bool {
+        author.is_some_and(|author| submission::program(&author.kind, &author.login))
+            && crossing == Some(false)
+            && submission::person(branch) == Some(self.actor_id)
+    }
+
     /// Checks that the project still wants the result, from this contributor. The rules for a run apply again, since hours can lie between the two.
     pub fn submit(&self, items: &[Item], policy: &Policy, task: &Task, base: &str) -> Result<Work> {
         let (kind, number) = (task.kind.words(), task.number);

@@ -100,6 +100,7 @@ impl Case {
                 now: NOW,
                 rehearse: false,
                 guest: false,
+                submit: true,
             },
             answer: path("answer.md"),
             output: path(""),
@@ -152,6 +153,13 @@ fn a_run_on_a_pull_request_adds_to_it() {
         case.work = pull();
         case.work[field] = value;
         case.refuses("only its author");
+    }
+    // Anyone can open a pull request from the main branch, and then be its author.
+    case.work = pull();
+    case.work["author"] = someone("me", 3);
+    for branch in ["main", "donagent/3/issue-6-8"] {
+        case.work["headRefName"] = json!(branch);
+        case.refuses("did not open this pull request for you");
     }
 }
 

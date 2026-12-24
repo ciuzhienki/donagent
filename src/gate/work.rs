@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 
-use crate::{change::sha256, policy::Policy, submit as submission, text};
+use crate::{change::sha256, policy::Policy, text};
 
 mod claims;
 mod feedback;
@@ -69,6 +69,9 @@ pub struct Contributor {
     /// The project has no rules for agents, so the policy is that of the contributor
     #[arg(long)]
     pub guest: bool,
+    /// The project opens the pull request itself, so the contributor pushes nothing
+    #[arg(long)]
+    pub submit: bool,
 }
 
 /// Work that fits, with all that a plan needs to know about it.
@@ -262,15 +265,6 @@ impl Contributor {
         actor.database_id == Some(self.actor_id)
     }
 
-    /// Whether a pull request is the contributor's, also if the project opened it for them.
-    fn owns(&self, author: Option<&Actor>, branch: &str, crossing: Option<bool>) -> bool {
-        author.is_some_and(|author| {
-            let program = submission::program(&author.kind, &author.login);
-            let submitted = program && crossing == Some(false);
-            self.is(author) || (submitted && submission::person(branch) == Some(self.actor_id))
-        })
-    }
-
     /// Orders work that nobody asked for by name: the pull requests of the contributor, then their issues and those that wait for them, and then others. These have an order of their own for each person, so that two seldom start on the same one.
     fn rank(&self, item: &Item) -> (u8, String) {
         let number = item.number();
@@ -378,6 +372,11 @@ impl Contributor {
         ensure!(
             self.rehearse || self.owns(author, &pull.head_ref_name, crossing),
             "only its author can let an agent go on with a pull request"
+        );
+        // Anyone can open a pull request from any branch of the project, such as its main one, and Submit must never push there.
+        ensure!(
+            !self.submit || self.submitted(author, &pull.head_ref_name, crossing),
+            "the project did not open this pull request for you, so its workflow cannot add to it"
         );
         Ok(())
     }

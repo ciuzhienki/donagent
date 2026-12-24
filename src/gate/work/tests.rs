@@ -73,6 +73,7 @@ impl Setup {
                 now: 0,
                 rehearse: false,
                 guest: false,
+                submit: false,
             },
             home,
         }

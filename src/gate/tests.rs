@@ -17,7 +17,6 @@ fn options(home: &std::path::Path) -> Options {
         repository: "example/sample".into(),
         repository_id: 1,
         fork: "someone/sample".into(),
-        submit: false,
         work: write("work.json", work.to_string()),
         contributor: Contributor {
             wanted: vec![8, 7],
@@ -29,6 +28,7 @@ fn options(home: &std::path::Path) -> Options {
             now: 0,
             rehearse: false,
             guest: false,
+            submit: false,
         },
         artifacts: write(
             "artifacts.txt",

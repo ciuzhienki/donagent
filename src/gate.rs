@@ -128,9 +128,6 @@ pub struct Options {
     /// The name of the repository that gets the branch
     #[arg(long)]
     fork: String,
-    /// The project opens the pull request itself, so nothing is pushed
-    #[arg(long)]
-    submit: bool,
     /// The list of issues and pull requests to choose from, as queries/work.graphql asks for them, with null for each one that does not exist
     #[arg(long)]
     work: PathBuf,
@@ -444,7 +441,7 @@ pub fn run(options: &Options) -> Result<()> {
             id: options.repository_id,
         },
         fork: options.fork.clone(),
-        submit: options.submit,
+        submit: options.contributor.submit,
         base,
         task: Task {
             kind,
