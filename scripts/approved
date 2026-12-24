@@ -22,6 +22,10 @@ found=$(file "$project" "$reference" .github/workflows/intake.yml)
 [[ $found ]] || found=$(file "$project" "$reference" .github/workflows/evidence.yml)
 # Without either, nobody asks.
 [[ $found ]] || exit 0
+if [[ $(jq -r .evidence "$policy") == attested && $project == "$GITHUB_REPOSITORY" && $(jq .repository.private "$GITHUB_EVENT_PATH") == true ]]; then
+  echo "donagent: GitHub signs no records in a private repository, so the policy of $project has to say: evidence = \"recorded\"" >&2
+  exit 1
+fi
 pins=$("$(dirname "$0")/pins" "$source" <<<"$found")
 approved=$(jq -r '.workflows[]' "$policy")
 [[ " ${pins//$'\n'/ } ${approved//$'\n'/ } " != *" $commit "* ]] || exit 0

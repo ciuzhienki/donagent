@@ -125,7 +125,7 @@ fn a_run_on_an_issue_becomes_a_pull_request() {
     let (submission, body) = Case::new().submit().unwrap();
     assert_eq!(
         (&submission["pulls"], &submission["single"]),
-        (&json!(null), &json!(true))
+        (&json!(3), &json!(true))
     );
     assert_eq!(submission["branch"], "donagent/3/issue-7-9");
     assert_eq!(submission["title"], "Fix empty input (skip ci)");
@@ -146,7 +146,7 @@ fn a_run_on_a_pull_request_adds_to_it() {
     case.work = pull();
     case.record["task"]["kind"] = json!("pull");
     // The limit is only for new pull requests.
-    case.policy.limits.pulls = Some(1);
+    case.policy.limits.pulls = 1;
     case.waiting = 1;
     let (submission, _) = case.submit().unwrap();
     assert_eq!(submission["branch"], "donagent/3/issue-6-8");
@@ -194,7 +194,7 @@ fn work_that_does_not_fit_is_refused() {
     case.refuses("opens no pull requests");
 
     let mut case = Case::new();
-    case.policy.limits.pulls = Some(1);
+    case.policy.limits.pulls = 1;
     case.waiting = 1;
     case.refuses("you have 1 open");
 

@@ -307,7 +307,7 @@ impl Contributor {
         if self.closed && self.way != Way::Submit && !self.rehearse {
             return Some("the project lets only its collaborators open pull requests, so if you are one, start the run in the project itself".into());
         }
-        let most = policy.limits.pulls?;
+        let most = policy.limits.pulls;
         (self.waiting >= most && !self.rehearse).then(|| {
             format!(
                 "you have {} open pull requests from agents here, and new issues wait while there are {most} or more, so go on with one of those or wait for a review",

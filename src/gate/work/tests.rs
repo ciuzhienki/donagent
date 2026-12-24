@@ -143,9 +143,9 @@ fn new_issues_wait_while_a_contributor_has_enough_open() {
     let mut setup = Setup::new(&[]);
     setup.contributor.waiting = 2;
     assert_eq!(setup.pick(&[issue(7)]), Ok(7), "no limit");
-    setup.policy.limits.pulls = Some(3);
+    setup.policy.limits.pulls = 3;
     assert_eq!(setup.pick(&[issue(7)]), Ok(7), "below the limit");
-    setup.policy.limits.pulls = Some(2);
+    setup.policy.limits.pulls = 2;
     // Their own pull requests still get answers.
     assert_eq!(setup.pick(&[issue(7), pull(9)]), Ok(9));
     let reasons = setup.pick(&[issue(7), issue(8)]).unwrap_err();
@@ -254,7 +254,7 @@ fn an_issue_goes_to_one_person_at_a_time() {
     assert!(refused(&setup).contains("needs a claim"));
     setup.claim(&[]);
     setup.contributor.waiting = 2;
-    setup.policy.limits.pulls = Some(2);
+    setup.policy.limits.pulls = 2;
     assert!(refused(&setup).contains("2 open pull requests"));
 }
 

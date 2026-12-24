@@ -14,7 +14,7 @@ pub fn ready() -> bool {
     found
 }
 
-/// Gets a script ready, with a stand-in for the program of GitHub, whose cases a test chooses.
+/// Gets a script ready, with a stand-in for the program of GitHub, whose cases a test chooses. It uses Bash, since the shell `sh` differs between systems.
 pub fn command(
     home: &Path,
     name: &str,
@@ -24,7 +24,7 @@ pub fn command(
 ) -> Command {
     let program = home.join("gh");
     let text = format!(
-        "#!/bin/sh\ncase \"$*\" in\n{cases}*--method*) echo \"$*\" >>calls.txt ;;\n*) echo \"HTTP 404: $*\" >&2; exit 1 ;;\nesac\n"
+        "#!/usr/bin/env bash\ncase \"$*\" in\n{cases}*--method*) echo \"$*\" >>calls.txt ;;\n*) echo \"HTTP 404: $*\" >&2; exit 1 ;;\nesac\n"
     );
     std::fs::write(&program, text).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();

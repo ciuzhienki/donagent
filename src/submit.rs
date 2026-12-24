@@ -91,7 +91,7 @@ struct Submission {
     title: String,
     message: String,
     /// The most open pull requests of the person, counted again once this one is open.
-    pulls: Option<usize>,
+    pulls: usize,
     /// Whether the person may have only one for the issue. A job can have many answers.
     single: bool,
 }

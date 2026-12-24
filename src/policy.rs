@@ -20,11 +20,11 @@ use crate::{
 #[serde(rename_all = "lowercase")]
 pub enum Evidence {
     /// Nothing but the word of the author.
-    #[default]
     Reported,
     /// A run of the workflow in this repository left the record, which people who can write here could forge.
     Recorded,
     /// GitHub signed the record for a run of an approved workflow.
+    #[default]
     Attested,
 }
 
@@ -116,9 +116,8 @@ pub struct Limits {
     pub lines: u64,
     /// The longest time for the agent, and for the tests.
     pub minutes: u64,
-    /// How many open pull requests from agents one contributor may have before a run starts on another issue, any number if absent.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pulls: Option<usize>,
+    /// How many open pull requests from agents one contributor may have before a run starts on another issue.
+    pub pulls: usize,
 }
 
 impl Default for Limits {
@@ -127,7 +126,7 @@ impl Default for Limits {
             files: 10,
             lines: 400,
             minutes: 30,
-            pulls: None,
+            pulls: 3,
         }
     }
 }
@@ -256,7 +255,7 @@ impl Policy {
             pulls,
         } = self.limits;
         ensure!(
-            files > 0 && lines > 0 && pulls != Some(0) && (1..=300).contains(&minutes),
+            files > 0 && lines > 0 && pulls > 0 && (1..=300).contains(&minutes),
             "`limits` must be positive, and at most 300 minutes"
         );
         ensure!(
@@ -343,7 +342,7 @@ pub mod tests {
 
     pub fn policy() -> Policy {
         toml::from_str(&format!(
-            "open = true\nlabel = \"donagent\"\ndeny = [\"scripts/\", \"AGENTS.md\", \"src/main.rs\"]\nmodels = [\"gemini-4-*\", \"gpt-5.5-codex\"]\n[limits]\nfiles = 3\nlines = 50\nminutes = 20\n[environment]\nimage = \"rust@sha256:{}\"\nsetup = \"cargo fetch\"\ntest = \"cargo test\"\n",
+            "open = true\nlabel = \"donagent\"\nevidence = \"reported\"\ndeny = [\"scripts/\", \"AGENTS.md\", \"src/main.rs\"]\nmodels = [\"gemini-4-*\", \"gpt-5.5-codex\"]\n[limits]\nfiles = 3\nlines = 50\nminutes = 20\n[environment]\nimage = \"rust@sha256:{}\"\nsetup = \"cargo fetch\"\ntest = \"cargo test\"\n",
             "a".repeat(64)
         )).unwrap()
     }
@@ -402,7 +401,7 @@ pub mod tests {
             ),
             (|p| p.limits.minutes = 301, "limits"),
             (|p| p.limits.files = 0, "limits"),
-            (|p| p.limits.pulls = Some(0), "limits"),
+            (|p| p.limits.pulls = 0, "limits"),
             (|p| p.claim = Some(1), "claim"),
             (|p| p.claim = Some(169), "claim"),
             (
@@ -437,6 +436,11 @@ pub mod tests {
         let duty = policy.duty;
         assert!(!duty.review && !duty.split && !duty.comment);
         assert!(policy.open && policy.ordinary && !policy.text && policy.label == "donagent");
+        // Whoever wants less protection has to say so.
+        assert_eq!(
+            (policy.evidence, policy.limits.pulls),
+            (Evidence::Attested, 3)
+        );
         let part: Policy = toml::from_str(&format!("[limits]\nfiles = 3\n{text}")).unwrap();
         assert_eq!((part.limits.files, part.limits.lines), (3, 400));
         assert!(toml::from_str::<Policy>("open = true").is_err());

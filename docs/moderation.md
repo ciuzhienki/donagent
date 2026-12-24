@@ -12,7 +12,7 @@ Each layer costs less than the next one, so set up the first ones first.
 | Before a pull request | Open Settings → General → Features, let only collaborators open pull requests, and [add Submit](submit.md#set-up-a-project), which can still open them | Every pull request of a stranger without a signed run, even if a person wrote it |
 | Before a pull request | [Block the account](https://docs.github.com/en/communities/maintaining-your-safety-on-github/blocking-a-user-from-your-personal-account) on GitHub | Everything from this person in all your repositories |
 | Before any check | Block the person in Donagent, as described below | Everything from this person in this repository |
-| Before a cloud review | Set `evidence = "attested"`, and only ask for a review if `donagent/evidence` passes | Forged models, tokens, and test results |
+| Before a cloud review | Leave `evidence` at `attested`, and only ask for a review if `donagent/evidence` passes | Forged models, tokens, and test results |
 | During an attack | Limit interactions to prior contributors for a while, and set `open = false` | Many new accounts |
 
 A block does not stop someone who keeps making new accounts. The limit on pull requests and the evidence do more against that: a signed record exists only if a real run paid for its tokens. It still does not show that the change is useful.

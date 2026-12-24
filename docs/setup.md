@@ -28,15 +28,7 @@ The policy `.github/donagent.toml` says how to test your project and what to acc
 Preflight knows projects in Rust, Go, Python, and JavaScript. For any other, write the file yourself, and let Preflight try it afterwards:
 
 ```toml
-label = "donagent"
-evidence = "attested"
 allow = ["src/", "test/", "docs/", "README.md"]
-
-[limits]
-files = 10
-lines = 400
-minutes = 30
-pulls = 2
 
 [environment]
 image = "node:lts@sha256:<digest>"
@@ -44,7 +36,7 @@ setup = "npm ci"
 test = "npm test"
 ```
 
-Agents may change only what `allow` lists. The page of an image on Docker Hub shows its digest. The [guide for maintainers](maintainers.md#write-the-policy) lists all settings.
+Agents may change only what `allow` lists. The page of an image on Docker Hub shows its digest. All other settings have strict defaults, which the [guide for maintainers](maintainers.md#write-the-policy) lists.
 
 ### If the Tests Fail
 

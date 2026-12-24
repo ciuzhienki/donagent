@@ -172,7 +172,7 @@ fn an_ordinary_pull_request_gets_a_status_only_if_someone_waits_for_it() {
         ("topic", ":", "exit 1", "[[]]", "success"),
         ("topic", ":", ":", old, "success"),
         // The name of the branch is a sign of an agent.
-        ("donagent/issue-1-2", ":", ":", "[[]]", "success"),
+        ("donagent/issue-1-2", ":", ":", "[[]]", "failure"),
     ] {
         let calls = grade(branch, rules, classic, statuses);
         assert_eq!(calls.contains("\"state\""), !expected.is_empty(), "{calls}");
@@ -210,16 +210,11 @@ fn a_check_that_can_only_read_changes_nothing() {
         ),
         (
             "donagent/issue-1-2",
-            "",
+            "evidence = \"reported\"",
             true,
             "**Origin:** nothing proves it",
         ),
-        (
-            "donagent/issue-1-2",
-            "evidence = \"attested\"",
-            false,
-            "::error::Not accepted: ",
-        ),
+        ("donagent/issue-1-2", "", false, "::error::Not accepted: "),
     ] {
         let policy = format!(
             "{more}\n[environment]\nimage = \"a@sha256:{}\"\ntest = \"true\"\n",
@@ -464,5 +459,28 @@ fn only_an_approved_version_passes() {
         let arguments = ["example/sample", "main", HEAD, "policy.json"];
         let output = script(home, "approved", &arguments, &cases, &[]);
         assert_eq!(output.status.success(), passes, "{cases}: {output:?}");
+    }
+
+    // A run in a private project never gets a signature, so none starts where one is needed.
+    for (project, private, evidence, passes) in [
+        ("example/sample", true, "attested", false),
+        ("example/sample", true, "recorded", true),
+        ("example/sample", false, "attested", true),
+        ("other/project", true, "attested", true),
+    ] {
+        let event = serde_json::json!({"repository": {"private": private}}).to_string();
+        std::fs::write(home.join("event.json"), event).unwrap();
+        let policy = serde_json::json!({"workflows": [], "evidence": evidence}).to_string();
+        std::fs::write(home.join("policy.json"), policy).unwrap();
+        let facts = [("GITHUB_EVENT_PATH", "event.json")];
+        let arguments = [project, "main", HEAD, "policy.json"];
+        let output = script(home, "approved", &arguments, &intake(HEAD), &facts);
+        assert_eq!(output.status.success(), passes, "{project}: {output:?}");
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            error.contains("evidence = \"recorded\""),
+            !passes,
+            "{error}"
+        );
     }
 }

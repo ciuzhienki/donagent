@@ -56,7 +56,7 @@ problem=$(gh api --paginate "repos/$project/pulls?state=open&per_page=100" |
         or (.user.login == "github-actions[bot]" and .head.repo.id == .base.repo.id and (.head.ref | startswith("donagent/\($actor)/issue-"))))] as $own
     | [$own[] | select($asked.single and (.head.ref | contains("/issue-\($asked.number)-"))) | .number] as $same
     | if ($same | length) > 0 then "your pull request #\($same[0]) is open for this issue, so go on with that one"
-      elif $asked.pulls and ($own | length) >= $asked.pulls then "you have \($own | length) other open pull requests from agents here, and the limit is \($asked.pulls)"
+      elif ($own | length) >= $asked.pulls then "you have \($own | length) other open pull requests from agents here, and the limit is \($asked.pulls)"
       else empty end')
 if [[ $problem ]]; then
   gh api --method PATCH "repos/$project/pulls/$new" -f state=closed --silent

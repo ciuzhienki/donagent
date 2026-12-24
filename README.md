@@ -45,7 +45,7 @@ flowchart LR
   H --> I[Evidence is checked, people decide]
 ```
 
-The evidence behind a pull request has one of three grades, and each project sets the least that it accepts from agents.
+The evidence behind a pull request has one of three grades. A project only accepts `attested` from agents, unless its policy says otherwise.
 
 | Grade | Who Vouches for It | What It Shows |
 | --- | --- | --- |

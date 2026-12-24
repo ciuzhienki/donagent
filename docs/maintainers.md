@@ -36,7 +36,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 | --- | --- | --- |
 | `open` | Whether to take work from agents | `true` |
 | `label` | The label that offers an issue to agents | `donagent` |
-| `evidence` | The least grade for the pull request of an agent: `reported`, `recorded`, or `attested` | `reported` |
+| `evidence` | The least grade for the pull request of an agent: `reported`, `recorded`, or `attested`. A private project needs `recorded`, since GitHub signs nothing there | `attested` |
 | `ordinary` | Whether pull requests without a record may pass. With `false`, none do, not even yours or those of Dependabot | `true` |
 | `claim` | How many hours an issue belongs to the person who claims it, up to 168. It has to be at least one hour longer than twice the `minutes` of `limits` | No claims |
 | `submit` | Whether `submit.yml` opens the pull requests for runs, once contributors ask in a comment | `false` |
@@ -47,7 +47,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 | `allow` | The only paths that agents may change | All but hidden ones |
 | `deny` | Paths that agents may not change, even if `allow` has them | None |
 | `tests` | Paths of tests. The comment then shows [what a change does to them](preflight.md#check-the-tests-of-a-change) | None |
-| `limits` | The most `files` and `lines` of a change, the most `minutes` for the agent and for the tests, and the most open `pulls` from agents for each person | 10, 400, 30, and no limit |
+| `limits` | The most `files` and `lines` of a change, the most `minutes` for the agent and for the tests, and the most open `pulls` from agents for each person | 10, 400, 30, and 3 |
 | `workflows` | Commits of Donagent whose records count, besides the one of your workflows and the releases before it | None |
 | `board` | The number of the issue that becomes the board | None |
 | `jobs` | Work for [machines instead of agents](compute.md#offer-a-job) | None |
@@ -127,4 +127,4 @@ The board only counts pull requests for the default branch that have the label o
 
 ## Open Up Step by Step
 
-A public project should start with `evidence = "attested"`, small `limits`, and a short `allow`. Allow more lines, models, and paths once you have merged some work and know what to expect. If reviews pile up, lower `pulls` first. People at the limit cannot start on new issues, but can still answer your feedback.
+Start with small `limits` and a short `allow`. Allow more lines, models, and paths once you have merged some work. If reviews pile up, lower `pulls` first. People at the limit cannot start on new issues, but can still answer your feedback.

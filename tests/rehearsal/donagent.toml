@@ -1,6 +1,7 @@
 # The policy of the sample project.
 open = true
 label = "donagent"
+evidence = "recorded"
 deny = ["test.sh"]
 
 [limits]
