@@ -129,6 +129,17 @@ fn a_submodule_comes_from_a_public_server_or_not_at_all() {
         assert!(found.contains("is not one of HTTPS"), "{found}");
         assert!(!home.join("asked.txt").exists());
     }
+    // The shell takes no name for a command, wherever it is.
+    let one = serve(&home.join("one"), &[("a.txt", "one\n")], &[]);
+    let path = "$(touch trap)]a`touch trap`";
+    let odd = module("$(touch trap)", path, "https://example.org/one");
+    get(home, &odd, &[(path, &one)]).unwrap();
+    let text = std::fs::read_to_string(home.join("run/files").join(path).join("a.txt"));
+    assert_eq!(text.unwrap(), "one\n");
+    let traps = [home.join("trap"), home.join("run/files/trap")];
+    assert!(!traps.iter().any(|trap| trap.exists()));
+    std::fs::remove_dir_all(home.join("one")).unwrap();
+
     let other = module("one", "two", "https://example.org/one");
     let found = get(home, &other, &places).unwrap_err();
     assert!(found.contains("one has no address"), "{found}");
