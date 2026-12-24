@@ -322,7 +322,11 @@ pub fn run(options: &Options) -> Result<()> {
         json!(sources),
         judged(
             "Origin",
-            "proven as far as the table says",
+            if known > 0 {
+                "proven as far as the table says"
+            } else {
+                "nothing proves it"
+            },
             "not to be trusted",
             &origin
         ),

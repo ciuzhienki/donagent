@@ -109,13 +109,35 @@ fn a_grade_under_an_older_policy_is_replaced() {
         "commits": {"totalCount": 1, "nodes": [{"commit": {"oid": HEAD, "tree": {"oid": "t"}, "parents": {"nodes": [{"oid": "b", "tree": {"oid": "s"}}]}}}]},
     }}}});
     std::fs::write(home.join("pull.json"), pull.to_string()).unwrap();
-    let cases = "*graphql*) cat pull.json ;;\n*donagent.toml*) cat now.toml ;;\n*comments*) echo '[]' ;;\n*--input*) cat >>calls.txt ;;\n*/statuses?*) ;;\n";
+    let cases = "*graphql*) cat pull.json ;;\n*donagent.toml*) cat now.toml ;;\n*comments*) cat comments.json ;;\n*--input*) cat >>calls.txt ;;\n*/statuses?*) ;;\n";
     let facts = [("WORKFLOW_SHA", HEAD)];
+    let old = "<!-- donagent evidence -->\nrecorded: m, 5 tokens, tests passed\n<!-- donagent runs [{\"run\":1}] -->\n\n| Commit |\n| --- |\n| old |\n\n- more\n";
+    let comments =
+        serde_json::json!([[{"id": 1, "user": {"login": "github-actions[bot]"}, "body": old}]]);
+    std::fs::write(home.join("comments.json"), comments.to_string()).unwrap();
     let output = script(home, "intake", &["run", "7"], cases, &facts);
     assert!(output.status.success(), "{output:?}");
     let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
     let last = calls.rfind("\"failure\"").unwrap();
     assert!(calls.find("\"success\"").unwrap() < last, "{calls}");
+
+    // What an earlier grade found stays, however often the next ones find nothing.
+    for _ in 0..2 {
+        let comment = std::fs::read_to_string(home.join("run/comment.md")).unwrap();
+        assert!(comment.contains("nothing proves it"), "{comment}");
+        let (_, earlier) = comment.split_once("## Earlier evidence\n").unwrap();
+        assert!(
+            earlier.contains("| old |") && !earlier.contains("more"),
+            "{earlier}"
+        );
+        let comments = serde_json::json!([[{"id": 1, "user": {"login": "github-actions[bot]"}, "body": comment}]]);
+        std::fs::write(home.join("comments.json"), comments.to_string()).unwrap();
+        assert!(
+            script(home, "intake", &["run", "7"], cases, &facts)
+                .status
+                .success()
+        );
+    }
 }
 
 #[test]

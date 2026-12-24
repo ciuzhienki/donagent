@@ -50,5 +50,15 @@ if [[ $(jq .claimed "$directory/status.json") != false ]]; then
   label=$("$directory/bin/donagent" policy "$directory/donagent.toml" | jq -r .label)
   gh api --method POST "repos/$project/issues/$number/labels" -f "labels[]=$label" --silent
 fi
+# GitHub deletes runs after some months, and a grade after that finds nothing. What an earlier one found stays readable.
+if grep --quiet --line-regexp --fixed-strings '<!-- donagent runs [] -->' "$directory/comment.md"; then
+  gh api --paginate --slurp "repos/$project/issues/$number/comments?per_page=100" |
+    jq --raw-output '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- donagent evidence -->"))) | .body][0] // ""' >"$directory/earlier.md"
+  earlier=$(sed -n '/^## Earlier evidence$/,$p' "$directory/earlier.md")
+  if [[ -z $earlier ]] && grep --quiet '^<!-- donagent runs \[{' "$directory/earlier.md"; then
+    earlier=$(printf '## Earlier evidence\n\nIt no longer counts, since GitHub does not have it now.\n\n%s' "$(grep '^|' "$directory/earlier.md")")
+  fi
+  [[ -z $earlier ]] || printf '\n%s\n' "$earlier" >>"$directory/comment.md"
+fi
 "$(dirname "$0")/comment" "$number" "$directory/comment.md" "${new[@]}"
 cat "$directory/comment.md"

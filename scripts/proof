@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/proof DIRECTORY NAME DIGEST VISIBILITY OWNER...
-# Saves in DIRECTORY/proofs what GitHub knows about the change whose subject is the file NAME.txt there, with this SHA-256 hash. For a PUBLIC project, that is a signature for a run in a repository of one of the OWNERs. For any other, it is what runs in GITHUB_REPOSITORY left. There is no file if there is no proof.
+# Saves in DIRECTORY/proofs what GitHub knows about the change whose subject is the file NAME.txt there, with this SHA-256 hash. For a PUBLIC project, that is a signature for a run in a repository of one of the OWNERs. Without one, it is what runs in GITHUB_REPOSITORY left, which proves less. There is no file if there is no proof.
 set -euo pipefail
 
 (($# >= 5)) || {
@@ -27,11 +27,13 @@ if [[ $visibility == PUBLIC ]]; then
     fi
     rm "$signed"
   done
-else
-  # GitHub signs nothing for this repository, so the artifacts of runs here are the best evidence there is.
+fi
+if [[ -z $runs ]]; then
+  # GitHub signs nothing for private repositories, and a public one may have been private at the time of the run.
   while read -r artifact run; do
-    gh api "repos/$project/actions/artifacts/$artifact/zip" >"$directory/record.zip"
-    unzip -p "$directory/record.zip" record.json | head -c 100000 >"$proofs/$name.$run.$artifact.record.json"
+    gh api "repos/$project/actions/artifacts/$artifact/zip" >"$directory/record.zip" || continue
+    # A stranger can leave an artifact of any name and content from a pull request, which must not stop the others.
+    { unzip -p "$directory/record.zip" record.json 2>/dev/null || true; } | head -c 100000 >"$proofs/$name.$run.$artifact.record.json"
     save "repos/$project/actions/runs/$run" "$proofs/$run.run.json"
     runs+=" $project/actions/runs/$run"
   done < <(gh api "repos/$project/actions/artifacts?name=donagent-record-$digest&per_page=10" --jq '.artifacts[] | select(.expired | not) | "\(.id) \(.workflow_run.id)"')
