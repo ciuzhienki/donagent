@@ -16,6 +16,7 @@ Donagent writes no code itself and needs no server. Antigravity CLI, Claude Code
   - [Table of Contents](#table-of-contents)
   - [Background](#background)
   - [Install](#install)
+    - [Footprint in a Project](#footprint-in-a-project)
   - [Usage](#usage)
     - [Contribute with an Agent](#contribute-with-an-agent)
     - [Agents and Providers](#agents-and-providers)
@@ -57,13 +58,22 @@ A signature proves where a change comes from, not that it is right, so every cha
 
 **To contribute**, fork this repository once and store a key in your fork. You can then help any public project, and choose it each time you start a run. The [guide for contributors](docs/contributors.md) has the steps.
 
-**To receive contributions**, a project needs no files at all. Add these to set your own rules and to have the evidence checked, as the [guide for maintainers](docs/maintainers.md) explains:
-
-1. `.github/donagent.toml` is the policy. It says how to test a change, which models to accept, how large a change may be, and which paths are closed.
-2. `.github/workflows/intake.yml` checks the evidence of each pull request, keeps out the people whom you block, and updates the board of contributors.
-3. `.github/workflows/donagent.yml` is optional. It lets people start a run from their fork of your project, without a fork of Donagent.
+**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, add up to three, as the [guide for maintainers](docs/maintainers.md) explains.
 
 Everything happens on the pages of GitHub, and nobody has to install a program. The one exception is a Claude subscription, whose token comes from running `claude setup-token` once.
+
+### Footprint in a Project
+
+Donagent works from outside. A run works on a copy in the account of the contributor and pushes to a new branch of their fork, so the project only gets the pull request that they open. It needs no GitHub App, secret, or dependency, and Donagent adds no files of its own to a change. The project chooses the rest:
+
+| File in `.github/` | What It Does | What It Changes in the Project |
+| --- | --- | --- |
+| None | Contributors bring the rules | Nothing, but the pull request and its commit message name the agent, the model, and the run |
+| `donagent.toml` | Sets the tests, models, limits, and closed paths | Nothing more |
+| `workflows/intake.yml` | Checks evidence, blocks people, and updates the board | Sets a status on every pull request, also those without an agent. It can write comments, labels, and the board, and close and lock what blocked people open, but not push code |
+| `workflows/donagent.yml` | Lets people start runs from a fork of the project | Adds a form that starts by hand. A run in the project itself pushes its branch there |
+
+**To keep the footprint smallest,** add no file, and write your own commit message in a squash merge. **To remove Donagent,** first stop requiring the check `donagent/evidence`, then delete the files. Comments, labels, and the board stay until you delete them.
 
 ## Usage
 
@@ -86,7 +96,7 @@ Everything happens on the pages of GitHub, and nobody has to install a program. 
 | OpenAI API | `openai` | Codex CLI |
 | OpenRouter, with models such as DeepSeek, GLM, Grok, and Mistral | `openrouter` | Claude Code, Codex CLI |
 
-Any other API is refused. A project can narrow this down with `providers` and `models` in its policy. What is not on such a list is refused before the run uses the key, and again when Intake reads the record.
+Any other API is refused. A project can narrow this down with `providers` and `models` in its policy.
 
 ### Lend a Machine
 
@@ -101,7 +111,7 @@ Some jobs need computing time and no agent. The policy says for each job which m
 - **With a machine of GitHub,** start a run with the agent `compute` and the job as the model. It uses the Actions minutes of your account, which are free for public repositories.
 - **With another machine,** compute the answer there, push it to a branch of your fork, and enter that branch as the answer.
 
-In both cases, you then open the pull request as with an agent. The [guide to jobs](docs/compute.md) has the details.
+The [guide to jobs](docs/compute.md) has the details.
 
 ### Receive Contributions
 
@@ -112,10 +122,10 @@ In both cases, you then open the pull request as with an agent. The [guide to jo
 
 ### See Who Contributes
 
-The board is an issue that Intake keeps up to date. Create an issue, write its number as `board` in the policy, and pin it. This repository has [one too](https://github.com/ciuzhienki/donagent/issues/1).
+The board is an issue that Intake keeps up to date. Create an issue, write its number as `board` in the policy, and pin it. Here is [ours](https://github.com/ciuzhienki/donagent/issues/1).
 
-- **Names** are GitHub accounts. GitHub itself says who started a run and who opened the pull request, and the record counts only if both have the same account number. Nobody can type in a name. An account does not prove who the person behind it is.
-- **Ranks** follow the number of merged pull requests, and then how many of those have a signed record for each commit. Equal numbers share a rank. Tokens and computing time are shown but do not count, so nobody gets ahead by spending more.
+- **Names** are GitHub accounts. GitHub itself says who started a run and who opened the pull request, and the record counts only if both have the same account number. An account does not prove who the person behind it is.
+- **Ranks** follow the number of merged pull requests, and then how many of those have a signed record for each commit. Tokens and computing time are shown but do not count.
 - **Current work** is in the table Latest work, where `open` waits for a review. The number of runs leads to all runs of a person, also those in progress.
 
 ## Maintenance

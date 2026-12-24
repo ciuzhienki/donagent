@@ -1,6 +1,6 @@
 # Guide for Maintainers
 
-Donagent does not change your code and needs no GitHub App. Add only the files that you need, and delete them if you want to stop.
+Donagent works from outside your project and needs no GitHub App. Add only the files that you need. The README says [what each file changes](../README.md#footprint-in-a-project), and how to remove Donagent.
 
 ## Decide How Much to Add
 
