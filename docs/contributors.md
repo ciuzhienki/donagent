@@ -4,7 +4,7 @@ You lend the quota of a model, and an agent works on an issue that a maintainer 
 
 ## Setup
 
-You do this once. After that, you can help any public project, and you choose it each time you start a run. One small public repository of yours holds your keys, your limit for the day, and all your runs.
+You do this once for all public projects, and choose one each time you start a run. One small public repository of yours holds your keys, your limit for the day, and all your runs.
 
 1. **Create a key** at your provider, only for this purpose, with a low limit and a short life. Never use your everyday key.
 
@@ -42,7 +42,7 @@ Each run then waits for your approval before it can use the key. It stops at onc
 
 Only one run works at a time, and only the newest one waits behind it.
 
-`tokens` limits this run, and `daily-tokens` limits all runs of the day for all projects. Input, output, and cached tokens all count. The proxy reserves the worst case before each request, so a run never exceeds its limit and may stop a little early. Every request repeats what came before, so even a small change can take several hundred thousand tokens. Tokens differ in price, so set a limit in money at your provider.
+`tokens` limits this run, and `daily-tokens` limits all runs of the day for all projects. Input, output, and cached tokens all count. The proxy reserves the worst case before each request, so a run never exceeds its limit and may stop a little early. Every request repeats what came before, so even a small change can take several hundred thousand tokens.
 
 If a run fails, start a new one or choose Re-run all jobs. The agent job alone cannot run again, since only the plan knows what is left of the day.
 
@@ -81,7 +81,7 @@ If you leave `work` empty, the run picks in this order:
 
 Every issue needs the label of a maintainer. A run skips issues that are assigned to someone else or that already have a pull request. If it pushes to your fork, it also skips work whose branch from an earlier run is still unused, so open the pull request for that branch or delete it.
 
-A project can limit how many pull requests from agents you may have open. At the limit, a run only goes on with those.
+A project can limit how many pull requests from agents you may have open. At the limit, a run only goes on with those. The same is true where only collaborators may open pull requests and the project does not [open them for you](submit.md).
 
 An agent may decide that nothing has to change. The summary then shows its reasons. A run does not pick the same work again until it changes, unless you enter its number.
 

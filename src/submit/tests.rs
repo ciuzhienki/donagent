@@ -104,6 +104,7 @@ impl Case {
                 rehearse: false,
                 guest: false,
                 way: Way::Submit,
+                closed: false,
             },
             answer: path("answer.md"),
             output: path(""),

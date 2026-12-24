@@ -32,15 +32,21 @@ asked=${PROJECT#https://github.com/} asked=${asked%/} me=${GITHUB_REPOSITORY%/*}
 fork=${asked:+$me/${asked#*/}} fork=${fork:-$GITHUB_REPOSITORY}
 asked=${asked:-$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name // .full_name')}
 [[ $ANSWER ]] || fork=$asked
-facts=$(gh api "repos/$fork" --jq '"\(.full_name) \(.id) \(.default_branch) \(.parent.full_name // .full_name) \(.parent.id // .id)"') ||
+facts=$(gh api "repos/$fork" --jq 'def pulls: if .has_pull_requests == false then "none" else .pull_request_creation_policy // "all" end;
+  "\(.full_name) \(.id) \(pulls) \(.default_branch) \(.parent // . | "\(.full_name) \(.id) \(pulls)")"') ||
   stop "there is no public repository $fork${ANSWER:+, so fork $asked first, or name your fork if it has another name}"
-read -r fork fork_id branch project id <<<"$facts"
+read -r fork fork_id fork_pulls branch project id pulls <<<"$facts"
 # The fork of someone else is a project of its own.
-[[ ${fork%/*} == "$me" ]] || project=$fork id=$fork_id
+[[ ${fork%/*} == "$me" ]] || project=$fork id=$fork_id pulls=$fork_pulls
 [[ ${asked,,} == "${project,,}" || ${asked,,} == "${fork,,}" ]] || stop "$fork is no fork of $asked but belongs to $project, so name your fork of $asked"
 # Nobody else could see such a run, so stop before it costs tokens.
 [[ $project == "$GITHUB_REPOSITORY" || $(jq .repository.private "$GITHUB_EVENT_PATH") == false ]] ||
   stop "$GITHUB_REPOSITORY is private, and GitHub signs only the runs of public repositories, so make it public or start the run from a fork of $project"
+
+[[ $pulls != none || $REHEARSE == true ]] || stop "$project takes no pull requests"
+# GitHub does not tell a run who else may open pull requests, but whoever can start one in the project is a collaborator.
+closed=()
+[[ $pulls == all || $project == "$GITHUB_REPOSITORY" || ${project%/*} == "$me" ]] || closed=(--closed)
 
 base=$GITHUB_SHA reference=$GITHUB_SHA
 if [[ $project != "$fork" ]]; then
@@ -60,6 +66,7 @@ if ! file "$project" "$reference" .github/donagent.toml >"$policy"; then
   if file "$GITHUB_REPOSITORY" "$GITHUB_SHA" ".github/donagent/$project.toml" >"$policy"; then
     :
   elif [[ $project == "$fork" ]] || ! file "$fork" "$branch" .github/donagent.toml >"$policy"; then
+    ((! ${#closed[@]})) || stop "$project lets only its collaborators open pull requests"
     # A later step suggests some.
     jq --null-input --arg project "$project" --arg commit "$base" '{$project, $commit}' >"$directory/first.json"
     stop "$project has no rules in .github/donagent.toml, and neither has $GITHUB_REPOSITORY for it, so see the summary of this run for some to start from"
@@ -135,7 +142,7 @@ if [[ $REHEARSE != true ]]; then
     done >"$directory/artifacts.txt"
 fi
 
-options=(--way "$way" "${wanted[@]/#/--wanted=}" "${guest[@]}" "${claimed[@]}")
+options=(--way "$way" "${wanted[@]/#/--wanted=}" "${guest[@]}" "${closed[@]}" "${claimed[@]}")
 [[ $REHEARSE != true ]] || options+=(--rehearse)
 [[ -z $PROVIDER ]] || options+=(--provider "$PROVIDER")
 if [[ $AGENT == compute ]]; then

@@ -41,8 +41,8 @@ fn a_project_without_rules_gets_some_to_start_from() {
     program(&home.join("docker"), &docker);
     let cases = format!(
         "*'api repos/you/runs --jq .parent'*) echo you/runs ;;\n\
-         *'api repos/you/runs --jq'*) echo you/runs 2 main you/runs 2 ;;\n\
-         *'api repos/other/project --jq'*) echo other/project 9 main other/project 9 ;;\n\
+         *'api repos/you/runs --jq'*) echo you/runs 2 all main you/runs 2 all ;;\n\
+         *'api repos/other/project --jq'*) echo other/project 9 all main other/project 9 all ;;\n\
          *'api repos/other/project/commits/main'*) echo {commit} ;;\n"
     );
     let plan = |project: &str| {
@@ -105,44 +105,70 @@ fn a_project_without_rules_gets_some_to_start_from() {
     );
 }
 
-#[test]
-fn a_run_pushes_only_to_a_fork_that_the_contributor_names() {
-    if !ready() {
-        return;
+/// What GitHub knows about a project with an issue for agents and for machines, and about a fork of it.
+struct Sample {
+    home: tempfile::TempDir,
+    cases: String,
+}
+
+/// The newest commit of the project, and the newest one that the fork has as well.
+const COMMITS: [&str; 2] = [
+    "dddddddddddddddddddddddddddddddddddddddd",
+    "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+];
+
+impl Sample {
+    fn new() -> Self {
+        let home = tempfile::tempdir().unwrap();
+        prepare(home.path());
+        let work: Value = serde_json::from_str(include_str!("../rehearsal/work.json")).unwrap();
+        let mut issue = work[1].clone();
+        let offer = issue["timelineItems"]["nodes"][0].clone();
+        let mut other = offer.clone();
+        other["label"]["name"] = json!("compute");
+        issue["labels"]["nodes"] = json!([{"name": "donagent"}, {"name": "compute"}]);
+        issue["timelineItems"]["nodes"] = json!([offer, other]);
+        let named = json!({"data": {"repository": {"issueOrPullRequest": issue}}});
+        write(&home.path().join("named.json"), &named.to_string());
+        let [newest, shared] = COMMITS;
+        let cases = format!(
+            "*'api repos/you/project --jq .parent'*) echo other/project ;;\n\
+             *'api repos/you/runs --jq .parent'*) echo you/runs ;;\n\
+             *'api repos/other/project --jq .default_branch'*) echo main ;;\n\
+             *'api repos/other/project --jq'*) jq --raw-output \"$4\" project.json ;;\n\
+             *'api repos/you/project --jq'*) jq --raw-output \"$4\" fork.json ;;\n\
+             *'repos/other/project/commits/main'*) echo {newest} ;;\n\
+             *'repos/other/project/compare/main...you:project:main'*) echo {shared} ;;\n\
+             *'repos/other/project/contents/.github/donagent.toml?ref='*) [ ! -e donagent.toml ] && echo 'HTTP 404' >&2 && exit 1; cat donagent.toml ;;\n\
+             *'operationName=Named'*) cat named.json ;;\n\
+             *'operationName=Waiting'*|*matching-refs*|*'actions/runs?event='*) ;;\n"
+        );
+        let sample = Self { home, cases };
+        sample.settings(&json!({}));
+        sample
     }
-    let home = tempfile::tempdir().unwrap();
-    let home = home.path();
-    prepare(home);
-    let work: Value = serde_json::from_str(include_str!("../rehearsal/work.json")).unwrap();
-    let mut issue = work[1].clone();
-    let offer = issue["timelineItems"]["nodes"][0].clone();
-    let mut other = offer.clone();
-    other["label"]["name"] = json!("compute");
-    issue["labels"]["nodes"] = json!([{"name": "donagent"}, {"name": "compute"}]);
-    issue["timelineItems"]["nodes"] = json!([offer, other]);
-    let named = json!({"data": {"repository": {"issueOrPullRequest": issue}}});
-    write(&home.join("named.json"), &named.to_string());
-    let policy = |submit: bool| {
+
+    /// Writes what else GitHub says about the project.
+    fn settings(&self, more: &Value) {
+        let mut project = json!({"full_name": "other/project", "id": 9, "default_branch": "main"});
+        for (name, value) in more.as_object().unwrap() {
+            project[name] = value.clone();
+        }
+        let fork = json!({"full_name": "you/project", "id": 5, "default_branch": "main", "parent": project});
+        for (name, value) in [("project.json", &project), ("fork.json", &fork)] {
+            write(&self.home.path().join(name), &value.to_string());
+        }
+    }
+
+    fn policy(&self, submit: bool) {
         let digest = "b".repeat(64);
         let text = format!(
             "submit = {submit}\n[environment]\nimage = \"sample@sha256:{digest}\"\ntest = \"make test\"\n[jobs.count]\nlabel = \"compute\"\npaths = [\"count.txt\"]\nrun = \"make count\"\ncheck = \"make check\"\nelsewhere = true\n"
         );
-        write(&home.join("donagent.toml"), &text);
-    };
-    let [newest, shared] = ["d", "e"].map(|digit| digit.repeat(40));
-    let cases = format!(
-        "*'api repos/you/project --jq .parent'*) echo other/project ;;\n\
-         *'api repos/you/runs --jq .parent'*) echo you/runs ;;\n\
-         *'api repos/other/project --jq .default_branch'*) echo main ;;\n\
-         *'api repos/other/project --jq'*) echo other/project 9 main third/project 8 ;;\n\
-         *'api repos/you/project --jq'*) echo you/project 5 main other/project 9 ;;\n\
-         *'repos/other/project/commits/main'*) echo {newest} ;;\n\
-         *'repos/other/project/compare/main...you:project:main'*) echo {shared} ;;\n\
-         *'repos/other/project/contents/.github/donagent.toml?ref='*) cat donagent.toml ;;\n\
-         *'operationName=Named'*) cat named.json ;;\n\
-         *'operationName=Waiting'*|*matching-refs*|*'actions/runs?event='*) ;;\n"
-    );
-    let plan = |runs: &str, project: &str, answer: &str| -> Result<Value, String> {
+        write(&self.home.path().join("donagent.toml"), &text);
+    }
+
+    fn plan(&self, runs: &str, project: &str, answer: &str) -> Result<Value, String> {
         let (agent, model) = if answer.is_empty() {
             ("claude", "claude-opus-5-6")
         } else {
@@ -168,42 +194,33 @@ fn a_run_pushes_only_to_a_fork_that_the_contributor_names() {
             ("KEEP", "5"),
             ("REHEARSE", "false"),
         ];
-        let output = script(home, "contribute/plan", &["run"], &cases, &facts);
+        let home = self.home.path();
+        let output = script(home, "contribute/plan", &["run"], &self.cases, &facts);
         if !output.status.success() {
             return Err(String::from_utf8(output.stderr).unwrap());
         }
         let text = std::fs::read_to_string(home.join("run/plan.json")).unwrap();
         Ok(serde_json::from_str(&text).unwrap())
-    };
-    for (submit, runs, project, answer, way, fork, base) in [
-        (
-            false,
-            "you/runs",
-            "other/project",
-            "",
-            "send",
-            "other/project",
-            &newest,
-        ),
-        (
-            true,
-            "you/runs",
-            "https://github.com/other/project",
-            "",
-            "submit",
-            "other/project",
-            &newest,
-        ),
+    }
+}
+
+#[test]
+fn a_run_pushes_only_to_a_fork_that_the_contributor_names() {
+    if !ready() {
+        return;
+    }
+    let sample = Sample::new();
+    // The project is a fork itself, but one of someone else, and so nothing about its parent matters.
+    let parent = json!({"full_name": "third/project", "id": 8, "has_pull_requests": false});
+    sample.settings(&json!({"parent": parent}));
+    let [newest, shared] = COMMITS;
+    let project = "other/project";
+    let link = "https://github.com/other/project";
+    for (submit, runs, asked, answer, way, fork, base) in [
+        (false, "you/runs", project, "", "send", project, newest),
+        (true, "you/runs", link, "", "submit", project, newest),
         // A fork that runs its own copy of the workflow stands for the project.
-        (
-            false,
-            "you/project",
-            "",
-            "",
-            "send",
-            "other/project",
-            &newest,
-        ),
+        (false, "you/project", "", "", "send", project, newest),
         // Even where the project opens pull requests, people can go through their fork.
         (
             true,
@@ -212,16 +229,16 @@ fn a_run_pushes_only_to_a_fork_that_the_contributor_names() {
             "",
             "push",
             "you/project",
-            &shared,
+            shared,
         ),
         (
             true,
             "you/runs",
-            "other/project",
+            project,
             "found",
             "send",
             "you/project",
-            &shared,
+            shared,
         ),
         (
             false,
@@ -230,7 +247,7 @@ fn a_run_pushes_only_to_a_fork_that_the_contributor_names() {
             "found",
             "send",
             "you/project",
-            &shared,
+            shared,
         ),
         (
             true,
@@ -239,24 +256,73 @@ fn a_run_pushes_only_to_a_fork_that_the_contributor_names() {
             "found",
             "send",
             "you/project",
-            &shared,
+            shared,
         ),
     ] {
-        policy(submit);
-        let made = plan(runs, project, answer).unwrap();
+        sample.policy(submit);
+        let made = sample.plan(runs, asked, answer).unwrap();
         let found = (&made["way"], &made["fork"], &made["base"]);
         assert_eq!(
             found,
             (&json!(way), &json!(fork), &json!(base)),
-            "{runs} {project} {answer}"
+            "{runs} {asked} {answer}"
         );
-        assert_eq!(
-            made["repository"],
-            json!({"name": "other/project", "id": 9})
-        );
+        assert_eq!(made["repository"], json!({"name": project, "id": 9}));
     }
 
-    event(home, true);
-    let problem = plan("you/runs", "other/project", "").unwrap_err();
+    event(sample.home.path(), true);
+    let problem = sample.plan("you/runs", project, "").unwrap_err();
     assert!(problem.contains("you/runs is private"), "{problem}");
+}
+
+#[test]
+fn no_run_starts_where_nobody_could_open_the_pull_request() {
+    if !ready() {
+        return;
+    }
+    let sample = Sample::new();
+    let project = "other/project";
+    let few = json!({"pull_request_creation_policy": "collaborators_only"});
+    let none = json!({"has_pull_requests": false, "pull_request_creation_policy": "all"});
+    let closed = "the project lets only its collaborators open pull requests";
+    for (settings, submit, runs, asked, answer, expected) in [
+        (&few, false, "you/runs", project, "", Err(closed)),
+        // The project opens it, but an answer from elsewhere and a fork of one's own go another way.
+        (&few, true, "you/runs", project, "", Ok("submit")),
+        (&few, true, "you/runs", project, "found", Err(closed)),
+        (&few, true, "you/runs", "you/project", "", Err(closed)),
+        // Only a collaborator can start a run in the project.
+        (&few, false, project, "", "", Ok("send")),
+        (
+            &none,
+            true,
+            "you/runs",
+            project,
+            "",
+            Err("other/project takes no pull requests"),
+        ),
+        // A setting of the future may shut people out as well.
+        (
+            &json!({"pull_request_creation_policy": "x"}),
+            false,
+            "you/runs",
+            project,
+            "",
+            Err(closed),
+        ),
+    ] {
+        sample.settings(settings);
+        sample.policy(submit);
+        match (sample.plan(runs, asked, answer), expected) {
+            (Ok(made), Ok(way)) => assert_eq!(made["way"], json!(way), "{settings} {runs}"),
+            (Err(problem), Err(reason)) => assert!(problem.contains(reason), "{problem}"),
+            (found, _) => panic!("{settings} {submit} {runs} {asked} {answer}: {found:?}"),
+        }
+    }
+    // Rules for a project that nobody can help are of no use.
+    sample.settings(&few);
+    std::fs::remove_file(sample.home.path().join("donagent.toml")).unwrap();
+    let problem = sample.plan("you/runs", project, "").unwrap_err();
+    assert!(problem.contains("lets only its collaborators"), "{problem}");
+    assert!(!sample.home.path().join("run/first.json").exists());
 }

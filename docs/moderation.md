@@ -9,6 +9,7 @@ Each layer costs less than the next one, so set up the first ones first.
 | When | What to Do | What It Stops |
 | --- | --- | --- |
 | Before a pull request | In a public repository, open Settings → Moderation options → Interaction limits and set a [pull request limit](https://docs.github.com/en/communities/moderating-comments-and-conversations/limiting-interactions-in-your-repository). Two for each person is a good start. Count drafts, and exempt only people with merged work | One person with many pull requests |
+| Before a pull request | Open Settings → General → Features, let only collaborators open pull requests, and [add Submit](submit.md#set-up-a-project), which can still open them | Every pull request of a stranger without a signed run, even if a person wrote it |
 | Before a pull request | [Block the account](https://docs.github.com/en/communities/maintaining-your-safety-on-github/blocking-a-user-from-your-personal-account) on GitHub | Everything from this person in all your repositories |
 | Before any check | Block the person in Donagent, as described below | Everything from this person in this repository |
 | Before a cloud review | Set `evidence = "attested"`, and only ask for a review if `donagent/evidence` passes | Forged models, tokens, and test results |

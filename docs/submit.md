@@ -1,6 +1,6 @@
 # Guide to Submit
 
-With the workflow Submit, contributors publish a run with a comment, without a fork or a program on their machine. The project checks the record and opens the pull request on a branch of its own. Without Submit, they [send the change](contributors.md#publish-the-change) from their fork, which asks for no permission in your project and gives the checks of the pull request no secrets. So add Submit only if that keeps people away.
+With the workflow Submit, contributors publish a run with a comment, without a fork or a program on their machine. The project checks the record and opens the pull request on a branch of its own. Without Submit, they [send the change](contributors.md#publish-the-change) from their fork, which asks for no permission in your project and gives the checks of the pull request no secrets. So add Submit only if that keeps people away, or if signed runs should be [the only way](moderation.md#stop-abuse-early) for strangers to open a pull request.
 
 ## Submit a Run
 

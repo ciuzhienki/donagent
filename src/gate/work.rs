@@ -72,6 +72,9 @@ pub struct Contributor {
     pub guest: bool,
     #[arg(long, default_value = "push")]
     pub way: Way,
+    /// Only collaborators may open pull requests in the project, and the contributor does not seem to be one
+    #[arg(long)]
+    pub closed: bool,
 }
 
 /// Work that fits, with all that a plan needs to know about it.
@@ -299,8 +302,11 @@ impl Contributor {
         Ok(())
     }
 
-    /// Says why no run may start on another issue, if the reviewers have enough to read from this contributor.
+    /// Says why no run may start on another issue: nobody could open a pull request for it, or the reviewers have enough to read from this contributor.
     fn full(&self, policy: &Policy) -> Option<String> {
+        if self.closed && self.way != Way::Submit && !self.rehearse {
+            return Some("the project lets only its collaborators open pull requests, so if you are one, start the run in the project itself".into());
+        }
         let most = policy.limits.pulls?;
         (self.waiting >= most && !self.rehearse).then(|| {
             format!(

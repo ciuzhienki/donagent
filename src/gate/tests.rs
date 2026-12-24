@@ -29,6 +29,7 @@ fn options(home: &std::path::Path) -> Options {
             rehearse: false,
             guest: false,
             way: Way::Push,
+            closed: false,
         },
         artifacts: write(
             "artifacts.txt",

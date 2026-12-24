@@ -75,6 +75,7 @@ impl Setup {
                 rehearse: false,
                 guest: false,
                 way: Way::Push,
+                closed: false,
             },
             home,
         }

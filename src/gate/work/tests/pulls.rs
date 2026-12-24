@@ -1,7 +1,7 @@
 //! Which pull requests a run can go on with.
 use serde_json::{Value, json};
 
-use super::{ME, Setup, person, pull};
+use super::{ME, Setup, issue, person, pull};
 use crate::gate::{Kind, Way};
 
 #[test]
@@ -66,6 +66,26 @@ fn whoever_adds_the_change_can_reach_the_branch() {
                 }
                 (result, _) => panic!("{way:?}: {result:?} instead of {expected:?}"),
             }
+        }
+    }
+}
+
+#[test]
+fn who_cannot_open_a_pull_request_can_still_go_on_with_one() {
+    for (way, rehearse, expected) in [
+        (Way::Send, false, 9),
+        // The project opens this one, and a rehearsal opens none.
+        (Way::Submit, false, 7),
+        (Way::Send, true, 7),
+    ] {
+        let mut setup = Setup::new(&[7, 9]);
+        setup.contributor.closed = true;
+        setup.contributor.rehearse = rehearse;
+        setup.contributor.way = way;
+        let (work, skipped) = setup.choose(&[issue(7), pull(9)]).unwrap();
+        assert_eq!(work.number, expected);
+        for (_, reason) in skipped {
+            assert!(reason.contains("lets only its collaborators"), "{reason}");
         }
     }
 }
