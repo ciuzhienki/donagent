@@ -1,0 +1,32 @@
+# Tries the scripts that contributors run on their own machine with the Bash of macOS, which is from 2007.
+name: macOS
+
+on:
+  push:
+    branches: [main]
+    paths: &paths [.github/workflows/macos.yml, scripts/join, scripts/send, tests/contribute/**, tests/scripts/**, tests/settings.rs]
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+cache-mode: none
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    if: github.event_name != 'push' || !github.event.repository.fork
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          [[ $(bash --version) == *'version 3.2.'* ]]
+          cargo test --locked --test settings
+          cargo test --locked --test contribute send

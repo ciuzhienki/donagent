@@ -4,7 +4,7 @@ You lend the quota of a model, and an agent works on an issue that a maintainer 
 
 ## Setup
 
-You do this once for all public projects. One small public repository of yours holds your keys, your limit for the day, and all your runs.
+You do this once for all public projects. One small public repository of yours holds your keys and all your runs.
 
 1. **Create a key** at your provider, only for this purpose, with a low limit and a short life. Never use your everyday key.
 
@@ -15,7 +15,7 @@ You do this once for all public projects. One small public repository of yours h
    bash join gemini
    ```
 
-   It creates `donagent-runs` with one workflow and an environment that protects the key, and then asks for the key. Without GitHub CLI, [set it up by hand](by-hand.md).
+   It creates `donagent-runs` with one workflow and an environment that protects the key, and then asks for the key. On Windows, use Git Bash. Without GitHub CLI, [set it up by hand](by-hand.md).
 
 | Provider | Name | Secret | Where to Set a Limit |
 | --- | --- | --- | --- |
@@ -38,7 +38,7 @@ Your workflow names Donagent by a full commit, so nothing changes without you. E
 
 Only one run works at a time, and only the newest one waits behind it.
 
-`tokens` limits this run, and `daily-tokens` all runs of the day. Input, output, and cached tokens count, and every request repeats what came before, so even a small change can take several hundred thousand. A run never exceeds its limit, so it may stop early, and unfinished work is lost. The agent sees what is left.
+`tokens` limits this run, and `daily-tokens` all runs of the day. Input, output, and cached tokens count, and every request repeats what came before, so even a small change can take several hundred thousand. A run stops before a request that could pass its limit, and unfinished work is lost. The agent sees what is left.
 
 If a job fails after the agent has finished, and the change is not the reason, run that job again within a week, which costs no tokens. Otherwise start a new run.
 
