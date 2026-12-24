@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# usage: scripts/submit/failed
+# Answers the comment of the event after a step of the workflow broke off, since the person who asked would wait for nothing. Submit uses it, and so does Intake for claims.
+set -euo pipefail
+
+(($# == 0)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+event() { jq -r "$1" "$GITHUB_EVENT_PATH"; }
+link=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$(event .issue.number)/comments" --silent \
+  -f "body=@$(event .comment.user.login), this broke off before there was an answer, often because GitHub was slow. Ask again in a few minutes. If that does not help, a maintainer finds the reason in the [log]($link)."

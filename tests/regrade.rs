@@ -59,7 +59,7 @@ fn a_grade_under_an_older_policy_is_replaced() {
         "commits": {"totalCount": 1, "nodes": [{"commit": {"oid": HEAD, "tree": {"oid": "t"}, "parents": {"nodes": [{"oid": "b", "tree": {"oid": "s"}}]}}}]},
     }}}});
     std::fs::write(home.join("pull.json"), pull.to_string()).unwrap();
-    let cases = "*graphql*) cat pull.json ;;\n*commits/main*) echo m ;;\n*donagent.toml*--jq*) cksum <now.toml ;;\n*donagent.toml*) cat now.toml; cp next.toml now.toml ;;\n*comments*) cat comments.json ;;\n*--input*) cat >>calls.txt ;;\n*/statuses?*) ;;\n";
+    let cases = "*graphql*) cat pull.json ;;\n*commits/main*) echo m ;;\n*donagent.toml*--jq*) cksum <now.toml ;;\n*donagent.toml*) cat now.toml; cp next.toml now.toml ;;\n*comments*) cat comments.json ;;\n*'--input -'*) cat >>calls.txt ;;\n*/statuses?*) ;;\n";
     let facts = [("WORKFLOW_SHA", HEAD)];
     let old = "<!-- donagent evidence -->\nrecorded: m, 5 tokens, tests passed\n<!-- donagent runs [{\"run\":1}] -->\n\n| Commit |\n| --- |\n| old |\n\n- more\n\n## Changes to tests\n\n| more |\n";
     let comments =
@@ -150,7 +150,7 @@ fn an_ordinary_pull_request_gets_a_status_only_if_someone_waits_for_it() {
         std::fs::write(home.join("pull.json"), pull.to_string()).unwrap();
         std::fs::write(home.join("statuses.json"), statuses).unwrap();
         let cases = format!(
-            "*graphql*) cat pull.json ;;\n*commits/main*) echo m ;;\n*donagent.toml*--jq*) cksum <policy.toml ;;\n*donagent.toml*) cat policy.toml ;;\n*comments*) echo '[]' ;;\n*--input*) cat >>calls.txt ;;\n*/statuses?*) cat statuses.json ;;\n*rules/branches/next%2Fone*) {rules} ;;\n*branches/next%2Fone*) {classic} ;;\n"
+            "*graphql*) cat pull.json ;;\n*commits/main*) echo m ;;\n*donagent.toml*--jq*) cksum <policy.toml ;;\n*donagent.toml*) cat policy.toml ;;\n*comments*) echo '[]' ;;\n*'--input -'*) cat >>calls.txt ;;\n*/statuses?*) cat statuses.json ;;\n*rules/branches/next%2Fone*) {rules} ;;\n*branches/next%2Fone*) {classic} ;;\n"
         );
         let output = script(
             home,
@@ -267,7 +267,7 @@ fn a_merge_queue_gets_the_grade_on_its_own_commit() {
     );
     std::fs::write(home.join("policy.toml"), &environment).unwrap();
     let cases = format!(
-        "*--input*) echo \"$*\" >>calls.txt; cat >>calls.txt ;;\n*graphql*) cat pull.json ;;\n*commits/main*) echo m ;;\n*donagent.toml?ref={queued}*--jq*) cksum <queue.toml ;;\n*donagent.toml?ref={queued}*) cat queue.toml ;;\n*donagent.toml?ref=m*--jq*) cksum <policy.toml ;;\n*donagent.toml?ref=m*) cat policy.toml ;;\n*/statuses?*) echo '[[]]' ;;\n*rules/branches*) echo donagent/evidence ;;\n*branches/*) ;;\n"
+        "*'--input -'*) echo \"$*\" >>calls.txt; cat >>calls.txt ;;\n*graphql*) cat pull.json ;;\n*commits/main*) echo m ;;\n*donagent.toml?ref={queued}*--jq*) cksum <queue.toml ;;\n*donagent.toml?ref={queued}*) cat queue.toml ;;\n*donagent.toml?ref=m*--jq*) cksum <policy.toml ;;\n*donagent.toml?ref=m*) cat policy.toml ;;\n*/statuses?*) echo '[[]]' ;;\n*rules/branches*) echo donagent/evidence ;;\n*branches/*) ;;\n"
     );
     let grade = |base: &str, more: &str, options: &[&str], event: &str, branch: &str| {
         std::fs::write(home.join("queue.toml"), format!("{more}{environment}")).unwrap();

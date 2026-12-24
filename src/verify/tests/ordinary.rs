@@ -47,6 +47,26 @@ fn a_record_of_a_version_with_a_flaw_never_counts() {
 }
 
 #[test]
+fn a_signature_that_does_not_hold_is_named() {
+    let mut case = Case::new();
+    std::fs::write(case.home.path().join(format!("{COMMIT}.refused")), "").unwrap();
+    // The branch and the labels say nothing about an agent, but the signature does.
+    for evidence in [Evidence::Reported, Evidence::Attested] {
+        case.policy.evidence = evidence;
+        let (state, description, _) = case.grade();
+        assert_eq!(state, "failure");
+        assert!(
+            description.contains("GitHub has a signature"),
+            "{description}"
+        );
+    }
+    // The same change can have a good one as well.
+    case.workflow = Some(WORKFLOW_COMMIT.into());
+    case.write(&format!("{COMMIT}.attested.json"), &attested(&record()));
+    assert_eq!(case.grade().0, "success");
+}
+
+#[test]
 fn a_pull_request_without_records_is_like_any_other() {
     let mut case = Case::new();
     let (state, description, _) = case.grade();

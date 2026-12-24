@@ -1,7 +1,7 @@
 //! Reads what GitHub signed or kept about a change, and tells how much that proves.
 use std::{cmp::Reverse, collections::HashSet, path::Path};
 
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 
 use super::{
     facts::{Attestation, Certificate, Job, Jobs, Project, Run, Statement, Verification},
@@ -24,7 +24,7 @@ pub struct Proof {
 
 /// Where the proofs are, and what they have to fit.
 pub struct Search<'a> {
-    /// The directory with `NAME.attested.json` from `gh attestation verify`, or `NAME.RUN.ARTIFACT.record.json` and `RUN.run.json`, with `RUN.jobs.json`, and with `NAME.paths`, the files that the change has
+    /// The directory with what scripts/proof saves, and with `NAME.paths`, the files that the change has: `NAME.attested.json` from `gh attestation verify`, or `NAME.refused` if that finds no good signature, or `NAME.RUN.ARTIFACT.record.json` and `RUN.run.json`, each with `RUN.jobs.json`
     pub proofs: &'a Path,
     pub policy: &'a Policy,
     pub project: &'a Project,
@@ -179,6 +179,10 @@ impl Search<'_> {
             }
             if kind == "attested.json" {
                 proofs.extend(self.attested(&path)?);
+            } else if kind == "refused" {
+                proofs.push(Err(anyhow!(
+                    "GitHub has a signature for this change, but not from the workflow of Donagent on a machine of GitHub"
+                )));
             } else if let Some((run, _)) = kind
                 .strip_suffix(".record.json")
                 .and_then(|kind| kind.split_once('.'))

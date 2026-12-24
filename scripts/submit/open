@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/submit/open DIRECTORY
-# Makes a commit of DIRECTORY/change.patch in GITHUB_REPOSITORY, on a new branch with a pull request for an issue, or on the branch of the pull request that the run went on with. It prints number=NUMBER of the pull request. DIRECTORY/submission.json and body.md have what check found. This is the only script that writes to the code of the project, so it runs no program but those of the machine, and it never puts the files of the change on the disk.
+# Makes a commit of DIRECTORY/change.patch in GITHUB_REPOSITORY, on a new branch with a pull request for an issue, or on the branch of the pull request that the run went on with. It prints number=NUMBER of the pull request, and answered=true once the contributor knows how it went. DIRECTORY/submission.json and body.md have what check found. This is the only script that writes to the code of the project, so it runs no program but those of the machine, and it never puts the files of the change on the disk.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -15,6 +15,7 @@ kind=$(submission kind) number=$(submission number) base=$(submission base) bran
 answer() {
   printf '@%s, %s\n' "$login" "$1" >"$directory/comment.md"
   gh api --method POST "repos/$project/issues/$number/comments" -F "body=@$directory/comment.md" --silent
+  echo answered=true
 }
 
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=$directory/project.git

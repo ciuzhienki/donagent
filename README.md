@@ -50,7 +50,7 @@ The evidence behind a pull request has one of three grades. A project only accep
 | Grade | Who Vouches for It | What It Shows |
 | --- | --- | --- |
 | `attested` | The signature of GitHub | An approved workflow made this change on machines of GitHub, and the model and its tokens come from the replies of the provider |
-| `recorded` | The runs of the project itself | The same, but people who can write to the repository could forge it, so it suits private trials |
+| `recorded` | The runs of a private project, where GitHub signs nothing | The same, but people who can write to the repository could forge it |
 | `reported` | The author alone | There is no record, or it comes from a workflow that nobody approved |
 
 A signature proves where a change comes from, not that it is right, so every change still needs a review. Donagent also cannot tell if a provider serves another model under the same name.

@@ -60,6 +60,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ steps.ask.outputs.run }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
+      - name: Answer if this broke off
+        if: failure() && steps.ask.outputs.run
+        run: tool/scripts/submit/failed
+        env:
+          GH_TOKEN: ${{ github.token }}
       # In one file, since an artifact forgets which files are programs.
       - name: Pack the change
         if: steps.check.outputs.ready
@@ -99,6 +104,11 @@ jobs:
       - name: Push the change, and open the pull request
         id: open
         run: tool/scripts/submit/open run >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Answer if this broke off
+        if: failure() && !steps.open.outputs.answered
+        run: tool/scripts/submit/failed
         env:
           GH_TOKEN: ${{ github.token }}
       # What this leaves behind does not matter for the new pull request.

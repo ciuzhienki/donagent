@@ -43,8 +43,8 @@ git apply --numstat -z "$directory/change.patch" | tr '\0' '\n' | cut -f 3- >"$p
 fetch "donagent-change-$patch" answer.md >"$directory/answer.md"
 
 read -r id branch visibility < <(gh api "repos/$project" --jq '"\(.id) \(.default_branch) \(.visibility | ascii_upcase)"')
-digest=$(sha256sum "$proofs/change.txt" | cut -d ' ' -f 1)
-"$here/proof" "$directory" change "$digest" "$visibility" "${place%/*}"
+echo "change $(sha256sum <"$proofs/change.txt" | cut -d ' ' -f 1)" >"$directory/subjects.txt"
+"$here/proof" "$directory" "$visibility" "${place%/*}"
 
 hours=$("$directory/bin/donagent" policy "$directory/donagent.toml" | jq '.claim // 0')
 "$here/claims" "$project" "$hours" >"$directory/claims.json"

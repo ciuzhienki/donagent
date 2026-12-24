@@ -14,8 +14,7 @@ const FILE: &str = "agents/releases.toml";
 const AGY: &str = "storage.googleapis.com/antigravity-public/antigravity-cli";
 const CLAUDE: &str = "downloads.claude.ai/claude-code-releases";
 /// Knows the pages that a test wrote.
-const CURL: &str = r#"#!/usr/bin/env bash
-while (($#)); do
+const CURL: &str = r#"while (($#)); do
   case $1 in
   --output) file=$2 && shift ;;
   https://*) page=${1#https://} ;;
@@ -67,17 +66,10 @@ fn agents_only_move_to_newer_versions_that_their_makers_vouch_for() {
     let home = home.path();
     let start = include_str!("../agents/releases.toml");
     write(home, FILE, start);
-    write(home, "curl", CURL);
-    let steps = "git init --quiet && chmod +x curl";
-    let mut shell = Command::new("sh");
-    assert!(
-        shell
-            .args(["-c", steps])
-            .current_dir(home)
-            .status()
-            .unwrap()
-            .success()
-    );
+    scripts::program(home, "curl", CURL);
+    let mut git = Command::new("git");
+    let made = git.args(["init", "--quiet"]).current_dir(home).status();
+    assert!(made.unwrap().success());
     let read = || std::fs::read_to_string(home.join(FILE)).unwrap();
     let address = format!("{AGY}/99.10.0-12/linux-x64/cli_linux_x64.tar.gz");
     let newer = ["99.10.0", "99.0.1", "99.0.2"];

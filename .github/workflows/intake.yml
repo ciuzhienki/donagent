@@ -81,6 +81,11 @@ jobs:
           tool/scripts/claim run
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Answer if this broke off
+        if: failure()
+        run: tool/scripts/submit/failed
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   # A merge queue asks for each required status again, on a commit of its own. Only projects that call this can have one.
   queue:

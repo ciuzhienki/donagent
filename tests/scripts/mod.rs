@@ -14,6 +14,13 @@ pub fn ready() -> bool {
     found
 }
 
+/// Puts a program in a directory.
+pub fn program(home: &Path, name: &str, text: &str) {
+    let path = home.join(name);
+    std::fs::write(&path, format!("#!/usr/bin/env bash\n{text}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 /// Gets a script ready, with a stand-in for the program of GitHub, whose cases a test chooses. It uses Bash, since the shell `sh` differs between systems.
 pub fn command(
     home: &Path,
@@ -22,12 +29,10 @@ pub fn command(
     cases: &str,
     facts: &[(&str, &str)],
 ) -> Command {
-    let program = home.join("gh");
     let text = format!(
-        "#!/usr/bin/env bash\ncase \"$*\" in\n{cases}*donagent/contents/src/withdrawn.txt*) ;;\n*--method*) echo \"$*\" >>calls.txt ;;\n*) echo \"HTTP 404: $*\" >&2; exit 1 ;;\nesac\n"
+        "case \"$*\" in\n{cases}*donagent/contents/src/withdrawn.txt*) ;;\n*attestations/bulk-list*) echo 'HTTP 404' >&2; exit 1 ;;\n*--method*) echo \"$*\" >>calls.txt ;;\n*) echo \"HTTP 404: $*\" >&2; exit 1 ;;\nesac"
     );
-    std::fs::write(&program, text).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program(home, "gh", &text);
     std::fs::write(home.join("calls.txt"), "").unwrap();
     let path = format!("{}:{}", home.display(), std::env::var("PATH").unwrap());
     let mut command = Command::new(format!("{}/scripts/{name}", env!("CARGO_MANIFEST_DIR")));

@@ -43,7 +43,7 @@ pub struct Options {
     /// The answer of GitHub to queries/pull.graphql
     #[arg(long)]
     pull: PathBuf,
-    /// The directory with `COMMIT.attested.json` from `gh attestation verify`, or `COMMIT.RUN.ARTIFACT.record.json` and `RUN.run.json`, with `RUN.jobs.json`, with `COMMIT.paths`, the files that a commit changes, with `files.json`, the files of the whole pull request, and with `tests.json`, the last status about repeated tests, and `merge.json`, the merge with the branch below as it is now, if any
+    /// The directory with what scripts/proof saves for each commit, with `COMMIT.paths`, the files that a commit changes, with `files.json`, the files of the whole pull request, and with `tests.json`, the last status about repeated tests, and `merge.json`, the merge with the branch below as it is now, if any
     #[arg(long)]
     proofs: PathBuf,
     /// A commit of the workflow to accept besides those of the policy: the one that the owner lets grade the work

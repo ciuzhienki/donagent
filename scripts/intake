@@ -31,8 +31,8 @@ person=$(jq -r '.data.repository.pullRequest | select(.author.__typename == "Bot
 visibility=$(jq -r .data.repository.visibility "$directory/pull.json")
 "$directory/bin/donagent" subjects --pull "$directory/pull.json" --output "$proofs" >"$directory/subjects.txt"
 
-while read -r commit digest; do
-  "$here/proof" "$directory" "$commit" "$digest" "$visibility" "${owners[@]}"
+"$here/proof" "$directory" "$visibility" "${owners[@]}"
+while read -r commit _; do
   # The policy may close other paths now than at the time of the run. Without the list, the work is refused.
   if compgen -G "$proofs/$commit.*.json" >/dev/null; then
     gh api --paginate "repos/$project/commits/$commit?per_page=100" --jq '.files[] | .filename, (select(.status == "renamed") | .previous_filename)' >"$proofs/$commit.paths" || rm "$proofs/$commit.paths"
