@@ -11,7 +11,7 @@ query ($owner: String!, $name: String!, $label: String!, $endCursor: String) {
         title
         url
         state
-        author { login }
+        author { __typename login }
         headRepository { nameWithOwner }
         comments(first: 50) {
           nodes { body author { __typename login } editor { __typename login } }

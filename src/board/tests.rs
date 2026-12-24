@@ -187,6 +187,9 @@ fn work_that_a_workflow_submitted_counts_for_the_person() {
         "attested: m-1, 5 tokens, tests passed",
         &[([1, 1], Evidence::Attested, 5)],
     );
+    // The query has to ask for the kind of the author, or the workflow would get the credit.
+    let query = include_str!("../../queries/board.graphql");
+    assert!(!query.contains("author { login"));
     let robot = json!({"__typename": "Bot", "login": "github-actions"});
     let mut work = pull(1, "x", "MERGED", runs.clone());
     work["author"] = robot.clone();

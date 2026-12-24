@@ -7,14 +7,14 @@ set -euo pipefail
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }
-directory=$(realpath "$1") here=$(realpath "$(dirname "$0")/..") project=$GITHUB_REPOSITORY
+directory=$(realpath "$1") project=$GITHUB_REPOSITORY
 submission() { jq -r ".$1" "$directory/submission.json"; }
 event() { jq -r "$1" "$GITHUB_EVENT_PATH"; }
 login=$(event .comment.user.login) actor=$(event .comment.user.id)
 kind=$(submission kind) number=$(submission number) base=$(submission base) branch=$(submission branch)
 answer() {
-  printf '<!-- donagent answer -->\n@%s, %s\n' "$login" "$1" >"$directory/comment.md"
-  "$here/comment" "$number" "$directory/comment.md" --new
+  printf '@%s, %s\n' "$login" "$1" >"$directory/comment.md"
+  gh api --method POST "repos/$project/issues/$number/comments" -F "body=@$directory/comment.md" --silent
 }
 
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=$directory/project.git

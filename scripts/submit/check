@@ -14,8 +14,9 @@ place=${run%%/actions/*} proofs=$directory/proofs
 mkdir -p "$proofs"
 
 refuse() {
-  printf '<!-- donagent answer -->\n@%s, the run cannot become a pull request: %s.\n' "$login" "$1" >"$directory/comment.md"
-  "$here/comment" "$number" "$directory/comment.md" --new
+  printf '@%s, the run cannot become a pull request: %s.\n' "$login" "$1" >"$directory/comment.md"
+  # A comment of its own, since an earlier answer may hold the link to a pull request.
+  gh api --method POST "repos/$project/issues/$number/comments" -F "body=@$directory/comment.md" --silent
   exit 0
 }
 [[ ${place%/*} == "$login" || ${place,,} == "${project,,}" ]] ||
