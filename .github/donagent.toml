@@ -93,6 +93,10 @@ deny = [
   "tests/secrets.rs",
 ]
 
+# What the duty agent may do besides listing facts. A maintainer starts each review by hand, and it only shows in the summary of the run.
+[duty]
+review = true
+
 [limits]
 files = 10
 lines = 400

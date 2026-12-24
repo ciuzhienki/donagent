@@ -1,4 +1,4 @@
-# The duty agent, which only starts by hand. With the task look, it lists facts without a key. The policy of this repository allows nothing else. The guide in docs/duty.md says how to open more.
+# The duty agent, which only starts by hand. With the task look, it lists facts without a key. The policy decides about the rest. The guide in docs/duty.md says how to open more.
 name: Duty
 run-name: ${{ inputs.task }}${{ inputs.number && format(' at {0}', inputs.number) || '' }}
 
