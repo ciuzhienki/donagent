@@ -1,6 +1,6 @@
 # Guide for Maintainers
 
-Donagent works from outside your project and needs no GitHub App. Add only the files that you need. The README says [what each file changes](../README.md#footprint-in-a-project), and how to remove Donagent.
+Donagent works from outside your project and needs no GitHub App. Add only the files that you need. If you start from nothing, follow the [setup guide](setup.md) first, since this one explains the choices. The README says [what each file changes](../README.md#footprint-in-a-project), and how to remove Donagent.
 
 ## Decide How Much to Add
 
@@ -24,6 +24,9 @@ The policy `.github/donagent.toml` only needs an environment. All other settings
 image = "rust:1.100.1-trixie@sha256:<digest>"
 setup = "cargo fetch --locked"
 test = "cargo test --locked --offline"
+
+[environment.variables]
+CARGO_HOME = "/home/agent/.cargo"
 ```
 
 Workflows read the policy from the default branch, so a pull request cannot change its own rules. The [policy of this repository](../.github/donagent.toml) is a longer example.
@@ -57,36 +60,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 
 ## Add the Workflows
 
-Create `.github/workflows/intake.yml`, with a full commit of Donagent in place of `<commit>`:
-
-```yaml
-name: Intake
-on:
-  issues:
-    types: [opened, reopened, edited, labeled]
-  pull_request_target:
-    types: [opened, reopened, edited, synchronize, closed, labeled]
-  issue_comment:
-    types: [created, edited]
-  workflow_dispatch:
-permissions: {}
-jobs:
-  intake:
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write
-      actions: read
-      attestations: read
-      statuses: write
-    uses: ciuzhienki/donagent/.github/workflows/intake.yml@<commit>
-```
-
-Leave out `issue_comment` if you use no claims and Codex should not block anyone. Leave out `issues` if you do not check the text of issues and do not want to block people there.
-
-To offer the form in forks of your project too, copy [`donagent.yml`](../.github/workflows/donagent.yml) and use the same commit in it.
-
-To let your project open the pull requests, so that nobody needs a fork, [add `submit.yml`](submit.md#set-up-a-project).
+The [setup guide](setup.md#3-add-intake) has the file `intake.yml` and its triggers. To let your project open the pull requests, so that nobody needs a fork, [add `submit.yml`](submit.md#set-up-a-project).
 
 If `text` is `true`, the result for a pull request shows among its checks, and the author of an issue gets a comment, which changes once the text is right. Pull requests from bots are exempt.
 

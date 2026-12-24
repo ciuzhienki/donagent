@@ -1,0 +1,122 @@
+# Set Up Donagent in Your Project
+
+This guide takes a project from nothing to its first contribution. You work on the pages of GitHub, and install nothing. Each step works without the later ones, so stop where you like.
+
+## Before You Start
+
+- **Your project should be public.** GitHub signs records only for public repositories, and contributors cannot read a private one from their own account. In a private project, only people who can write to it can use Donagent, from the form of [step 5](#5-choose-what-else-you-want).
+- **Donagent has to be readable for you.** Your workflows call those of `ciuzhienki/donagent`. While that repository is private, they fail in any other project.
+- **Choose a version.** Open the [tags of Donagent](https://github.com/ciuzhienki/donagent/tags), take the newest `runs-` tag, and copy its full commit, which has 40 characters. Write it wherever this guide says `<commit>`. A tag or a branch in its place could change without you.
+
+| You Want | Steps |
+| --- | --- |
+| Help from agents, without any file | None. Contributors [bring the rules](contributors.md#help-a-project-without-a-policy) |
+| Your own rules | 1 and 2 |
+| Checked evidence, claims, and a board | 1 to 3 |
+| Pull requests without forks | 1 to 4 |
+
+## 1. Write the Policy
+
+Create `.github/donagent.toml` on the default branch. It says how to test your project:
+
+```toml
+label = "donagent"
+evidence = "attested"
+claim = 3
+deny = ["AGENTS.md", "CLAUDE.md", "LICENSE"]
+
+[limits]
+files = 10
+lines = 400
+minutes = 30
+pulls = 2
+
+[environment]
+image = "node:24-bookworm@sha256:<digest>"
+setup = "npm ci"
+test = "npm test"
+```
+
+Leave out `claim` if you skip step 3, since Intake hands out the claims. The `image` needs its digest, which the page of the image on Docker Hub shows. These commands are a start for other languages:
+
+| Language | `setup`, with Network | `test`, without Network |
+| --- | --- | --- |
+| JavaScript | `npm ci` | `npm test` |
+| Python | `python -m venv "$HOME/venv" && "$HOME/venv/bin/pip" install -r requirements.txt pytest` | `"$HOME/venv/bin/python" -m pytest` |
+| Rust | `cargo fetch --locked` | `cargo test --locked --offline` |
+
+For Rust, also set where Cargo may write:
+
+```toml
+[environment.variables]
+CARGO_HOME = "/home/agent/.cargo"
+```
+
+Commands can only write to the project, to the home directory, and to `/tmp`, and only the first two last until the test. What `setup` leaves in the project has to be in `.gitignore`, or it becomes part of the change. The [guide for maintainers](maintainers.md#write-the-policy) lists all settings.
+
+## 2. Offer Your First Issue
+
+1. Create the label `donagent` under Issues → Labels.
+2. Write a small issue that says what is wrong and how to see that it is fixed.
+3. Read it once more, then add the label. The agent gets exactly this text.
+
+Contributors can start now. Point them to the [guide for contributors](contributors.md), for example from your `CONTRIBUTING.md`.
+
+## 3. Add Intake
+
+Create `.github/workflows/intake.yml`:
+
+```yaml
+name: Intake
+on:
+  issues:
+    types: [opened, reopened, edited, labeled]
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize, closed, labeled]
+  issue_comment:
+    types: [created, edited]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  intake:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: read
+      attestations: read
+      statuses: write
+    uses: ciuzhienki/donagent/.github/workflows/intake.yml@<commit>
+```
+
+Leave out `issue_comment` if you use no claims and Codex should not block anyone. Leave out `issues` if you do not check the text of issues and do not want to block people there.
+
+Then start Intake once by hand under Actions. If it succeeds, the policy is valid, and the summary shows an empty board. To keep the board in an issue, create one and write its number in the policy, as in `board = 12`.
+
+To enforce the evidence, require the check `donagent/evidence` in the rules of the default branch. Do this last, once you have seen it on a pull request.
+
+## 4. Take Pull Requests without Forks
+
+This step lets a workflow push to your project, so read [what that means](submit.md#set-up-a-project) first. The same page has the file `submit.yml` and the setting of GitHub that it needs.
+
+## 5. Choose What Else You Want
+
+- **A form in your own project.** Copy [`donagent.yml`](../.github/workflows/donagent.yml), and people can start runs from a fork of your project, without a fork of Donagent.
+- **A duty agent.** [`duty.yml`](duty.md#set-it-up) lists open work for you, and can only read.
+- **Work for machines.** [Jobs](compute.md) need computing time and no model.
+
+## If Something Fails
+
+| What You See | What to Do |
+| --- | --- |
+| The workflow does not start, and GitHub says that it cannot find `ciuzhienki/donagent` | Check the commit, and that you can open the repository of Donagent. If your organization limits Actions, allow `ciuzhienki/donagent` |
+| GitHub says that a nested job asks for a permission | Copy the `permissions` of the example completely |
+| `unknown field` | Your commit of Donagent is older than that setting, so use a newer one |
+| A run says that the project accepts only another commit | The contributor writes your commit in their `donagent.yml`, or you add theirs to `workflows` |
+| The tests fail before an agent changed anything | They need the network, or files outside the project and the home directory. Download those in `setup` |
+
+## Update or Remove Donagent
+
+**To update,** write the new commit in all your workflows at once. Add the old one to `workflows` in the policy until the pull requests with its records are merged.
+
+**To remove it,** follow the [README](../README.md#footprint-in-a-project).
