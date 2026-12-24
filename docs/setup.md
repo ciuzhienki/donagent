@@ -44,7 +44,7 @@ Agents may change only what `allow` lists. The page of an image on Docker Hub sh
 - **A build comes first.** Put it into `test`, as in `npm run build && npm test`, since `setup` runs before the change is there.
 - **Few places to write.** Commands can only write to the project, to the home directory, and to `/tmp`, and only the first two last until the test.
 - **Files left behind.** What `setup` leaves in the project has to be in `.gitignore`, or it becomes part of each change.
-- **Missing files.** A run does not get submodules, nor anything that is not in the repository.
+- **Missing files.** A run gets submodules only with `submodules = true`, and nothing that is not in the repository.
 
 ## 2. Offer Your First Issue
 

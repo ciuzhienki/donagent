@@ -83,6 +83,7 @@ If `text` is `true`, the result for a pull request shows among its checks, and t
 | Setting in `environment` | Meaning | Default |
 | --- | --- | --- |
 | `image` | The container image with its digest, which the page of the image on Docker Hub shows | Required |
+| `submodules` | Whether a run also gets the files of the submodules, from public addresses and without LFS. Agents can read but not change them | `false` |
 | `setup` | A command with network access. It runs before the change is there | None |
 | `test` | A command without network access, for the agent and for the final test | Required |
 | `variables` | Variables for both commands | None |

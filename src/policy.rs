@@ -176,6 +176,9 @@ fn everything() -> Vec<String> {
 pub struct Environment {
     /// The container image, with its digest.
     pub image: String,
+    /// Whether a run also gets the files of the submodules, which agents cannot change.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub submodules: bool,
     /// Prepares the files with network access before an agent has touched them.
     #[serde(default)]
     pub setup: String,

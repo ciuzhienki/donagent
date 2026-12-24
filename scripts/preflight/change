@@ -35,4 +35,8 @@ if [[ $only ]]; then
 fi
 all=$(changed | tr -cd '\0' | wc -c) some=$(changed | tests | tr -cd '\0' | wc -c)
 git -c core.hooksPath=/dev/null read-tree -u --reset "$tree"
+# The change may name another commit of a submodule.
+if [[ $(jq .policy.environment.submodules "$directory/plan.json") == true && $(git diff --raw "$base" "$tree") =~ (^|$'\n'):[0-7]+\ 160000\  ]]; then
+  env --unset=GIT_DIR --unset=GIT_WORK_TREE "$here/../contribute/submodules" "$directory" 2>&1 | "$here/../contribute/show" >&2
+fi
 ((some == 0 || some == all)) || echo tests=true

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/submodules DIRECTORY
+# Puts the files of each submodule into its place in DIRECTORY/files, at the commit that the index of DIRECTORY/base.git names, and also those of the submodules in it. The files of the project only say where to fetch from, which happens over HTTPS and without an account. What is in these places never becomes part of a change, since Git only compares the commit of a submodule. It prints words of the project, so its output has to go through show.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$(realpath "$1") count=0
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=https GIT_TERMINAL_PROMPT=0
+stop() {
+  echo "donagent: $*" >&2
+  exit 1
+}
+
+# Prints an address that needs no account. It can be relative to that of the repository around it.
+resolve() { # ADDRESS AROUND
+  local address=$1 around=${2%/}
+  if [[ $address == ./* || $address == ../* ]]; then
+    while [[ $address =~ ^(\.\.?)/(.*)$ ]]; do
+      address=${BASH_REMATCH[2]}
+      [[ ${BASH_REMATCH[1]} == . ]] || around=${around%/*}
+    done
+    address=$around/$address
+  elif [[ $address =~ ^(ssh://)?git@([^/:]+)[/:](.+)$ ]]; then
+    address=https://${BASH_REMATCH[2]}/${BASH_REMATCH[3]}
+  elif [[ $address =~ ^(git|http)://(.+)$ ]]; then
+    address=https://${BASH_REMATCH[2]}
+  fi
+  [[ $address =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/[^[:space:]]+$ ]] || stop "a submodule has the address $1, which is not one of HTTPS"
+  echo "$address"
+}
+
+# Fills the places of the submodules that the index of REPOSITORY has. FILES has its other files, and AROUND is its address.
+fill() { # REPOSITORY FILES AROUND
+  local entry commit path address inner target
+  local -A names=()
+  while IFS= read -r -d '' entry; do
+    path=${entry#*$'\n'} entry=${entry%%$'\n'*} entry=${entry#submodule.}
+    names[$path]=${entry%.path}
+  done < <(git --git-dir="$1" config --null --blob :.gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null)
+  while IFS= read -r -d '' entry; do
+    [[ $entry == 160000\ * ]] || continue
+    path=${entry#*$'\t'} commit=${entry#* } commit=${commit%% *}
+    [[ ${names[$path]-} ]] || stop "the submodule $path has no address in .gitmodules"
+    address=$(git --git-dir="$1" config --blob :.gitmodules --get "submodule.${names[$path]}.url") || stop "the submodule $path has no address in .gitmodules"
+    address=$(resolve "$address" "$3")
+    ((++count <= 100)) || stop 'there are more than 100 submodules'
+    inner=$work/$count target=$2/$path
+    # No link among the files leads out of them.
+    [[ $(realpath --canonicalize-missing "$target") == "$target" ]] || stop "the submodule $path is behind a link"
+    rm -rf "$target"
+    mkdir -p "$target"
+    git init --quiet --bare --template= "$inner"
+    # Some servers only give out what a branch or a tag names.
+    git --git-dir="$inner" fetch --quiet --no-tags --depth 1 "$address" "$commit" 2>"$work/problem.txt" ||
+      git --git-dir="$inner" fetch --quiet --no-tags "$address" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' ||
+      stop "cannot get the submodule $path from $address: $(<"$work/problem.txt")"
+    git --git-dir="$inner" --work-tree="$target" read-tree -u --reset "$commit"
+    echo "The submodule $path has commit $commit of $address"
+    fill "$inner" "$target" "$address"
+  done < <(git --git-dir="$1" ls-files --stage -z)
+}
+
+project=$(jq -r '.repository.name // empty' "$directory/plan.json")
+fill "$directory/base.git" "$directory/files" "$(git --git-dir="$directory/base.git" config --local remote.origin.url || echo "$GITHUB_SERVER_URL/$project")"

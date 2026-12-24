@@ -8,6 +8,7 @@ mod plan;
 mod prepare;
 mod publish;
 mod send;
+mod submodules;
 
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();

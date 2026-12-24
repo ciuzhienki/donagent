@@ -11,11 +11,20 @@ use crate::{
 
 /// Runs the setup of a project with a submodule, for which this shell script stands in, and returns its exit code and what it prints.
 fn prepare(home: &Path, setup: &str) -> (Option<i32>, String) {
+    prepare_with(home, setup, false)
+}
+
+/// The same, where the policy can ask for the files of the submodule.
+fn prepare_with(home: &Path, setup: &str, submodules: bool) -> (Option<i32>, String) {
     if home.join("run").exists() {
         std::fs::remove_dir_all(home.join("run")).unwrap();
     }
     let files = home.join("run/files");
     write(&files.join(".gitignore"), "/cache\n");
+    write(
+        &files.join(".gitmodules"),
+        "[submodule \"module\"]\n\tpath = module\n\turl = \"/x\\n::error::one\"\n",
+    );
     git(&files, &["init", "--quiet", "--initial-branch=main"]);
     git(&files, &["add", "--all"]);
     let module = format!("160000,{},module", "1".repeat(40));
@@ -23,7 +32,7 @@ fn prepare(home: &Path, setup: &str) -> (Option<i32>, String) {
     git(&files, &["commit", "--quiet", "--no-verify", "-m", "x"]);
     std::fs::create_dir(files.join("module")).unwrap();
     let plan = json!({"policy": {
-        "environment": {"image": "a", "setup": "make", "variables": {}},
+        "environment": {"image": "a", "submodules": submodules, "setup": "make", "variables": {}},
         "limits": {"minutes": 1},
     }});
     write(&home.join("run/plan.json"), &plan.to_string());
@@ -51,6 +60,12 @@ fn a_setup_leaves_nothing_that_could_do_harm() {
     let (code, printed) = prepare(home, loud);
     let expected = "| one::error::two ## [error]\n| ::error::three\n| ::error::four\n";
     assert_eq!((code, printed.as_str()), (Some(3), expected));
+
+    // Neither is one that names a submodule, which comes only if the policy wants it.
+    let (code, printed) = prepare_with(home, "touch cache", true);
+    let expected =
+        "| donagent: a submodule has the address /x\n| ::error::one, which is not one of HTTPS\n";
+    assert_eq!((code, printed.as_str()), (Some(1), expected));
 
     // What Git does not ignore would look like the work of the agent.
     for (setup, left) in [

@@ -187,6 +187,20 @@ fn only_known_places_are_open() {
 }
 
 #[test]
+fn submodules_come_if_the_project_has_some() {
+    let known = ("go.mod", "");
+    let more = suggest(&[known, (".gitmodules", "")]).unwrap().environment;
+    assert!(more.submodules);
+    let mut plain = suggest(&[known]).unwrap().environment;
+    assert!(!plain.submodules);
+    // Older records have the hash of an environment that did not know this setting.
+    let text = serde_json::to_string(&plain).unwrap();
+    assert!(!text.contains("submodules"), "{text}");
+    plain.submodules = true;
+    assert_eq!(more.digest().unwrap(), plain.digest().unwrap());
+}
+
+#[test]
 fn a_link_is_not_followed() {
     let home = tempfile::tempdir().unwrap();
     let outside = home.path().join("outside");

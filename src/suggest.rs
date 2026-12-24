@@ -318,8 +318,13 @@ impl Project {
         }
         write!(
             text,
-            "\n[limits]\nfiles = 10\nlines = 400\nminutes = 30\n# How many open pull requests from agents each person may have.\npulls = 2\n\n[environment]\nimage = {}\n# With network access, before an agent has changed anything.\nsetup = {}\n# Without network access, for the agent and for the final test.\ntest = {}\n",
+            "\n[limits]\nfiles = 10\nlines = 400\nminutes = 30\n# How many open pull requests from agents each person may have.\npulls = 2\n\n[environment]\nimage = {}\n{}# With network access, before an agent has changed anything.\nsetup = {}\n# Without network access, for the agent and for the final test.\ntest = {}\n",
             quote(&habit.image),
+            if self.has(".gitmodules") {
+                "# With the files of the submodules, which agents cannot change.\nsubmodules = true\n"
+            } else {
+                ""
+            },
             quote(&habit.setup),
             quote(&habit.test)
         )?;
