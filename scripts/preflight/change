@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/preflight/change DIRECTORY [HEAD [--tests]]
-# Checks that the setup in DIRECTORY/files left nothing that would become part of a change. Then it replaces the files with their merge with commit HEAD of GITHUB_REPOSITORY, if any. It prints snapshot=, the hash of this merge and the environment, and tests=true if both tests and other files differ, by the policy in DIRECTORY. With --tests, it drops what earlier tests left, and replaces only the tests, which should then fail if they test the rest of the change. The files may be hostile, so nothing here runs them, and Git reads no settings of theirs.
+# Checks that the setup in DIRECTORY/files left nothing that would become part of a change. Then it replaces the files with their merge with commit HEAD of GITHUB_REPOSITORY, if any. It prints snapshot=, the hash of this merge, the environment, and WORKFLOW_SHA, the commit of the workflow, and tests=true if both tests and other files differ, by the policy in DIRECTORY. With --tests, it drops what earlier tests left, and replaces only the tests, which should then fail if they test the rest of the change. The files may be hostile, so nothing here runs them, and Git reads no settings of theirs.
 set -euo pipefail
 
 [[ $# == 1 || $# == 2 || ($# == 3 && $3 == --tests) ]] || {
@@ -20,9 +20,13 @@ left=$(git -c core.fsmonitor=false status --porcelain)
   exit 1
 }
 [[ $head ]] || exit 0
-"$here/../merge" "$(git rev-parse HEAD)" "$head" >"$directory/merge.json"
+base=$(git rev-parse HEAD)
+GIT_DIR=$directory/merge.git "$here/../merge" "$base" "$head" >"$directory/merge.json"
+# Each merged file is that of the base, that of the head, or a new one, which only the other repository has.
+git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$head"
+echo "$directory/merge.git/objects" >"$directory/base.git/objects/info/alternates"
 tree=$(jq -r .tree "$directory/merge.json")
-echo "snapshot=$("$directory/bin/donagent" snapshot "$directory/merge.json" "$(jq -r .digest "$directory/plan.json")")"
+echo "snapshot=$("$directory/bin/donagent" snapshot "$directory/merge.json" "$(jq -r .digest "$directory/plan.json")" "$WORKFLOW_SHA")"
 # Lists the changed files, or those that a filter of Git chooses, each with a zero byte at its end.
 changed() { git diff --no-ext-diff --no-renames --name-only -z "$@" HEAD "$tree"; }
 tests() { "$directory/bin/donagent" tests --policy "$directory/donagent.toml"; }

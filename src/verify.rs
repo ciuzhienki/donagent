@@ -118,13 +118,16 @@ pub fn cell(text: &str) -> String {
 struct Retest {
     status: Repeated,
     merge: Option<Merge>,
+    /// The commit of the workflow that may test here, which is that of Intake.
+    workflow: Option<String>,
 }
 
 impl Retest {
-    fn read(proofs: &Path) -> Option<Self> {
+    fn read(proofs: &Path, workflow: Option<String>) -> Option<Self> {
         Some(Self {
             status: read(&proofs.join("tests.json")).ok()?,
             merge: read(&proofs.join("merge.json")).ok(),
+            workflow,
         })
     }
 
@@ -133,9 +136,10 @@ impl Retest {
         matches!(self.status.state.as_str(), "failure" | "error")
     }
 
-    /// Whether the tests passed on the merge with the branch below as it is now, in the environment with this hash.
+    /// Whether the tests passed on the merge with the branch below as it is now, in the environment with this hash. An older version of the workflow may have had a flaw.
     fn passed(&self, environment: &str) -> bool {
-        let snapshot = self.merge.as_ref().map(|merge| merge.snapshot(environment));
+        let parts = self.merge.as_ref().zip(self.workflow.as_ref());
+        let snapshot = parts.map(|(merge, workflow)| merge.snapshot(environment, workflow));
         let told = self.status.word("snapshot:");
         self.status.state == "success" && told.is_some() && told == snapshot.as_deref()
     }
@@ -173,7 +177,7 @@ pub fn run(options: &Options) -> Result<()> {
     let (mut known, mut total) = (0, 0);
     let mut evidence = Evidence::Attested;
     let (mut origin, mut against) = (Vec::new(), Vec::new());
-    let retest = Retest::read(&options.proofs);
+    let retest = Retest::read(&options.proofs, options.workflow.clone());
     // The record can be good all the same, but the merge is not.
     if retest.as_ref().is_some_and(Retest::failed) {
         against.push("the tests failed when Preflight ran them again".into());

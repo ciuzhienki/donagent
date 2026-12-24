@@ -37,6 +37,7 @@ jobs:
       pull-requests: read
     outputs:
       passed: ${{ steps.test.outputs.passed }}
+      base: ${{ steps.plan.outputs.base }}
       head: ${{ steps.plan.outputs.head }}
       snapshot: ${{ steps.change.outputs.snapshot }}
       tests: ${{ steps.change.outputs.tests }}
@@ -49,8 +50,7 @@ jobs:
           path: tool
           persist-credentials: false
       - run: tool/scripts/contribute/build run/bin
-      - &plan
-        id: plan
+      - id: plan
         run: tool/scripts/preflight/plan run >>"$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,6 +70,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD: ${{ steps.plan.outputs.head }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
       - id: test
         run: tool/scripts/contribute/test run >>"$GITHUB_OUTPUT"
       - if: steps.test.outputs.passed != 'true'
@@ -92,7 +93,16 @@ jobs:
     steps:
       - *source
       - run: tool/scripts/contribute/build run/bin
-      - *plan
+      # The branch below may have moved on, and what its tests do now says nothing about the merge of the first job.
+      - id: plan
+        run: tool/scripts/preflight/plan run >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ inputs.project }}
+          NUMBER: ${{ inputs.number }}
+          JOB: ""
+          BASE: ${{ needs.check.outputs.base }}
+          HEAD: ${{ needs.check.outputs.head }}
       - *files
       - run: tool/scripts/contribute/prepare run
       # If the tests of the branch below fail by themselves, a failure of the changed ones says nothing.
@@ -104,6 +114,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD: ${{ steps.plan.outputs.head }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
       - id: test
         if: steps.main.outputs.passed == 'true'
         run: tool/scripts/contribute/test run >>"$GITHUB_OUTPUT"

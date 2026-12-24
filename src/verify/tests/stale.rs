@@ -6,6 +6,7 @@ fn graded() -> Case {
     let mut case = Case::new();
     case.policy.workflows = vec![WORKFLOW_COMMIT.into()];
     case.policy.evidence = Evidence::Attested;
+    case.workflow = Some(WORKFLOW_COMMIT.into());
     case.write(&format!("{COMMIT}.attested.json"), &attested(&record()));
     case
 }
@@ -96,7 +97,7 @@ fn merge(base: &str) -> Value {
 /// The status that Preflight leaves for a merge in an environment.
 pub fn retest(state: &str, alone: &str, merge: &Value, environment: &str) -> Value {
     let merge: Merge = serde_json::from_value(merge.clone()).unwrap();
-    let snapshot = merge.snapshot(environment);
+    let snapshot = merge.snapshot(environment, WORKFLOW_COMMIT);
     json!({"state": state, "description": format!("Tests: {state}, changed tests alone: {alone}, snapshot: {snapshot}")})
 }
 
@@ -125,6 +126,18 @@ fn repeated_tests_count_for_one_snapshot_only() {
         let (found, reason, _) = case.grade();
         assert_eq!(found == "success", passes, "{state} {hash} {reason}");
     }
+    // A version of Preflight that no longer counts may have had a flaw, also if someone starts it again now.
+    case.write("merge.json", &first);
+    case.write("tests.json", &retest("success", "unknown", &first, &digest));
+    for (workflow, state) in [
+        (Some(WORKFLOW_COMMIT), "success"),
+        (Some(COMMIT), "failure"),
+        (None, "failure"),
+    ] {
+        case.workflow = workflow.map(Into::into);
+        assert_eq!(case.grade().0, state);
+    }
+    case.workflow = Some(WORKFLOW_COMMIT.into());
     for description in [json!(null), json!("snapshot:"), json!("old words")] {
         case.write("merge.json", &first);
         case.write(

@@ -18,11 +18,11 @@ pub struct Merge {
 }
 
 impl Merge {
-    /// The hash that stands for this merge in the environment with the given hash. A result counts for nothing else.
-    pub fn snapshot(&self, environment: &str) -> String {
+    /// The hash that stands for this merge in the environment with the given hash, tested by this commit of the workflow. A result counts for nothing else.
+    pub fn snapshot(&self, environment: &str, workflow: &str) -> String {
         let Self { base, head, tree } = self;
         sha256(format!(
-            "donagent snapshot v1\nbase {base}\nhead {head}\ntree {tree}\nenvironment {environment}\n"
+            "donagent snapshot v2\nbase {base}\nhead {head}\ntree {tree}\nenvironment {environment}\nworkflow {workflow}\n"
         ))
     }
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/preflight/plan DIRECTORY
-# Reads the policy of PROJECT, or of this repository without one, and prints project= and base= for later steps, where base is the commit of the project that has this policy. DIRECTORY gets plan.json, with which the scripts of a contribution prepare and test. NUMBER is the pull request whose tests to repeat, if any, and only the project itself can do that. Then it also prints head=, the last commit of it. JOB names the job whose check stands for the tests. All three come from the environment, as people type them into a form.
+# Reads the policy of PROJECT, or of this repository without one, and prints project= and base= for later steps, where base is the commit of the project that has this policy. DIRECTORY gets plan.json, with which the scripts of a contribution prepare and test. NUMBER is the pull request whose tests to repeat, if any, and only the project itself can do that. Then it also prints head=, the last commit of it. A later job of the same run gives BASE and HEAD, the commits of the first, so that both test the same. JOB names the job whose check stands for the tests. They come from the environment, as people type them into a form.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -18,7 +18,7 @@ project=${PROJECT#https://github.com/} project=${project%/} project=${project:-$
 [[ $NUMBER =~ ^([1-9][0-9]*)?$ ]] || stop 'name the pull request by its number'
 facts=$(gh api "repos/$project" --jq '"\(.full_name) \(.default_branch)"') || stop "there is no public repository $project"
 read -r project branch <<<"$facts"
-base=$(gh api "repos/$project/commits/$branch" --jq .sha)
+base=${BASE:-$(gh api "repos/$project/commits/$branch" --jq .sha)}
 
 file() { gh api --header 'Accept: application/vnd.github.raw+json' "repos/$1/contents/$3?ref=$2" 2>"$directory/problem.txt"; }
 policy=$directory/donagent.toml own=true
@@ -34,7 +34,7 @@ if [[ $NUMBER ]]; then
   [[ ${project,,} == "${GITHUB_REPOSITORY,,}" ]] || stop 'only the project itself can repeat the tests of a pull request'
   read -r state target head < <(gh api "repos/$project/pulls/$NUMBER" --jq '"\(.state) \(.base.ref) \(.head.sha)"')
   [[ $state == open && $target == "$branch" ]] || stop "pull request $NUMBER is not open for the branch $branch"
-  echo "head=$head"
+  echo "head=${HEAD:-$head}"
 elif [[ $own ]] && form=$(file "$GITHUB_REPOSITORY" "$GITHUB_SHA" .github/workflows/donagent.yml); then
   # The version of the runs that people start here.
   "$directory/bin/donagent" policy "$policy" >"$directory/policy.json"

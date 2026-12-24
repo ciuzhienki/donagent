@@ -78,6 +78,7 @@ fn the_tests_alone_only_inform() {
         file("src/a.rs", "added", "+a"),
     ];
     case.write("files.json", &json!(files));
+    case.workflow = Some(WORKFLOW_COMMIT.into());
     let merge = json!({"base": "b", "head": COMMIT, "tree": "merged"});
     case.write("merge.json", &merge);
     let digest = case.policy.environment.digest().unwrap();

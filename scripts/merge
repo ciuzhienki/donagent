@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/merge BASE HEAD
-# Merges commit HEAD into commit BASE of GITHUB_REPOSITORY within the Git directory GIT_DIR, and prints both with the resulting tree as JSON. The merge that GitHub keeps for a pull request can be many commits behind the branch below, so nobody could tell what it stands for. This runs nothing of the files, and Git reads no settings of theirs.
+# Merges commit HEAD into commit BASE of GITHUB_REPOSITORY in the bare repository GIT_DIR, which it makes if needed, and prints both with the resulting tree as JSON. The merge that GitHub keeps for a pull request can be many commits behind the branch below, so nobody could tell what it stands for. Two branches can have more than one last common commit, so Git gets the whole history, but without files. It fetches those that it needs later. This runs nothing of the files, and Git reads no settings of theirs.
 set -euo pipefail
 
 [[ $# == 2 && $1 =~ ^[0-9a-f]{40}$ && $2 =~ ^[0-9a-f]{40}$ && ${GIT_DIR:-} ]] || {
@@ -8,11 +8,16 @@ set -euo pipefail
   exit 2
 }
 base=$1 head=$2 project=$GITHUB_REPOSITORY
+unset GIT_WORK_TREE
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-ancestor=$(gh api "repos/$project/compare/$base...$head?per_page=1" --jq .merge_base_commit.sha)
-git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$project.git" "$base" "$head" "$ancestor"
+git init --quiet --bare "$GIT_DIR"
+git config remote.origin.url "$GITHUB_SERVER_URL/$project.git"
+git config remote.origin.promisor true
+git config remote.origin.partialclonefilter tree:0
+git config credential.helper '!gh auth git-credential'
+git fetch --quiet --no-tags --filter=tree:0 origin "$base" "$head"
 code=0
-tree=$(git merge-tree --write-tree --no-messages --merge-base="$ancestor" "$base" "$head") || code=$?
+tree=$(git merge-tree --write-tree --no-messages "$base" "$head") || code=$?
 ((code == 0)) || {
   ((code != 1)) || echo "donagent: commit $head has conflicts with commit $base" >&2
   exit "$code"

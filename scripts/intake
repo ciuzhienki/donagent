@@ -44,7 +44,7 @@ facts() {
     jq --slurp '.[0] // empty' >"$proofs/tests.json"
   # The result is for one merge. Without a merge, as with conflicts, it does not count.
   if [[ -s $proofs/tests.json ]]; then
-    merge=$(git init --quiet --bare "$directory/merge.git" && GIT_DIR=$directory/merge.git "$here/merge" "$main" "$commit") || merge=
+    merge=$(GIT_DIR=$directory/merge.git "$here/merge" "$main" "$commit") || merge=
   fi
   if [[ $merge ]]; then echo "$merge" >"$proofs/merge.json"; else rm -f "$proofs/merge.json"; fi
   cat "$proofs/tests.json"

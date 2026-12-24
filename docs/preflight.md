@@ -32,7 +32,7 @@ A record says in which environment the tests ran. If you later change the image,
 
 Donagent makes the merge itself, because the one that GitHub keeps can be many commits behind.
 
-A success counts for one snapshot only: the last commit of the pull request, the last commit of the default branch, the merged files, and the environment. After any of them changes, the result is history, and Intake asks for a new one if the evidence needs it. So repeat the tests shortly before you merge.
+A success counts for one snapshot only: the last commit of the pull request, the last commit of the default branch, the merged files, the environment, and the version of Donagent. After any of them changes, the result is history, and Intake asks for a new one if the evidence needs it. So repeat the tests shortly before you merge.
 
 A failure counts even if the record of the run is still good, and also for pull requests without a record. It stands until Preflight passes, whatever has changed since. A pull request with conflicts has no merge, so solve those first.
 
