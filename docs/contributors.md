@@ -38,7 +38,7 @@ Your workflow names Donagent by a full commit, so nothing changes without you. T
 
 Only one run works at a time, and only the newest one waits behind it.
 
-`tokens` limits this run, and `daily-tokens` all runs of the day. Input, output, and cached tokens count. A run never exceeds its limit, since it reserves the worst case before each request, and so may stop a little early. Every request repeats what came before, so even a small change can take several hundred thousand tokens.
+`tokens` limits this run, and `daily-tokens` all runs of the day. Input, output, and cached tokens count, and every request repeats what came before, so even a small change can take several hundred thousand. A run never exceeds its limit, so it may stop early, and unfinished work is lost. The agent sees what is left.
 
 If a run fails, start a new one or choose Re-run all jobs. The agent job alone cannot run again.
 

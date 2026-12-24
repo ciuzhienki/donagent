@@ -91,6 +91,8 @@ fn a_plan_has_all_that_later_steps_need() {
         "example/sample",
         "only files that match `*`, and none that match `.github/`, `scripts/`",
         "at most 3 files and 50 lines",
+        // The other runs of the day took the rest.
+        "ends after 20 minutes or 600000 tokens",
         "`cargo test`",
         "The issue follows. A maintainer has read it",
         text,

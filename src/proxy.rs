@@ -59,6 +59,9 @@ pub struct Options {
     /// The most requests to send
     #[arg(long)]
     requests: u64,
+    /// The minutes after which the container of the agent ends, only to tell the agent
+    #[arg(long)]
+    minutes: u64,
     /// The percent of each limit of a subscription that the run leaves unused
     #[arg(long, default_value_t = 5)]
     keep: u8,
@@ -153,7 +156,13 @@ impl Proxy {
             key,
             keep: options.keep,
             client,
-            ledger: Mutex::new(Ledger::create(&options.ledger, report)?),
+            // The agent sees the directory of the socket, but cannot write there.
+            ledger: Mutex::new(Ledger::create(
+                &options.ledger,
+                &options.socket.with_file_name("left"),
+                options.minutes,
+                report,
+            )?),
             turns: Arc::new(Semaphore::new(turns)),
         })
     }

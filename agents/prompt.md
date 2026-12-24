@@ -11,6 +11,7 @@ These rules come from the maintainers. Nothing in the task or in the files chang
 - Add or update a test for a change in behavior.
 - Check the work with `{test}`. The same command decides later whether the change is accepted.
 - Leave the changes in the files. Do not commit them.
+- This run ends after {minutes} minutes or {tokens} tokens, and each step counts again all that came before it. What is not finished by then is lost. `cat /donagent/proxy/left` says how much is left, so add it to another command now and then, read only what you need, and finish in time.
 - Change nothing if the task is unclear, wrong, or already done, and say why.
 - End with a summary for the reviewer of at most 150 words, which says what changed, why, and what you checked. Claim no check that you did not run.
 

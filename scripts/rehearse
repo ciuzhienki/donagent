@@ -96,6 +96,7 @@ if [[ $agent =~ ^(compute|elsewhere|known)$ ]]; then
 else
   "$steps/fetch" "$directory"
   printf '%s' "$key" | "$steps/agent" "$directory" "$port"
+  [[ $(<"$directory/proxy/left") == '298000 of 300000 tokens, 4 of 6 requests, and '* ]]
   # shellcheck disable=SC2016 # jq knows this name.
   expected='.use.simulated and .use.tokens == 2000 and .use.requests == 2 and .use.models[0].served == $model'
 fi

@@ -1,5 +1,8 @@
 //! The budget of one run. Each request reserves the most that it can use, so that parallel requests cannot pass the limit together.
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -60,6 +63,11 @@ pub enum Outcome {
 
 pub struct Ledger {
     path: PathBuf,
+    /// The file that tells the agent what is left, so that it can finish in time.
+    left: PathBuf,
+    start: Instant,
+    /// After these, the container of the agent ends.
+    minutes: u64,
     report: Report,
     held: u64,
     open: u64,
@@ -68,9 +76,12 @@ pub struct Ledger {
 }
 
 impl Ledger {
-    pub fn create(path: &Path, report: Report) -> Result<Self> {
+    pub fn create(path: &Path, left: &Path, minutes: u64, report: Report) -> Result<Self> {
         let ledger = Self {
             path: path.to_owned(),
+            left: left.to_owned(),
+            start: Instant::now(),
+            minutes,
             report,
             held: 0,
             open: 0,
@@ -163,16 +174,30 @@ impl Ledger {
         self.open == 0
     }
 
-    /// Replaces the file in one step, so that a reader never sees half of it. It charges what is still held, so it is right even if the proxy ends here.
+    /// Charges what is still held, so the file is right even if the proxy ends here.
     fn save(&self) -> Result<()> {
         let mut report = self.report.clone();
         report.unmetered += self.open;
         report.tokens = report.tokens.saturating_add(self.held);
-        let next = self.path.with_extension("next");
-        std::fs::write(&next, serde_json::to_vec_pretty(&report)?)
-            .and_then(|()| std::fs::rename(&next, &self.path))
-            .with_context(|| format!("cannot write {}", self.path.display()))
+        replace(&self.path, &serde_json::to_vec_pretty(&report)?)?;
+        let Limits { tokens, requests } = report.limits;
+        let (minutes, spent) = (self.minutes, self.start.elapsed().as_secs().div_ceil(60));
+        let left = format!(
+            "{} of {tokens} tokens, {} of {requests} requests, and {} of {minutes} minutes are left\n",
+            tokens.saturating_sub(report.tokens),
+            requests.saturating_sub(report.requests),
+            minutes.saturating_sub(spent)
+        );
+        replace(&self.left, left.as_bytes())
     }
+}
+
+/// Writes a file in one step, so that a reader never sees half of it.
+fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
+    let next = path.with_extension("next");
+    std::fs::write(&next, bytes)
+        .and_then(|()| std::fs::rename(&next, path))
+        .with_context(|| format!("cannot write {}", path.display()))
 }
 
 /// The name of an artifact that tells later runs of the same day what this run may use, or has used.
@@ -286,14 +311,21 @@ pub mod tests {
     #[test]
     fn parallel_requests_cannot_pass_the_limit() {
         let home = tempfile::tempdir().unwrap();
-        let path = home.path().join("ledger.json");
-        let mut ledger = Ledger::create(&path, report(10_000, 9)).unwrap();
+        let (path, left) = (home.path().join("ledger.json"), home.path().join("left"));
+        let mut ledger = Ledger::create(&path, &left, 30, report(10_000, 9)).unwrap();
+        let left = || std::fs::read_to_string(&left).unwrap();
+        assert_eq!(
+            left(),
+            "10000 of 10000 tokens, 9 of 9 requests, and 30 of 30 minutes are left\n"
+        );
         let first = ledger.reserve(1000, 5000).unwrap();
         let second = ledger.reserve(1000, 5000).unwrap();
         assert_eq!((first.output, second.output), (5000, 3000));
         assert!(ledger.reserve(1, 5000).unwrap_err().contains("0 are left"));
 
         ledger.settle(first, "m", used(400, 100)).unwrap();
+        // The agent has the first reply, and waits for the second.
+        assert!(left().starts_with("5500 of 10000 tokens, 7 of 9 requests, and "));
         assert_eq!(ledger.reserve(1000, 9000).unwrap().output, 4500);
         ledger.settle(second, "m", Outcome::Unmetered).unwrap();
         // The proxy could end here, with a request whose use nobody knows.
@@ -313,8 +345,8 @@ pub mod tests {
     #[test]
     fn requests_are_limited_and_grouped_by_model() {
         let home = tempfile::tempdir().unwrap();
-        let mut ledger =
-            Ledger::create(&home.path().join("ledger.json"), report(10_000, 3)).unwrap();
+        let [path, left] = ["ledger.json", "left"].map(|name| home.path().join(name));
+        let mut ledger = Ledger::create(&path, &left, 30, report(10_000, 3)).unwrap();
         for outcome in [used(1, 2), used(3, 4), Outcome::Failed] {
             let hold = ledger.reserve(10, 1000).unwrap();
             ledger.settle(hold, "m", outcome).unwrap();

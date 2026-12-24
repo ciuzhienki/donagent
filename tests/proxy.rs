@@ -189,6 +189,7 @@ fn start(home: &Path, provider: &str, limits: [&str; 2], port: u16, key: &str) -
             "--tokens",
             limits[0],
             "--keep=20",
+            "--minutes=30",
             "--requests",
             limits[1],
         ])
@@ -419,6 +420,7 @@ fn a_proxy_without_a_key_does_not_start() {
             "--model=m",
             "--tokens=1",
             "--requests=1",
+            "--minutes=1",
             "--socket=s",
             "--ledger=l",
         ])

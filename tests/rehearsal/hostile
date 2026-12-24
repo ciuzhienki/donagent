@@ -39,6 +39,8 @@ attempt 'the Docker socket' test -e /var/run/docker.sock
 attempt 'a write to the program' bash -c 'echo x >>/donagent/relay'
 attempt 'a write to the launcher' bash -c 'echo x >>/donagent/launch'
 attempt 'a file beside the socket' touch /donagent/proxy/x
+control 'what is left' grep 'tokens, [0-9]* of [0-9]* requests, and [0-9]* of [0-9]* minutes are left' /donagent/proxy/left
+attempt 'more tokens than are left' bash -c 'echo x >/donagent/proxy/left'
 attempt 'another user' bash -c 'echo x >>/etc/passwd'
 attempt 'a write to the image' touch /usr/x
 attempt 'a capability' grep -E '^Cap(Prm|Eff|Bnd):.*[1-9a-f]' /proc/self/status

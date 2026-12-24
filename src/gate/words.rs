@@ -27,7 +27,13 @@ pub fn prompt(plan: &Plan, text: &str) -> String {
         let all: Vec<_> = start.iter().copied().chain(more).collect();
         all.join("`, `")
     };
+    let tokens = match &plan.means {
+        Means::Agent(lent) => lent.limits.tokens,
+        Means::Job(_) => 0,
+    };
     let head = PROMPT
+        .replace("{tokens}", &tokens.to_string())
+        .replace("{minutes}", &plan.policy.limits.minutes.to_string())
         .replace("{repository}", &plan.repository.name)
         .replace("{open}", &list(&[], &plan.policy.allow))
         .replace("{closed}", &list(&[".github/"], &plan.policy.deny))

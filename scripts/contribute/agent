@@ -18,7 +18,7 @@ key=$(cat)
 exec </dev/null
 mkdir -p "$directory/proxy"
 printf '%s' "$key" | "$directory/bin/donagent" proxy --provider "$(plan .provider)" --model "$(plan .model)" \
-  --tokens "$(plan .limits.tokens)" --requests "$(plan .limits.requests)" --keep "$(plan .keep)" \
+  --tokens "$(plan .limits.tokens)" --requests "$(plan .limits.requests)" --minutes "$(plan .policy.limits.minutes)" --keep "$(plan .keep)" \
   --socket "$directory/proxy/socket" --ledger "$directory/ledger.json" \
   ${port:+--test-upstream "http://127.0.0.1:$port"} 2>"$directory/proxy.log" &
 proxy=$!
