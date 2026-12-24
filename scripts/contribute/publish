@@ -29,7 +29,7 @@ A workflow of the project then checks this run and $([[ $kind == issue ]] && ech
 
 ## Change
 
-$(head -c 500000 "$directory/change.patch" | sed 's/^/    /')"
+$(head -c 500000 "$directory/change.patch" | tr -d '\r' | sed 's/^/    /')"
   exit
 fi
 branch=donagent/$kind-$number-$GITHUB_RUN_ID

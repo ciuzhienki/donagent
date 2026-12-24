@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# usage: scripts/contribute/show FILE...
-# Prints the end of files that an agent wrote, so that GitHub Actions takes no line for a command.
+# usage: scripts/contribute/show [FILE...]
+# Prints the end of files that hostile programs wrote, or all of standard input as it comes, so that GitHub Actions takes no line for a command.
 set -euo pipefail
 
+safe() { LC_ALL=C sed --unbuffered 's/[\x00-\x08\x0b-\x1f\x7f]//g; s/##\[/## [/g; s/^/| /'; }
 (($#)) || {
-  sed -n 's/^# usage: /usage: /p' "$0" >&2
-  exit 2
+  safe
+  exit
 }
 for file in "$@"; do
   echo "$(basename "$file"):"
-  tail --bytes 4000 "$file" | tr -d '\000-\010\013-\037\177' | sed 's/##\[/## [/g; s/^/| /'
+  tail --bytes 4000 "$file" | safe
   echo
 done

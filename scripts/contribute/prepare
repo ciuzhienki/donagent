@@ -11,4 +11,4 @@ directory=$1
 mv "$directory/files/.git" "$directory/base.git"
 docker pull --quiet "$(jq -r .policy.environment.image "$directory/plan.json")"
 setup=$(jq -r .policy.environment.setup "$directory/plan.json")
-[[ -z $setup ]] || "$(dirname "$0")/container" "$directory" bridge -- bash -c "$setup"
+[[ -z $setup ]] || "$(dirname "$0")/container" "$directory" bridge -- bash -c "$setup" 2>&1 | "$(dirname "$0")/show"
