@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# usage: scripts/duty/receipt DIRECTORY
+# Called only after Donagent checked the ledger and the model. No text from the model leaves this job as an output.
+set -euo pipefail
+cd "$1"
+jq -e '.task == "review" and .effort == "high" and (.policy.duty.review_models | length > 0)' plan.json >/dev/null
+jq -e '.simulated == false and .sent_effort == "high" and .requests > 0 and .tokens > 0 and
+  .unmetered == 0 and .failed == 0 and .refused == 0 and (.models | length > 0) and
+  all(.models[]; .output > 0)' ledger.json >/dev/null
+clean=false
+if cmp -s answer.txt <(printf NO_FINDINGS) || cmp -s answer.txt <(printf 'NO_FINDINGS\n'); then clean=true; fi
+digest=$(sha256sum change.patch | cut -c1-64)
+jq -ce --slurpfile pr item.json --arg patch "$digest" --argjson clean "$clean" '
+  $pr[0] as $p | select(.number == $p.number and .base == $p.base.sha and .repository.id == $p.base.repo.id)
+  | {repository:.repository.id, number, base, head:$p.head.sha, patch:$patch, agent, model, provider, effort, clean:$clean}
+  | "receipt=" + tojson' -r plan.json

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/current GUIDE
+# Stops a run before it gets a key if its version of Donagent, which is the commit WORKFLOW_SHA, has a flaw that someone could use against its owner. If only a newer version is out, this prints a note for the summary. GUIDE is the part of the documents that tells how to get it, as in setup.md#update-or-remove-donagent. It needs no program of Donagent, which a withdrawn version might have in a bad state.
+set -euo pipefail
+
+[[ $# == 1 && $WORKFLOW_SHA =~ ^[0-9a-f]{40}$ ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+source=ciuzhienki/donagent
+guide=https://github.com/$source/blob/main/docs/$1
+stop() {
+  echo "::error::$*" >&2
+  exit 1
+}
+list=$("$(dirname "$0")/withdrawn" 2>&1) || stop "$list"
+while read -r commit reason; do
+  [[ $commit != "$WORKFLOW_SHA" ]] || stop "Do not use this version of Donagent any more: $reason. Get a newer one: $guide"
+done <<<"$list"
+
+newest=$(gh api "repos/$source/releases/latest" --jq .tag_name 2>/dev/null) || exit 0
+if [[ $(gh api "repos/$source/compare/$WORKFLOW_SHA...$newest" --jq .status 2>/dev/null) == ahead ]]; then
+  printf '%s\n\n' "**Donagent [$newest](https://github.com/$source/releases/tag/$newest) is out, and this run uses an older version.** The new one may fix a flaw, so [get it]($guide) soon."
+fi

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/withdrawn
+# Prints the versions of Donagent that nobody should use any more, on each line a commit and the reason, from src/withdrawn.txt on the default branch of Donagent. It fails if GitHub does not tell, since nobody would notice a flaw then.
+set -euo pipefail
+
+[[ $# == 0 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+list=$(gh api --header 'Accept: application/vnd.github.raw+json' repos/ciuzhienki/donagent/contents/src/withdrawn.txt 2>&1) || {
+  echo "donagent: GitHub does not tell which versions of Donagent have a flaw: ${list//$'\n'/ }" >&2
+  exit 1
+}
+sed '/^#/d' <<<"$list"

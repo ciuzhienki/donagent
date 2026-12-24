@@ -1,0 +1,79 @@
+# Optional workflow for the contributor's own repository. Install beside a reviewed copy of tee/machine.
+name: Lease one TDX worker
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        type: choice
+        options: ["off", phala, gcp]
+        default: "off"
+        description: Paid worker for one public job
+
+permissions: {}
+concurrency: donagent-lease
+jobs:
+  phala:
+    if: inputs.provider == 'phala'
+    environment: machines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    env: &settings
+      DONAGENT_TOOLS: ${{ vars.DONAGENT_TOOLS }}
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      GCP_ZONE: ${{ vars.GCP_ZONE }}
+      PROVIDER: ${{ inputs.provider }}
+    steps: &lease
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tee/machine
+          sparse-checkout-cone-mode: false
+      - name: Reserve a private directory for this lease
+        id: state
+        run: |
+          state=$(mktemp -d "$RUNNER_TEMP/donagent.XXXXXXXX")
+          echo "DONAGENT_STATE=$state" >>"$GITHUB_ENV"
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        if: inputs.provider == 'gcp'
+        with: &identity
+          workload_identity_provider: ${{ vars.GCP_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_ACCOUNT }}
+      - name: Start the worker
+        timeout-minutes: 10
+        run: tee/machine deploy --provider "$PROVIDER"
+        env:
+          DONAGENT_TEE_KEY: ${{ secrets.DONAGENT_TEE_KEY }}
+          DONAGENT_IMAGE: ${{ vars.DONAGENT_IMAGE }}
+          PHALA_CLOUD_API_KEY: ${{ inputs.provider == 'phala' && secrets.PHALA_CLOUD_API_KEY || '' }}
+          GCP_OS_SHA256: ${{ vars.GCP_OS_SHA256 }}
+          KMS_URL: ${{ vars.KMS_URL }}
+          KMS_SIGNER: ${{ vars.KMS_SIGNER }}
+      - name: Set DONAGENT_TEE_HOST and start Contribute now
+        run: sleep 900
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        if: always() && steps.state.outcome == 'success' && inputs.provider == 'gcp'
+        with: *identity
+      - name: Remove this worker
+        if: always() && steps.state.outcome == 'success'
+        run: |
+          if [[ -e $DONAGENT_STATE/lease.json ]] && ! tee/machine remove --provider "$PROVIDER"; then
+            echo '## Check the provider now' >>"$GITHUB_STEP_SUMMARY"
+            echo 'Removal is incomplete. Use the lease name or CVM ID in the worker log to check for charges.' >>"$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+        env:
+          PHALA_CLOUD_API_KEY: ${{ inputs.provider == 'phala' && secrets.PHALA_CLOUD_API_KEY || '' }}
+
+  # Only this provider needs access to the GitHub identity of the run.
+  gcp:
+    if: inputs.provider == 'gcp'
+    environment: machines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      id-token: write
+    env: *settings
+    steps: *lease

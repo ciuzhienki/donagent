@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/fetch DIRECTORY
+# Downloads the program of the agent to DIRECTORY/agent/cli and those that it needs beside it, and checks each against its checksum in the plan.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+plan=$(realpath "$1/plan.json")
+mkdir -p "$1/agent"
+cd "$1/agent"
+while read -r name url checksum member; do
+  curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 300 --output download "$url"
+  sha256sum --check --quiet <<<"$checksum  download"
+  if [[ $member ]]; then
+    tar --extract --gzip --file download --no-same-owner --to-stdout "$member" >"$name"
+    rm download
+  else
+    mv download "$name"
+  fi
+  chmod 755 "$name"
+done < <(jq -r '.release | (. + {name: "cli"}), (.helpers | to_entries[] | .value + {name: .key}) | "\(.name) \(.url) \(.sha256) \(.member)"' "$plan")

@@ -1,0 +1,431 @@
+# The one workflow whose records count. A contributor calls it at a fixed commit, with a key of their own and on machines of GitHub. Its jobs pass facts through their outputs, since any other job of the caller could replace an artifact.
+name: Contribute
+
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: The project, as in owner/name; without one, that of the links under work, or the parent of this repository, or this repository itself; or a fork of yours, to which the run then pushes a branch
+        type: string
+        default: ""
+      work:
+        description: Issue or pull request numbers or links, in order of preference. Leave empty to find work, yours first.
+        type: string
+        default: ""
+      agent:
+        description: agy, claude, codex, or compute for a job without an agent
+        type: string
+        required: true
+      provider:
+        description: For compute, choose a measured phala or gcp worker. For agents, openrouter, claude-subscription, or the default API.
+        type: string
+        default: ""
+      model:
+        description: The model, or the name of the job for compute
+        type: string
+        required: true
+      answer:
+        description: For compute, the branch of your fork with an answer. Leave empty for GitHub or a measured worker.
+        type: string
+        default: ""
+      effort:
+        description: low, medium, or high
+        type: string
+        default: high
+      tokens:
+        description: The most tokens for this run
+        type: number
+        default: 1000000
+      daily-tokens:
+        description: The most tokens for all runs of a day
+        type: number
+        default: 3000000
+      keep:
+        description: The percent of each limit of a subscription that the run leaves unused
+        type: number
+        default: 5
+      rehearse:
+        description: Use a stand-in for the provider, without a key; such a record never counts
+        type: boolean
+        default: false
+    secrets:
+      DONAGENT_TEE_KEY:
+        description: Admission only, from the protected donagent environment
+        required: false
+      gemini:
+        required: false
+      anthropic:
+        required: false
+      claude-subscription:
+        description: The token that claude setup-token prints, for the plan of the person who starts the run
+        required: false
+      openai:
+        required: false
+      openrouter:
+        required: false
+      fork-token:
+        description: A fine-grained token that can write the contents of your forks, only for runs that name a fork as the project
+        required: false
+
+permissions: {}
+# Nothing here uses a cache, so nothing can leave a trap in one.
+cache-mode: none
+
+# One run at a time, so that the limit of the day holds. The others wait instead of ending each other.
+concurrency:
+  group: donagent-contribute-${{ inputs.rehearse && format('{0}-{1}', github.run_id, inputs.agent) || github.repository }}
+  cancel-in-progress: false
+  queue: max
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      actions: read
+    outputs:
+      attempt: ${{ github.run_attempt }}
+      plan: ${{ steps.plan.outputs.plan }}
+      provider: ${{ steps.plan.outputs.provider }}
+      programs: ${{ steps.programs.outputs.programs }}
+    steps:
+      - &source
+        name: Get Donagent
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+      - name: Check that this version is still safe
+        run: tool/scripts/contribute/current contributors.md#get-a-newer-version >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      - name: Check that you can review the plan before work starts
+        if: "!inputs.rehearse"
+        run: tool/scripts/contribute/settings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The names of those that this job can read without the environment.
+          OPEN: ${{ secrets.gemini && 'gemini ' || '' }}${{ secrets.anthropic && 'anthropic ' || '' }}${{ secrets.claude-subscription && 'claude-subscription ' || '' }}${{ secrets.openai && 'openai ' || '' }}${{ secrets.openrouter && 'openrouter ' || '' }}${{ secrets.fork-token && 'fork-token ' || '' }}${{ secrets.DONAGENT_TEE_KEY && 'tdx' || '' }}
+      - name: Get the programs
+        run: tool/scripts/contribute/build run/bin ${{ inputs.rehearse && '--stand-in' || '' }}
+      - name: Choose the work
+        id: plan
+        run: |
+          tool/scripts/contribute/plan run 2> >(tee run/problem.log >&2)
+          echo "plan=$(<run/plan.json)" >>"$GITHUB_OUTPUT"
+          echo "provider=$(jq -r '.provider // empty' run/plan.json)" >>"$GITHUB_OUTPUT"
+          cat run/summary.md >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          PROJECT: ${{ inputs.project }}
+          WORK: ${{ inputs.work }}
+          ANSWER: ${{ inputs.answer }}
+          AGENT: ${{ inputs.agent }}
+          PROVIDER: ${{ inputs.provider }}
+          MODEL: ${{ inputs.model }}
+          EFFORT: ${{ inputs.effort }}
+          TOKENS: ${{ inputs.tokens }}
+          DAILY_TOKENS: ${{ inputs.daily-tokens }}
+          KEEP: ${{ inputs.keep }}
+          REHEARSE: ${{ inputs.rehearse }}
+      # Few people open the log of a step.
+      - name: Say why there is no run
+        if: failure() && steps.plan.outcome == 'failure'
+        run: |
+          printf '## No Run\n\nNothing has used your key or any tokens.\n\n' >>"$GITHUB_STEP_SUMMARY"
+          sed 's/^/    /' run/problem.log >>"$GITHUB_STEP_SUMMARY"
+      - name: Pack the programs for the other jobs
+        id: programs
+        run: |
+          tar --create --file run/programs.tar --directory run bin
+          echo "programs=$(sha256sum run/programs.tar | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+      - name: Hand over the programs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          # A name for each content, since a second attempt could get the file of the first one under the same name.
+          name: donagent-programs-${{ steps.programs.outputs.programs }}
+          path: run/programs.tar
+          # A later job can run again without a new plan.
+          retention-days: 7
+
+  # The only job with the key. Give the environment a required reviewer, and each run waits here for a person who has seen the plan.
+  agent:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    environment: ${{ inputs.rehearse && 'rehearsal' || 'donagent' }}
+    permissions:
+      contents: read
+    outputs:
+      change: ${{ steps.pack.outputs.change }}
+      answer: ${{ steps.pack.outputs.answer }}
+      ledger: ${{ steps.use.outputs.ledger }}
+    steps:
+      # GitHub can run this job again without the plan, which alone knows what is left of the day.
+      - name: Refuse to go on without a new plan
+        if: needs.plan.outputs.attempt != github.run_attempt
+        run: echo '::error::Run all jobs again, or start a new run, so that the limit of the day holds.' && exit 1
+      - *source
+      - &programs
+        name: Receive the programs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: donagent-programs-${{ needs.plan.outputs.programs }}
+          path: got
+      - name: Check the programs
+        run: tool/scripts/contribute/restore run got/programs.tar "$HASH"
+        env:
+          HASH: ${{ needs.plan.outputs.programs }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+      # Before the image and the setup, which can take minutes.
+      - name: Check the key
+        if: needs.plan.outputs.provider
+        run: printf '%s' "$KEY" | env --unset KEY run/bin/donagent key "$(jq -r .provider run/plan.json)"
+        env: &key
+          # Each term asks for the provider, so that no key goes to another one if its own is missing.
+          KEY: ${{ inputs.rehearse && format('rehearsal-{0}', github.run_id) || needs.plan.outputs.provider == 'gemini' && secrets.gemini || needs.plan.outputs.provider == 'anthropic' && secrets.anthropic || needs.plan.outputs.provider == 'claude-subscription' && secrets.claude-subscription || needs.plan.outputs.provider == 'openai' && secrets.openai || needs.plan.outputs.provider == 'openrouter' && secrets.openrouter || '' }}
+      - name: Check the token for the push
+        if: fromJSON(needs.plan.outputs.plan).way == 'push'
+        run: tool/scripts/contribute/reach run
+        env:
+          TOKEN: ${{ secrets.fork-token }}
+      - &base
+        name: Get the project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ fromJSON(needs.plan.outputs.plan).fork }}
+          ref: ${{ fromJSON(needs.plan.outputs.plan).base }}
+          path: run/files
+          persist-credentials: false
+      - name: Verify the TDX answer before any project code runs
+        if: fromJSON(needs.plan.outputs.plan).machine == 'tdx'
+        timeout-minutes: 6
+        run: printf '%s' "$ADMISSION" | env -i PATH=/usr/bin:/bin python3 -EB tool/tee/client.py run "$WORKER" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+        env:
+          WORKER: ${{ vars.DONAGENT_TEE_HOST }}
+          ADMISSION: ${{ secrets.DONAGENT_TEE_KEY }}
+      - name: Run the setup, with network access
+        if: fromJSON(needs.plan.outputs.plan).machine != 'tdx'
+        run: tool/scripts/contribute/prepare run
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # An agent can hardly make other tests pass than those for its task, so this saves the tokens. A pull request may need its tests repaired, and so may an issue, for which a second attempt goes on.
+      - name: Run the tests before an agent changes anything
+        if: fromJSON(needs.plan.outputs.plan).tested
+        run: tool/scripts/contribute/try run
+      - name: Get the agent
+        if: needs.plan.outputs.provider
+        run: tool/scripts/contribute/fetch run
+      - name: Reserve the tokens
+        id: hold
+        # This job may last until the next day, which then has to know about it too, even if the machine stops before the job can say what it used.
+        run: |
+          held() { run/bin/donagent marker "$1" "$RUN" held "$(jq '.limits.tokens // 0' run/plan.json)"; }
+          day=$(date --utc +%Y%m%d) last=$(date --utc --date '+330 minutes' +%Y%m%d)
+          echo "name=$(held "$day")" >>"$GITHUB_OUTPUT"
+          [[ $last == "$day" ]] || echo "next=$(held "$last")" >>"$GITHUB_OUTPUT"
+        env: &run
+          RUN: ${{ github.run_id }}-${{ github.run_attempt }}-${{ fromJSON(needs.plan.outputs.plan).task.sha256 }}
+      - name: Note the reserved tokens for today
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.hold.outputs.name }}
+          path: run/plan.json
+          retention-days: 2
+      - name: Note them for tomorrow too
+        if: steps.hold.outputs.next
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.hold.outputs.next }}
+          path: run/plan.json
+          retention-days: 2
+      - name: Start the stand-in for the provider
+        if: inputs.rehearse
+        run: run/bin/upstream 4190 "rehearsal-$GITHUB_RUN_ID" 'echo "A rehearsal wrote this line." >>README.md' &
+      - name: Let the agent work, without network access
+        id: agent
+        if: needs.plan.outputs.provider
+        run: printf '%s' "$KEY" | env --unset KEY tool/scripts/contribute/agent run ${{ inputs.rehearse && '4190' || '' }}
+        env: *key
+      - name: Compute offline or import the external answer
+        id: compute
+        if: "!needs.plan.outputs.provider"
+        run: tool/scripts/contribute/compute run
+        env:
+          GH_TOKEN: ${{ inputs.answer && github.token || '' }}
+      - name: Count the tokens
+        id: use
+        if: always() && (steps.agent.outcome != 'skipped' || steps.compute.outcome == 'success')
+        run: |
+          echo "ledger=$(jq --compact-output . run/ledger.json)" >>"$GITHUB_OUTPUT"
+          echo "name=$(run/bin/donagent marker "$(date --utc +%Y%m%d)" "$RUN" used "$(jq '.tokens // 0' run/ledger.json)")" >>"$GITHUB_OUTPUT"
+        env: *run
+      - name: Note the tokens for today
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always() && steps.use.outcome == 'success'
+        with:
+          name: ${{ steps.use.outputs.name }}
+          path: run/ledger.json
+          retention-days: 90
+      - name: Check the change against the rules
+        id: pack
+        run: |
+          run/bin/donagent pack --plan run/plan.json --git run/base.git --files run/files --answer run/answer.txt --output run
+          echo "change=$(<run/change.json)" >>"$GITHUB_OUTPUT"
+          echo "answer=$(jq --raw-input --slurp . run/answer.md)" >>"$GITHUB_OUTPUT"
+      - name: Match the packed blob to the verified output
+        if: fromJSON(needs.plan.outputs.plan).machine == 'tdx'
+        run: python3 -EB tool/tee/import.py run packed
+      - name: Keep the public TDX evidence for independent review
+        if: fromJSON(needs.plan.outputs.plan).machine == 'tdx'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: donagent-tdx-${{ github.run_id }}-${{ github.run_attempt }}
+          path: run/tdx.json
+          if-no-files-found: error
+      # What goes on to the other jobs and the pull request. A failure here ends the run, and nothing of it is published.
+      - name: Look for the key in the change
+        if: needs.plan.outputs.provider
+        run: printf '%s' "$KEY" | env --unset KEY run/bin/donagent guard run/change.patch run/change.json run/answer.md
+        env: *key
+      - name: Show what the agent said
+        if: failure() && steps.pack.outcome == 'failure'
+        run: printf '## Nothing to publish\n\nThe log of the agent job says why. The agent wrote:\n\n%s\n' "$(<run/answer.md)" >>"$GITHUB_STEP_SUMMARY"
+      - name: Hand over the change
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: donagent-change-${{ fromJSON(steps.pack.outputs.change).patch }}
+          path: |
+            run/change.patch
+            run/answer.md
+
+  # The change may be hostile, so this job has no secret, and the tests have no network.
+  test:
+    needs: [plan, agent]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    outputs:
+      passed: ${{ steps.test.outputs.passed }}
+      base_exit: ${{ steps.before.outputs.base_exit }}
+    steps:
+      - *source
+      - &change
+        name: Receive the change
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: donagent-change-${{ fromJSON(needs.agent.outputs.change).patch }}
+          path: got
+      - &patch
+        name: Check the change
+        run: tool/scripts/contribute/restore run got/change.patch "$HASH"
+        env:
+          HASH: ${{ fromJSON(needs.agent.outputs.change).patch }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+          CHANGE: ${{ needs.agent.outputs.change }}
+          ANSWER: ${{ needs.agent.outputs.answer }}
+      - *base
+      - name: Run the setup, with network access
+        run: tool/scripts/contribute/prepare run
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Check that the base alone fails without the TDX answer
+        id: before
+        if: fromJSON(needs.plan.outputs.plan).machine == 'tdx'
+        run: tool/scripts/contribute/try run >>"$GITHUB_OUTPUT"
+      - name: Apply the change
+        run: tool/scripts/contribute/apply run
+      - name: Run the tests, without network access
+        id: test
+        run: tool/scripts/contribute/test run >>"$GITHUB_OUTPUT"
+
+  # Signs the record. No line that an agent wrote runs here.
+  record:
+    needs: [plan, agent, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      proof: ${{ steps.sign.outputs.attestation-url }}
+    steps:
+      - *source
+      - *programs
+      - name: Check the programs
+        run: tool/scripts/contribute/restore run got/programs.tar "$HASH"
+        env:
+          HASH: ${{ needs.plan.outputs.programs }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+          CHANGE: ${{ needs.agent.outputs.change }}
+          LEDGER: ${{ needs.agent.outputs.ledger }}
+      - name: Write the record
+        id: record
+        run: tool/scripts/contribute/record run >>"$GITHUB_OUTPUT"
+        env:
+          PASSED: ${{ needs.test.outputs.passed }}
+          BASE_EXIT: ${{ needs.test.outputs.base_exit }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      # GitHub signs for public repositories only, except on its Enterprise plan.
+      - name: Have GitHub sign the record
+        id: sign
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: run/change.txt
+          predicate-type: https://github.com/ciuzhienki/donagent/contribution/v1
+          predicate-path: run/record.json
+      - name: Keep the record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: donagent-record-${{ steps.record.outputs.digest }}
+          path: run/record.json
+      - name: Stop here if the tests failed
+        if: needs.test.outputs.passed != 'true'
+        run: echo '::error::The tests failed, so nothing is published. The log of the job for tests shows why. If the change is not the reason, run that job again, which costs no tokens.' && exit 1
+
+  # No job can write to this repository. The change goes to a fork with a token for it, or this only says how the contributor gets it to the project.
+  publish:
+    needs: [plan, agent, test, record]
+    if: needs.test.outputs.passed == 'true' && (!inputs.rehearse || fromJSON(needs.plan.outputs.plan).way != 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Only the token needs the environment, and then a person can read the change before they approve.
+    environment: ${{ fromJSON(needs.plan.outputs.plan).way == 'push' && 'donagent' || '' }}
+    permissions:
+      contents: read
+    steps:
+      - *source
+      - *change
+      - *patch
+      - *base
+      - name: Apply the change
+        run: mv run/files/.git run/base.git && tool/scripts/contribute/apply run
+      - name: Show the next step
+        run: tool/scripts/contribute/publish run >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ fromJSON(needs.plan.outputs.plan).way == 'push' && secrets.fork-token || github.token }}
+          PROOF: ${{ needs.record.outputs.proof }}
+          REHEARSE: ${{ inputs.rehearse }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      - name: Hand over what the contributor sends
+        if: "!inputs.rehearse && fromJSON(needs.plan.outputs.plan).way == 'send'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: donagent-send
+          path: run/send
+          overwrite: true

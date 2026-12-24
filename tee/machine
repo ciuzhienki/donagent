@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# usage: tee/machine deploy|remove --provider gcp|phala
+# Run a reviewed tools image with an empty private directory for one lease.
+set -euo pipefail
+export -n DONAGENT_TEE_KEY PHALA_CLOUD_API_KEY GOOGLE_APPLICATION_CREDENTIALS CLOUDSDK_CONFIG
+[[ $# == 3 && ($1 == deploy || $1 == remove) && $2 == --provider && ($3 == gcp || $3 == phala) ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+stop() {
+  echo "$1" >&2
+  exit 1
+}
+[[ ${DONAGENT_TOOLS:?} =~ ^([a-z0-9][a-z0-9./_-]+@)?sha256:[a-f0-9]{64}$ ]] ||
+  stop 'Set DONAGENT_TOOLS to the reviewed image by digest.'
+state=${DONAGENT_STATE:?}
+umask 077
+if [[ $1 == deploy ]]; then
+  mkdir -p -- "$state"
+fi
+[[ -d $state && -O $state && ! -L $state ]] || stop 'Use a private state directory that you own.'
+state=$(cd -P -- "$state" && pwd -P)
+checkout=$(cd -P -- "$(dirname -- "$0")/.." && pwd -P)
+outside() {
+  [[ $1 == /* && $1 != *:* && $1 != "$checkout" && $1 != "$checkout"/* && $checkout/ != "$1/"* && $1 != / ]]
+}
+outside "$state" || stop 'Keep the lease directory outside the checkout.'
+args=(--user "$(id -u):$(id -g)" -e HOME=/tmp -v "$state:/state")
+if [[ $1 == deploy ]]; then
+  shopt -s nullglob dotglob
+  entries=("$state"/*)
+  ((${#entries[@]} == 0)) || stop 'Use an empty directory for a new lease. Keep the old one for removal.'
+  [[ ${DONAGENT_IMAGE:?} =~ ^[a-z0-9][a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] ||
+    stop 'Set DONAGENT_IMAGE to the worker image by digest.'
+  [[ ${DONAGENT_TEE_KEY:?} =~ ^[0-9a-f]{64}$ ]] ||
+    stop 'Use a fresh DONAGENT_TEE_KEY of 64 lowercase hex digits.'
+  args+=(-e DONAGENT_IMAGE -e DONAGENT_TEE_KEY)
+else
+  [[ -f $state/lease.json && ! -L $state/lease.json ]] || stop 'No lease here. Check DONAGENT_STATE and the provider inventory.'
+fi
+if [[ $3 == phala ]]; then
+  : "${PHALA_CLOUD_API_KEY:?}"
+  export PHALA_CLOUD_API_KEY
+  args+=(-e PHALA_CLOUD_API_KEY)
+else
+  : "${GCP_PROJECT:?}" "${GCP_ZONE:?}"
+  args+=(-e GCP_PROJECT -e GCP_ZONE)
+  if [[ $1 == deploy ]]; then
+    args+=(-e GCP_OS_SHA256 -e KMS_URL -e KMS_SIGNER)
+  fi
+  if [[ -n ${GOOGLE_APPLICATION_CREDENTIALS:-} ]]; then
+    file=$GOOGLE_APPLICATION_CREDENTIALS
+    [[ $file == /* && $file != *:* && -f $file && -r $file ]] || stop 'Set GOOGLE_APPLICATION_CREDENTIALS to a readable file by its absolute path.'
+    args+=(-v "$file:/auth.json:ro" -e CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=/auth.json)
+  else
+    config=$(cd -P -- "${CLOUDSDK_CONFIG:?}" && pwd -P)
+    outside "$config" && [[ $config/ != "$state/"* && $state/ != "$config/"* ]] ||
+      stop 'Use a separate directory for CLOUDSDK_CONFIG outside the checkout.'
+    args+=(-e CLOUDSDK_CONFIG=/config -v "$config:/config")
+  fi
+fi
+if [[ $1 == deploy ]]; then
+  export DONAGENT_TEE_KEY
+fi
+exec docker run --rm --cap-drop ALL --security-opt no-new-privileges "${args[@]}" "$DONAGENT_TOOLS" "$@"

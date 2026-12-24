@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# usage: scripts/adopt TAG
+# Makes the runs that people start here use the release TAG, with no more permissions than it needs, and later versions accept its records. Use it once the workflow Programs has published the release. It only changes files, for you to look at and commit.
+set -euo pipefail
+
+[[ $# == 1 && $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+cd "$(dirname "$0")/.."
+commit=$(git rev-parse --verify "refs/tags/$1^{commit}")
+git merge-base --is-ancestor "$commit" HEAD || {
+  echo "donagent: $1 is not among the commits here" >&2
+  exit 1
+}
+form=.github/workflows/donagent.yml versions=src/versions.txt
+# The form grants just what the jobs of the release ask for together. GitHub refuses to start a run that has less.
+workflow=$(git show "$commit:.github/workflows/contribute.yml")
+grants=$(awk '
+  /^    permissions:$/ { inside = 1; next }
+  !/^      [a-z-]+: (read|write)$/ { inside = 0 }
+  inside { if (!($1 in level)) names[++count] = $1; if (level[$1] != "write") level[$1] = $2 }
+  END { for (i = 1; i <= count; i++) print "      " names[i], level[names[i]] }' <<<"$workflow")
+[[ $grants ]] || {
+  echo "donagent: the workflow of $1 does not say what it may do" >&2
+  exit 1
+}
+# A repository secret is visible to the first job, which refuses it. Only the protected environment may supply the key.
+cloud='' links=''
+if grep -Fq 'tool/tee/client.py' <<<"$workflow" && grep -qx '      DONAGENT_TEE_KEY:' <<<"$workflow"; then
+  cloud=', phala, gcp'
+fi
+if grep -A1 '^      work:$' <<<"$workflow" | grep -w 'links' >/dev/null; then
+  links=' or links'
+fi
+text=$(GRANTS=$grants CLOUD=$cloud LINKS=$links awk '
+  /^        description: "Issue or pull request numbers/ { sub(/numbers( or links)?,/, "numbers" ENVIRON["LINKS"] ",") }
+  /^        options: \[usual,/ { sub(/(, phala, gcp)?\]$/, ENVIRON["CLOUD"] "]") }
+  /^      DONAGENT_TEE_KEY:/ { next }
+  /^      fork-token:/ && ENVIRON["CLOUD"] { print "      DONAGENT_TEE_KEY: ${{ secrets.DONAGENT_TEE_KEY }}" }
+  inside && /^      [a-z-]+: (read|write)$/ { next }
+  { inside = /^    permissions:$/; print }
+  inside { print ENVIRON["GRANTS"] }' "$form" |
+  sed "s|\(uses: ciuzhienki/donagent/\.github/workflows/contribute\.yml\)@.*|\1@$commit # $1|")
+echo "$text" >"$form"
+grep --quiet "^$commit " "$versions" || echo "$commit $1" >>"$versions"
+git diff --stat -- "$form" "$versions"

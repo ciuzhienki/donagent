@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# usage: scripts/intake DIRECTORY NUMBER [--read]
+# Grades the evidence behind pull request NUMBER of GITHUB_REPOSITORY, tells it in the status donagent/evidence of the last commit and in a comment, and prints the comment. A pull request without any sign of an agent gets neither, unless the rules of the branch below ask for the status. Work with a record gets the label of the policy, by which people and the board find it. It reads everything through GitHub and runs nothing from the pull request. WORKFLOW_SHA is the commit of this workflow, whose records count too, unless Donagent has withdrawn it. It grades again if the policy, the branch below, or the repeated tests change in the meantime, and gives up if Intake has a new version. With --read, it changes nothing on GitHub, and fails after the comment if the evidence is not enough. For a merge queue, NUMBER is empty, and only the commit of the queue gets a status. DIRECTORY/bin has the programs.
+set -euo pipefail
+shopt -s inherit_errexit
+
+[[ $# == 2 || ($# == 3 && $3 == --read) ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 number=$2 read=${3:-} project=$GITHUB_REPOSITORY here=$(dirname "$0")
+# A merge queue asks about a commit of its own, which has the pull request on top of those before it. Only the name of its branch has the number.
+queued=
+if [[ -z $number ]]; then
+  [[ ${GITHUB_EVENT_NAME:-} == merge_group && $GITHUB_REF =~ ^refs/heads/gh-readonly-queue/.+/pr-([0-9]+)-([0-9a-f]{40}|[0-9a-f]{64})$ ]] || {
+    echo 'donagent: this event names no pull request' >&2
+    exit 1
+  }
+  number=${BASH_REMATCH[1]} queued=$GITHUB_SHA
+fi
+proofs=$directory/proofs
+mkdir -p "$proofs"
+"$here/contribute/withdrawn" >"$directory/withdrawn.txt"
+
+gh api graphql -F "query=@$here/../queries/pull.graphql" -f "owner=${project%/*}" -f "name=${project#*/}" -F "number=$number" >"$directory/pull.json"
+# The run is in a repository of the person who has the branch. If Submit opened the pull request, the name of the branch has the number of that person.
+head=$(jq -r '.data.repository.pullRequest.headRepository.nameWithOwner // empty' "$directory/pull.json")
+head=${head:-$project} owners=("${head%%/*}")
+person=$(jq -r '.data.repository.pullRequest | select(.author.__typename == "Bot" and .author.login == "github-actions" and .isCrossRepository == false) | .headRefName | capture("^donagent/(?<id>[0-9]+)/").id // empty' "$directory/pull.json")
+[[ -z $person ]] || owners=("$(gh api "user/$person" --jq .login)" "${project%%/*}")
+visibility=$(jq -r .data.repository.visibility "$directory/pull.json")
+"$directory/bin/donagent" subjects --pull "$directory/pull.json" --output "$proofs" >"$directory/subjects.txt"
+
+"$here/proof" "$directory" "$visibility" "${owners[@]}"
+while read -r commit _; do
+  # The policy may close other paths now than at the time of the run. Without the list, the work is refused.
+  if compgen -G "$proofs/$commit.*.json" >/dev/null; then
+    gh api --paginate "repos/$project/commits/$commit?per_page=100" --jq '.files[] | .filename, (select(.status == "renamed") | .previous_filename)' >"$proofs/$commit.paths" || rm "$proofs/$commit.paths"
+  fi
+done <"$directory/subjects.txt"
+# What the change does to tests, only for people to look at.
+gh api --paginate --slurp "repos/$project/pulls/$number/files?per_page=100" | jq 'add // []' >"$proofs/files.json" || rm "$proofs/files.json"
+
+commit=$(jq -r .data.repository.pullRequest.headRefOid "$directory/pull.json")
+# Asks GitHub about each changed file. It folds away the changes of those that it takes for generated ones, and one line in a file can be enough for that.
+folded() {
+  local names
+  while read -r names; do
+    jq --null-input --arg owner "${project%/*}" --arg name "${project#*/}" --arg commit "$commit" --argjson names "$names" '($names | to_entries) as $files | {
+      query: "query($owner: String!, $name: String!, $commit: GitObjectID!\($files | map(", $f\(.key): String!") | add)) { repository(owner: $owner, name: $name) { object(oid: $commit) { ... on Commit { \($files | map("f\(.key): file(path: $f\(.key)) { path isGenerated } ") | add) } } } }",
+      variables: ({$owner, $name, $commit} + ($files | map({key: "f\(.key)", value}) | from_entries))
+    }' | gh api graphql --input - || return
+  done < <(jq --compact-output '[.[] | select(.status != "removed").filename] | range(0; length; 50) as $start | .[$start:$start + 50]' "$proofs/files.json")
+}
+folded | jq --slurp '[.[].data.repository.object[]? | select(.isGenerated).path]' >"$proofs/folded.json" || rm "$proofs/folded.json"
+branch=$(jq -r .data.repository.defaultBranchRef.name "$directory/pull.json")
+base=$(jq -r .data.repository.pullRequest.baseRefName "$directory/pull.json")
+# The rules of the default branch count. In its queue, someone before may change them, and then the new ones do.
+rules=
+[[ $base != "$branch" ]] || rules=$queued
+# Reads all that can change while this runs, and prints it for a comparison.
+facts() {
+  local main merge=
+  main=$(gh api "repos/$project/commits/$branch" --jq .sha)
+  "$here/rules" "${rules:-$main}"
+  gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml?ref=${rules:-$main}" >"$directory/donagent.toml"
+  gh api --paginate --slurp "repos/$project/commits/$commit/statuses?per_page=100" | jq 'add // []' >"$directory/statuses.json"
+  # Preflight may have repeated the tests on the last commit. Only a workflow of the project can write this status under this name.
+  jq 'map(select(.context == "donagent/tests" and .creator.login == "github-actions[bot]"))[0] // empty' "$directory/statuses.json" >"$proofs/tests.json"
+  # The result is for one merge. Without a merge, as with conflicts, it does not count.
+  if [[ -s $proofs/tests.json ]]; then
+    merge=$(GIT_DIR=$directory/merge.git "$here/merge" "$main" "$commit") || merge=
+  fi
+  if [[ $merge ]]; then echo "$merge" >"$proofs/merge.json"; else rm -f "$proofs/merge.json"; fi
+  cat "$proofs/tests.json"
+  echo "$merge"
+}
+status() { gh api --method POST "repos/$project/statuses/${queued:-$commit}" --input - --silent; }
+# Whether the status is due: it says something, someone waits for it, or it replaces another one.
+due() {
+  [[ ! $read ]] || return 1
+  [[ $(jq .news "$directory/status.json") != false ]] ||
+    [[ $(jq 'any(.context == "donagent/evidence")' "$directory/statuses.json") != false ]] ||
+    [[ $("$here/required" "$base") != false ]]
+}
+
+link=$GITHUB_SERVER_URL/$project/actions/runs/$GITHUB_RUN_ID told=
+now=$(facts)
+"$here/rules" "${rules:-$branch}" "$WORKFLOW_SHA"
+while true; do
+  "$directory/bin/donagent" verify --policy "$directory/donagent.toml" --pull "$directory/pull.json" --proofs "$proofs" --workflow "$WORKFLOW_SHA" --withdrawn "$directory/withdrawn.txt" --output "$directory"
+  if [[ $told ]] || due; then
+    jq --arg link "$link" '.status + {target_url: $link}' "$directory/status.json" | status
+    told=1
+  fi
+  # A run that began under older rules must not have the last word. If its own version is out of date, nobody knows whether the newer one was here before.
+  "$here/rules" "${rules:-$branch}" "$WORKFLOW_SHA" || {
+    [[ ! $told ]] || jq --null-input --arg link "$link" '{state: "pending", context: "donagent/evidence", description: "Intake has a new version, so start it again by hand", target_url: $link}' | status
+    exit 1
+  }
+  before=$now now=$(facts)
+  [[ $now != "$before" ]] || break
+done
+
+if [[ $read ]]; then
+  cat "$directory/comment.md"
+  [[ $(jq -r .status.state "$directory/status.json") == success ]] || {
+    echo "::error::$(jq -r .status.description "$directory/status.json"). The summary of this run says more."
+    exit 1
+  } >&2
+  exit
+fi
+# The pull request has its label and its comment from before.
+[[ -z $queued ]] || {
+  cat "$directory/comment.md"
+  exit
+}
+
+# GitHub deletes the status after some months, but not the comment, so the board reads that. Work without a record gets none.
+new=()
+if [[ $(jq .claimed "$directory/status.json") != false ]]; then
+  new=(--new)
+  label=$("$directory/bin/donagent" policy "$directory/donagent.toml" | jq -r .label)
+  gh api --method POST "repos/$project/issues/$number/labels" -f "labels[]=$label" --silent
+fi
+# GitHub deletes runs after some months, and Donagent withdraws versions with a flaw. What an earlier grade found stays readable.
+if grep --quiet --line-regexp --fixed-strings '<!-- donagent runs [] -->' "$directory/comment.md"; then
+  gh api --paginate --slurp "repos/$project/issues/$number/comments?per_page=100" |
+    jq --raw-output '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- donagent evidence -->"))) | .body][0] // ""' >"$directory/earlier.md"
+  rows=$(sed -n '/^##* Earlier evidence$/,$p' "$directory/earlier.md" | grep '^|') || rows=
+  if [[ -z $rows ]] && grep --quiet '^<!-- donagent runs \[{' "$directory/earlier.md"; then
+    rows=$(sed '/^##* Changes to tests$/,$d' "$directory/earlier.md" | grep '^|')
+  fi
+  [[ -z $rows ]] || printf '\n### Earlier evidence\n\nAn earlier check found this, which no longer counts:\n\n%s\n' "$rows" >>"$directory/comment.md"
+fi
+"$here/comment" "$number" "$directory/comment.md" "${new[@]}"
+cat "$directory/comment.md"
+"$here/duty/request" "$directory" "$number"

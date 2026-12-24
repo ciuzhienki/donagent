@@ -1,0 +1,22 @@
+query ($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    databaseId
+    nameWithOwner
+    visibility
+    defaultBranchRef { name }
+    pullRequest(number: $number) {
+      number
+      headRefOid
+      author { __typename login ... on User { databaseId } ... on Bot { databaseId } }
+      headRefName
+      baseRefName
+      isCrossRepository
+      headRepository { databaseId nameWithOwner }
+      labels(first: 100) { nodes { name } }
+      commits(first: 100) {
+        totalCount
+        nodes { commit { oid tree { oid } parents(first: 10) { nodes { oid tree { oid } } } } }
+      }
+    }
+  }
+}

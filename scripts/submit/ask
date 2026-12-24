@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# usage: scripts/submit/ask
+# Reads the comment of the event. If someone who may do so asks to submit a run with `/donagent submit https://github.com/OWNER/NAME/actions/runs/NUMBER`, it prints run=OWNER/NAME/actions/runs/NUMBER, and otherwise nothing. It needs no other program of Donagent, so that useless comments cost little.
+set -euo pipefail
+
+(($# == 0)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+event() { jq -r "$1" "$GITHUB_EVENT_PATH"; }
+wish=$(event '.comment.body | gsub("^\\s+|\\s+$"; "")')
+[[ $(event .comment.user.type) == User && $(event .issue.state) == open ]] || exit 0
+[[ $wish =~ ^/donagent\ submit\ +https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+/actions/runs/[0-9]{1,15})(/attempts/[0-9]+)?/?$ ]] || exit 0
+run=${BASH_REMATCH[1]}
+[[ ! $run =~ ^[^/]+/\.\.?/ ]] || exit 0
+blocked=$("$(dirname "$0")/../blocked" "$(event .comment.user.login)" "$(event .comment.user.id)")
+[[ $blocked == false ]] || exit 0
+echo "run=$run"

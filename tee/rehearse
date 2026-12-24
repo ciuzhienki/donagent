@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# usage: tee/rehearse
+# Run the isolation check inside the worker. Use a dummy file for the absent hardware service.
+set -euo pipefail
+
+(($# == 0)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+cd "$(dirname "$0")/.."
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/donagent-worker-XXXXXXXXXX")
+stage=''
+worker_compose() { docker compose -p "$project" -f tee/compose.yaml "$@"; }
+cleanup_worker() {
+  local status=$?
+  if [[ $stage == run ]]; then
+    worker_compose down --remove-orphans || status=1
+  fi
+  if [[ $stage ]] && ! docker image rm "$DONAGENT_IMAGE" >/dev/null; then
+    echo "Check whether the temporary image $DONAGENT_IMAGE still exists." >&2
+    ((status != 0)) || status=1
+  fi
+  rm -f "$scratch/dstack.sock" || status=1
+  rmdir "$scratch" || status=1
+  exit "$status"
+}
+trap cleanup_worker EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+project=$(basename "$scratch" | tr '[:upper:]' '[:lower:]')
+touch "$scratch/dstack.sock"
+export DONAGENT_IMAGE=donagent-worker:$project DONAGENT_TEE_KEY=dummy
+worker_compose config --quiet
+# A signal during the build can arrive just after Docker has assigned our unique tag.
+stage=build
+docker build --platform linux/amd64 -t "$DONAGENT_IMAGE" tee
+stage=run
+worker_compose run --rm --no-deps -T --entrypoint /usr/bin/python3 \
+  -v "$scratch/dstack.sock:/var/run/dstack.sock:ro" worker -B -c '
+import base64, sys
+from pathlib import Path
+sys.path.insert(0, "/opt")
+import worker
+worker.materialize([["check", True, base64.b64encode(sys.stdin.buffer.read()).decode()]], Path("/jail/work"))
+worker.require(worker.execute("bash check") == b"isolated\n")
+' <tests/rehearsal/tdx

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/restore DIRECTORY FILE HASH
+# Starts DIRECTORY with what earlier jobs found. FILE is programs.tar or change.patch from an artifact. Any other job of the run could have replaced the artifact, so FILE needs this SHA-256 hash, and nothing else that came with it is used. PLAN, CHANGE, LEDGER, and ANSWER hold JSON from the outputs of those jobs, which no other job can set.
+set -euo pipefail
+
+[[ $# == 3 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+mkdir "$1"
+sha256sum --check --quiet <<<"$3  $2"
+case ${2##*/} in
+programs.tar) tar --extract --file "$2" --directory "$1" ;;
+change.patch) cp "$2" "$1/change.patch" ;;
+*) exit 2 ;;
+esac
+printf '%s\n' "$PLAN" >"$1/plan.json"
+[[ -z ${CHANGE:-} ]] || printf '%s\n' "$CHANGE" >"$1/change.json"
+[[ -z ${LEDGER:-} ]] || printf '%s\n' "$LEDGER" >"$1/ledger.json"
+[[ -z ${ANSWER:-} ]] || printf '%s\n' "$ANSWER" >"$1/answer.json"

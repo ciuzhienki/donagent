@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# usage: scripts/duty/merge
+# Only the trusted default branch supplies this script. Never check out or run a change here.
+set -euo pipefail
+repo=repos/$GITHUB_REPOSITORY
+[[ $HEAD_SHA =~ ^[0-9a-f]{40}$ && $NUMBER =~ ^[1-9][0-9]*$ ]]
+for _ in {1..20}; do
+  ci=$(gh api "$repo/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$HEAD_SHA&per_page=100" |
+    jq -r --arg sha "$HEAD_SHA" --argjson number "$NUMBER" '
+      [.workflow_runs[] | select(.head_sha==$sha and any(.pull_requests[]; .number==$number))]
+      | max_by(.id) | .conclusion // "waiting"')
+  [[ $ci == waiting || $ci == success ]] || exit 1
+  pr=$(gh api "$repo/pulls/$NUMBER")
+  jq -e --arg head "$HEAD_SHA" --arg base "$GITHUB_SHA" --arg branch "$DEFAULT" '
+    .state=="open" and .draft==false and .head.sha==$head and .base.sha==$base and
+    .base.ref==$branch and all(.labels[]; .name!="donagent-blocked")' <<<"$pr" >/dev/null
+  if [[ $ci == success ]] && jq -e '.mergeable == true and .mergeable_state == "clean"' <<<"$pr" >/dev/null; then
+    gh api --method PUT "$repo/pulls/$NUMBER/merge" -f sha="$HEAD_SHA" -f merge_method=squash |
+      jq -e '.merged == true'
+    exit 0
+  fi
+  sleep 30
+done
+echo 'Checks or branch rules are pending. Share the command again when ready.' >&2
+exit 1

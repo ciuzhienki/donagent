@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# usage: scripts/comment NUMBER FILE [--new]
+# Replaces the comment of a workflow on issue or pull request NUMBER of GITHUB_REPOSITORY with FILE. The first line of FILE, which nobody sees on the page, tells which comment it is. If there is none yet, --new writes one.
+set -euo pipefail
+
+[[ $# == 2 || ($# == 3 && $3 == --new) ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+number=$1 file=$2 project=$GITHUB_REPOSITORY
+comment=$(gh api --paginate --slurp "repos/$project/issues/$number/comments?per_page=100" |
+  jq --arg mark "$(head -n 1 "$file")" '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith($mark))) | .id][0] // empty')
+if [[ $comment ]]; then
+  gh api --method PATCH "repos/$project/issues/comments/$comment" -F "body=@$file" --silent
+elif (($# == 3)); then
+  gh api --method POST "repos/$project/issues/$number/comments" -F "body=@$file" --silent
+fi

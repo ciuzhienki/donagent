@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/settings
+# A public run must start from the default branch and wait for a person before using a key or computing an answer. OPEN names the secrets a job can read outside the environment. Private repositories may lack required reviewers, so there the checks only warn.
+set -euo pipefail
+
+(($# == 0)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+private=$(jq -r .repository.private "$GITHUB_EVENT_PATH")
+branch=$(jq -r '.repository.default_branch // empty' "$GITHUB_EVENT_PATH")
+wrong() {
+  if [[ $private == true ]]; then
+    echo "::warning::$1"
+  else
+    local guide=https://github.com/ciuzhienki/donagent/blob/main/docs/by-hand.md#set-up-the-repository
+    echo "::error::$1 See $guide"
+    if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+      printf '## Check approval before starting\n\nNo agent or computing job started.\n\n%s\n\n[Open environment settings](https://github.com/%s/settings/environments) or [follow the setup guide](%s). Then request a new plan.\n' \
+        "$1" "$GITHUB_REPOSITORY" "$guide" >>"$GITHUB_STEP_SUMMARY"
+    fi
+    exit 1
+  fi
+}
+[[ -z ${OPEN:-} ]] || wrong "Every workflow of $GITHUB_REPOSITORY can read these secrets: $OPEN. Move them to the environment donagent, which asks you first."
+[[ $branch && $GITHUB_REF == "refs/heads/$branch" ]] || wrong "Start Donagent from the default branch of $GITHUB_REPOSITORY."
+if ! environment=$(gh api "repos/$GITHUB_REPOSITORY/environments/donagent" 2>&1); then
+  if [[ $environment == *'HTTP 404'* ]]; then
+    wrong "$GITHUB_REPOSITORY has no environment donagent, so nobody would have to approve the use of a key. Create it, and make yourself a required reviewer."
+  else
+    wrong 'GitHub does not tell how the environment donagent is protected. Check the permissions of the workflow and try again.'
+  fi
+elif ! jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and (.reviewers | length) > 0)' <<<"$environment" >/dev/null; then
+  wrong 'The environment donagent has no required reviewer. Make yourself one so you can check the plan first.'
+elif ! jq -e '.deployment_branch_policy | .custom_branch_policies == true or .protected_branches == true' <<<"$environment" >/dev/null; then
+  wrong 'Workflows on any branch can ask for the environment donagent. Allow only the default branch.'
+fi

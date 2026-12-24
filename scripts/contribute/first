@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/first DIRECTORY PROJECT COMMIT
+# Writes first rules for PROJECT, from the names of its files at COMMIT, to DIRECTORY/donagent.toml, and prints them with a link that keeps them in this repository. A run uses them if neither the project nor the contributor has any. This fails if Donagent knows none for a project of this kind. When GitHub is busy, it can ask for a login even for a public project, and then gets GH_TOKEN.
+set -euo pipefail
+
+[[ $# == 3 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 project=$2 commit=$3 preflight=$(dirname "$0")/../preflight
+
+# No setting of this machine names a command for the files of a stranger.
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+# A project on GitHub can use either hash, and so can Git by default.
+formats=([40]=sha1 [64]=sha256)
+git -c init.defaultBranch=main init --quiet --object-format="${formats[${#commit}]}" "$directory/files"
+git -C "$directory/files" -c credential.helper='!gh auth git-credential' fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$project.git" "$commit"
+git -C "$directory/files" checkout --quiet FETCH_HEAD
+"$preflight/suggest" "$directory"
+"$preflight/offer" "$directory" "$project"

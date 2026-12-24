@@ -1,0 +1,79 @@
+# Copy just this file to a repository for runs. Keep secrets in the `donagent` environment. For help, see https://github.com/ciuzhienki/donagent/blob/main/docs/contributors.md
+name: Donagent
+run-name: ${{ inputs.agent }} with ${{ inputs.model }}${{ inputs.work && format(' on {0}', inputs.work) || '' }}${{ inputs.project && format(' of {0}', inputs.project) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "Project to help, such as owner/name. Give your fork for a push there. Leave empty for this project or its parent."
+        type: string
+      work:
+        description: "Issue or pull request numbers, such as 12 or 12 34. Leave empty to find work, yours first."
+        type: string
+      agent:
+        description: Choose agy for Gemini, claude for Claude, codex for OpenAI, or compute for a job without a model.
+        type: choice
+        options: [agy, claude, codex, compute]
+      provider:
+        description: "For compute, use usual for GitHub or a branch. Only choose phala or gcp with a prepared dstack worker."
+        type: choice
+        options: [usual, openrouter, claude-subscription, phala, gcp]
+      model:
+        description: "Public model name or, for compute, job name from the policy. Never put a key here."
+        type: string
+        required: true
+      answer:
+        description: "For compute only. Leave empty for GitHub or dstack. Otherwise enter the answer branch."
+        type: string
+      effort:
+        description: Choose high unless the project allows other levels.
+        type: choice
+        options: [high, medium, low]
+        default: high
+      tokens:
+        description: Token limit for this run with a model.
+        type: number
+        default: 1000000
+      daily-tokens:
+        description: Token limit across runs in this repository for the day in UTC.
+        type: number
+        default: 3000000
+      keep:
+        description: "For claude-subscription only. Percent of each limit to keep in reserve."
+        type: number
+        default: 5
+
+permissions: {}
+
+jobs:
+  contribute:
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: read
+      actions: read
+      id-token: write
+      attestations: write
+    # With a path instead, GitHub would name the fork as the signer, whose signature does not count. The policy lists the same commit.
+    uses: ciuzhienki/donagent/.github/workflows/contribute.yml@8b60e35ae32573151cc7d62484af54e674739b68
+    with:
+      project: ${{ inputs.project }}
+      work: ${{ inputs.work }}
+      agent: ${{ inputs.agent }}
+      provider: ${{ inputs.provider != 'usual' && inputs.provider || '' }}
+      model: ${{ inputs.model }}
+      answer: ${{ inputs.answer }}
+      effort: ${{ inputs.effort }}
+      # The form gives numbers as text, which the workflow does not take for one.
+      tokens: ${{ fromJSON(inputs.tokens) }}
+      daily-tokens: ${{ fromJSON(inputs.daily-tokens) }}
+      keep: ${{ fromJSON(inputs.keep) }}
+    secrets:
+      DONAGENT_TEE_KEY: ${{ secrets.DONAGENT_TEE_KEY }}
+      gemini: ${{ secrets.DONAGENT_GEMINI_KEY }}
+      anthropic: ${{ secrets.DONAGENT_ANTHROPIC_KEY }}
+      claude-subscription: ${{ secrets.DONAGENT_CLAUDE_TOKEN }}
+      openai: ${{ secrets.DONAGENT_OPENAI_KEY }}
+      openrouter: ${{ secrets.DONAGENT_OPENROUTER_KEY }}
+      fork-token: ${{ secrets.DONAGENT_FORK_TOKEN }}

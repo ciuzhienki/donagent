@@ -1,0 +1,66 @@
+# Sign a personal review of another project. Only the signing job can write an attestation.
+name: Signed review
+run-name: ${{ inputs.task }}${{ inputs.number && format(' at {0}', inputs.number) || '' }}${{ inputs.project && format(' of {0} with {1} ({2})', inputs.project, inputs.model, inputs.effort) || '' }}${{ inputs.provider == 'claude-subscription' && format(' (reserve {0}%)', inputs.keep) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: Percent of each Claude subscription limit to leave in reserve (0 to 99)
+        type: number
+        default: 50
+      project:
+        description: Public owner/name using the same pinned Merge workflow
+        required: true
+        type: string
+      effort:
+        type: choice
+        options: [high]
+        default: high
+      task:
+        type: choice
+        options: [review]
+        default: review
+      number:
+        description: The open pull request number
+        required: true
+        type: string
+      agent:
+        type: choice
+        options: [claude, agy, codex]
+        default: codex
+      model:
+        description: The name of the model at the provider
+        type: string
+      provider:
+        description: usual is the API of the maker of the agent
+        type: choice
+        options: [usual, openrouter, claude-subscription]
+        default: openrouter
+
+permissions: {}
+
+jobs:
+  certify:
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+    uses: ciuzhienki/donagent/.github/workflows/certify.yml@8b60e35ae32573151cc7d62484af54e674739b68
+    with:
+      project: ${{ inputs.project }}
+      effort: ${{ inputs.effort }}
+      keep: ${{ fromJSON(inputs.keep) }}
+      task: ${{ inputs.task }}
+      number: ${{ inputs.number }}
+      agent: ${{ inputs.agent }}
+      model: ${{ inputs.model }}
+      provider: ${{ inputs.provider != 'usual' && inputs.provider || '' }}
+    secrets:
+      gemini: ${{ secrets.DONAGENT_GEMINI_KEY }}
+      anthropic: ${{ secrets.DONAGENT_ANTHROPIC_KEY }}
+      claude-subscription: ${{ secrets.DONAGENT_CLAUDE_TOKEN }}
+      openai: ${{ secrets.DONAGENT_OPENAI_KEY }}
+      openrouter: ${{ secrets.DONAGENT_OPENROUTER_KEY }}

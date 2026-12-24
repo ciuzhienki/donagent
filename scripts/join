@@ -1,0 +1,398 @@
+#!/usr/bin/env bash
+# usage: join [--dry-run] [--review|--certify|--revise] [--effort low|medium|high] [--keep PERCENT] LINK [REPOSITORY]
+# usage: join PROVIDER [REPOSITORY]
+# Start with the link of an issue or pull request. With a provider alone, only set up the repository. GitHub CLI asks for any missing key. This script never needs the key.
+set -euo pipefail
+
+usage() {
+  sed -n 's/^# usage: /usage: /p' "$0"
+  echo '  Give an issue link or owner/name#12 to work on an issue.
+  With --dry-run, preview your choices offline. Without it, confirm before setup and a run.
+  A pull request link starts a fresh read-only review by default (--review).
+  Use --certify for a public signed review that can allow an automatic merge.
+  For reviews with a Claude subscription, --keep reserves 0 to 99 percent (default 50).
+  Effort defaults to high. Other levels need project approval.
+  Use --revise only to make changes on your own pull request.
+  To set up the repository alone, give a provider instead of a link.
+  Choose gemini, anthropic, claude-subscription, openai or openrouter for an agent.
+  Choose compute for GitHub or a branch. Choose phala for a prepared dstack worker.
+  The experimental gcp option also needs a prepared worker. No model key is needed.
+  Use a public repository of your own. Keep forks separate. The default is donagent-runs.
+
+  bash join --dry-run https://github.com/owner/name/issues/12
+  bash join owner/name#12
+  bash join gemini
+  bash join compute'
+}
+stop() {
+  echo "$*" >&2
+  exit 1
+}
+invalid() {
+  usage >&2
+  exit 2
+}
+ask() {
+  printf '%s ' "$1" >&2
+  read -r reply || stop 'No answer. Nothing has changed.'
+  [[ -t 0 ]] || printf '\n' >&2
+}
+# These names will be public, including in the name of the run. Never repeat a misplaced key.
+public() {
+  case $1 in
+  sk-* | AIza* | AQ.* | gh[oprsu]_* | github_pat_*) stop 'This looks like a key. Only enter keys at the secret prompt of GitHub CLI.' ;;
+  esac
+}
+budget() {
+  ask "$1 [$2]"
+  reply=${reply:-$2}
+  [[ $reply =~ ^[1-9][0-9]{4,14}$ && $reply -ge 20000 ]] || stop 'Enter a whole number of at least 20000 tokens, without commas.'
+}
+if [[ $# == 1 && ($1 == --help || $1 == -h) ]]; then
+  usage
+  exit 0
+fi
+preview=false review=false revise=false certify=false effort='' reserve=''
+while [[ ${1:-} == --* ]]; do
+  case $1 in
+  --dry-run) preview=true ;;
+  --review) review=true ;;
+  --certify) review=true certify=true ;;
+  --revise) revise=true ;;
+  --keep)
+    shift
+    [[ ${1:-} =~ ^(0|[1-9][0-9]?)$ ]] || invalid
+    reserve=$1
+    ;;
+  --effort)
+    shift
+    [[ ${1:-} =~ ^(low|medium|high)$ ]] || invalid
+    effort=$1
+    ;;
+  *) invalid ;;
+  esac
+  shift
+done
+name=${2-donagent-runs}
+if [[ $# != 1 && $# != 2 || ! $name =~ ^[A-Za-z0-9._-]{1,100}$ || $name == . || $name == .. ]]; then
+  invalid
+fi
+public "$name"
+project='' kind='' choice=$1
+link='^https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/(issues|pull)/([1-9][0-9]{0,9})/?([?#][^[:space:]]*)?$'
+short='^([A-Za-z0-9-]+/[A-Za-z0-9._-]+)#([1-9][0-9]{0,9})$'
+if [[ $1 =~ $link ]]; then
+  project=${BASH_REMATCH[1]} kind=${BASH_REMATCH[2]} number=${BASH_REMATCH[3]}
+elif [[ $1 =~ $short ]]; then
+  project=${BASH_REMATCH[1]} kind='' number=${BASH_REMATCH[2]}
+elif [[ $preview == true || $review == true || $revise == true || $effort ]]; then
+  invalid
+fi
+if [[ $revise == true ]]; then
+  [[ $review == false && $kind == pull ]] || stop 'Give --revise the full link of your own pull request.'
+elif [[ $kind == pull ]]; then
+  review=true
+fi
+[[ $review == false || $kind == pull ]] || stop 'Give --review the full link of a pull request.'
+if [[ $project ]]; then
+  [[ ! $project =~ /\.\.?$ ]] || invalid
+  echo "Work on $project#$number
+Check labels, models, and jobs in https://github.com/$project/blob/HEAD/.github/donagent.toml if the project has that file.
+
+Choose what to lend. These choices are public. Never enter a key here.
+  1  Gemini API              4  OpenAI API
+  2  Anthropic API           5  OpenRouter
+  3  Claude subscription     6  GitHub or an answer branch
+  7  Phala dstack worker     8  GCP dstack worker (experimental)"
+  ask 'Your choice (1 to 8)'
+  case $reply in
+  1 | gemini) choice=gemini ;;
+  2 | anthropic) choice=anthropic ;;
+  3 | claude-subscription) choice=claude-subscription ;;
+  4 | openai) choice=openai ;;
+  5 | openrouter) choice=openrouter ;;
+  6 | compute) choice=compute ;;
+  7 | phala) choice=phala ;;
+  8 | gcp) choice=gcp ;;
+  *) stop 'Choose a number from 1 to 8.' ;;
+  esac
+fi
+provider=usual model=MODEL
+case $choice in
+gemini) secret=DONAGENT_GEMINI_KEY agent=agy ;;
+anthropic) secret=DONAGENT_ANTHROPIC_KEY agent=claude ;;
+claude-subscription) secret=DONAGENT_CLAUDE_TOKEN agent=claude provider=$choice ;;
+openai) secret=DONAGENT_OPENAI_KEY agent=codex ;;
+openrouter) secret=DONAGENT_OPENROUTER_KEY agent=codex provider=$choice ;;
+compute) secret='' agent=compute model=JOB ;;
+phala | gcp) secret=DONAGENT_TEE_KEY agent=compute model=JOB provider=$choice ;;
+*) invalid ;;
+esac
+
+[[ ! $reserve || ($review == true && $choice == claude-subscription) ]] || stop 'Use --keep only for a Claude subscription review.'
+# A measured worker requires an explicit provider. Never fall back to a GitHub job.
+if [[ $project ]]; then
+  route='If the project has submit = true, follow the comment in the summary. Otherwise follow the branch or send instructions.'
+  if [[ $agent == compute ]]; then
+    [[ ! $effort ]] || stop 'Choose effort only with a model.'
+    [[ $kind != pull ]] || stop 'Choose an issue for a computing job.'
+    ask 'Job name from [jobs.NAME] in the project rules'
+    public "$reply"
+    [[ $reply =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || stop 'Use the job name alone, in lower case.'
+    model=$reply
+    if [[ $provider == phala || $provider == gcp ]]; then
+      fields=(-f 'answer=')
+      summary="Job $model on a measured $provider worker. Public inputs and output. No model tokens."
+      route="Check the approved measurements and costs. This requests a plan only. Prepare the worker and set DONAGENT_TEE_HOST before approval. Remove the worker after use."
+    else
+      ask 'Branch of your fork with an answer [Enter to compute on GitHub]'
+      public "$reply"
+      [[ ! $reply || ($reply =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $reply != *..* && $reply != */ && $reply != *//* &&
+        $reply != *. && $reply != */.* && ! $reply =~ \.lock(/|$)) ]] ||
+        stop 'Enter the branch name alone, or leave it empty.'
+      fields=(-f "answer=$reply")
+      summary="Job $model on GitHub. No model key or tokens."
+      if [[ $reply ]]; then
+        summary="Job $model with the answer from your fork, branch $reply. No model key or tokens."
+        route='For an answer from a branch, follow the fork or send instructions in your run summary.'
+      fi
+    fi
+  else
+    echo 'Your provider may charge for this work. Set a spending limit there as well.'
+    ask "Model name at $choice for $agent"
+    public "$reply"
+    [[ $reply =~ ^[a-zA-Z0-9][a-zA-Z0-9._/:-]{0,79}$ && ! $reply =~ :[Oo][Nn][Ll][Ii][Nn][Ee](:|$) ]] ||
+      stop 'Enter the model name alone. Models with :online cannot be used.'
+    model=$reply
+    if [[ $review == true ]]; then
+      fields=(-f task=review -f "number=$number")
+      summary="Review with $agent and $model via $choice. Up to 200000 tokens and 30 minutes."
+      if [[ $choice == claude-subscription ]]; then
+        summary="$summary Keep ${reserve:-50}% of each subscription limit in reserve."
+        [[ ! $reserve ]] || fields+=(-f "keep=$reserve")
+      fi
+      route='A new session reads the change. Read the advice in the summary. No push, approval or comment.'
+      if [[ $certify == true ]]; then
+        [[ ${effort:-high} == high ]] || stop 'A signed review requires high effort.'
+        route='A separate job signs the result publicly. Sharing a clean result on the pull request may trigger a merge.'
+      fi
+    else
+      budget 'Token limit for this run' 1000000
+      tokens=$reply
+      budget 'Token limit for all runs in this repository today (UTC)' 3000000
+      daily=$reply
+      fields=(-f "tokens=$tokens" -f "daily-tokens=$daily")
+      summary="$agent with $model via $choice. Up to $tokens tokens this run and $daily for the day."
+      if [[ $provider == claude-subscription ]]; then
+        ask 'Percent of each subscription limit to keep [5]'
+        keep=${reply:-5}
+        [[ $keep =~ ^(0|[1-9][0-9]?)$ ]] || stop 'Enter a whole percent from 0 to 99.'
+        fields+=(-f "keep=$keep")
+        summary="$summary Stop when $keep% remains."
+      fi
+      [[ $kind == pull ]] || echo 'If you still need to claim this issue, comment /donagent take on the issue and wait for its reply first.'
+    fi
+    effort=${effort:-high}
+    fields+=(-f "effort=$effort")
+    summary="$summary Effort: $effort."
+    [[ $effort == high ]] || echo "Check that the project lists $effort in efforts. The default policy accepts only high."
+  fi
+  echo "
+Your request for $project#$number
+$summary
+Check the details before you approve.
+$route"
+  [[ $review == true ]] || echo 'Older workflows need a fork and a token where they cannot submit. See https://github.com/ciuzhienki/donagent/blob/main/docs/contributors.md#publish-the-change'
+  if [[ $preview == true ]]; then
+    echo "Offline preview only. No contact with GitHub. The run will check whether the work is available.
+To use the public repository $name in your account, repeat your choices with this command."
+    work="$project#$number"
+    [[ ! $kind ]] || work="https://github.com/$project/$kind/$number"
+    printf '  bash %q' "$0"
+    if [[ $certify == true ]]; then
+      printf ' --certify'
+    elif [[ $review == true ]]; then
+      printf ' --review'
+    fi
+    [[ $revise == false ]] || printf ' --revise'
+    [[ ! $effort ]] || printf ' --effort %s' "$effort"
+    [[ ! $reserve ]] || printf ' --keep %s' "$reserve"
+    printf ' %q' "$work"
+    [[ $# == 1 ]] || printf ' %q' "$name"
+    printf '\n'
+    exit 0
+  fi
+fi
+
+# Only a missing item allows us to create one. A failed lookup leaves existing settings alone.
+lookup() {
+  local value
+  if value=$(gh api "$1" --jq "$2" 2>&1); then
+    [[ $value ]] || stop "GitHub returned no details for $1. Try again."
+    printf '%s\n' "$value"
+  elif [[ $value != *'HTTP 404'* ]]; then
+    stop "Could not read $1. Check your GitHub CLI permissions and try again."
+  fi
+}
+agree() {
+  local answer=
+  read -r -p "$1 [y/N] " answer || return 1
+  [[ $answer == [yY] || $answer == [yY][eE][sS] ]]
+}
+
+command -v gh >/dev/null || stop 'Install GitHub CLI from https://cli.github.com and run gh auth login first.'
+export GH_HOST=github.com
+me=$(gh api user --jq '"\(.login) \(.id)"')
+read -r login id <<<"$me"
+[[ $login =~ ^[A-Za-z0-9_-]+$ && $id =~ ^[1-9][0-9]*$ ]] || stop 'GitHub did not confirm your account.'
+repository=$login/$name workflow=.github/workflows/donagent.yml
+if [[ $review == true ]]; then
+  workflow=.github/workflows/review.yml
+  [[ $certify == false ]] || workflow=.github/workflows/signed-review.yml
+fi
+if [[ $project ]]; then
+  # The public run would reveal the project and the work. Check the destination before creating anything.
+  target=$(gh api "repos/$project" --jq 'select(.visibility == "public" and .archived == false) | "\(.full_name) \(.owner.id) \(.fork)"')
+  read -r actual owner fork <<<"$target"
+  shopt -s nocasematch
+  [[ $actual == "$project" ]] || stop 'Use the current name of a public, active project.'
+  [[ $owner != "$id" || $fork == false ]] || stop 'Use the link of the issue or pull request in the original project, outside your fork.'
+  url=$(gh api "repos/$project/issues/$number" --jq 'select(.state == "open") | .html_url')
+  [[ $url == "https://github.com/$project/issues/$number" || $url == "https://github.com/$project/pull/$number" ]] ||
+    stop 'Check that the issue or pull request is open and still in this project.'
+  [[ ! $kind || $url == "https://github.com/$project/$kind/$number" ]] || stop 'Use the link to the work as it appears on GitHub.'
+  [[ $kind || $url != */pull/* ]] || stop 'For a review, use the full pull request link.'
+  [[ $agent != compute || $url != */pull/* ]] || stop 'Choose an issue for a computing job.'
+  shopt -u nocasematch
+  echo "GitHub will show this run publicly in $repository. Only use a repository you control."
+  [[ ! $secret ]] || echo "GitHub CLI will ask for $secret only if it is missing from the donagent environment."
+  agree "Set up $repository if needed and request a plan for $url?" || stop 'Nothing has changed.'
+fi
+echo "1. Set up the public repository $repository on GitHub."
+about() { lookup "repos/$repository" '"\(.full_name) \(.owner.id) \(.private) \(.fork) \(.archived) \(.default_branch)"'; }
+facts=$(about)
+if [[ ! $facts ]]; then
+  gh repo create "$repository" --public --add-readme --description 'My Donagent runs'
+  facts=$(about)
+fi
+read -r actual owner private fork archived branch <<<"$facts"
+shopt -s nocasematch
+[[ $owner == "$id" && $actual == "$repository" ]] || stop "GitHub did not confirm that $repository is yours. Check the repository name."
+shopt -u nocasematch
+[[ $fork == false ]] || stop "Keep Actions and secrets out of forks. Choose a separate repository for runs."
+[[ $private == false && $archived == false && $branch && $branch != null ]] || stop "Choose an active public repository with a default branch. GitHub signs the runs of public repositories."
+
+echo "2. Check who can approve runs and which branch can start them."
+environment=repos/$repository/environments/donagent
+review() {
+  lookup "$environment" '.deployment_branch_policy.custom_branch_policies == true and .deployment_branch_policy.protected_branches == false and any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length) > 0)'
+}
+asks=$(review)
+if [[ ! $asks ]]; then
+  gh api --method PUT "$environment" --silent --input - <<<"{\"reviewers\": [{\"type\": \"User\", \"id\": $id}], \"deployment_branch_policy\": {\"protected_branches\": false, \"custom_branch_policies\": true}}"
+  asks=$(review)
+fi
+fix="In $repository, open Settings > Environments > donagent. Require a reviewer and allow only the default branch. Then run join again."
+[[ $asks == true ]] || stop "$fix"
+# Read the name as data. A tag with the same name does not count.
+rules() {
+  gh api "$environment/deployment-branch-policies" --jq '
+    if .total_count == 0 and .branch_policies == [] then "none"
+    elif .total_count == 1 and (.branch_policies | length) == 1 and .branch_policies[0].type == "branch"
+    then "branch:" + .branch_policies[0].name else "other" end'
+}
+allowed=$(rules)
+if [[ $allowed == none ]]; then
+  gh api --method POST "$environment/deployment-branch-policies" --silent -f "name=$branch" -f type=branch
+  allowed=$(rules)
+fi
+[[ $allowed == "branch:$branch" ]] || stop "$fix"
+
+echo "3. Check the workflow in $repository."
+# Compare the bytes. The two repositories may use different Git hashes.
+form() {
+  local value
+  value=$(lookup "repos/$1/contents/$workflow" 'select(.type == "file" and .encoding == "base64") | "\(.sha) \(.content | gsub("\n"; ""))"') || return 1
+  [[ ! $value || $value =~ ^[0-9a-f]{40}([0-9a-f]{24})?[[:space:]][a-zA-Z0-9+/]+={0,2}$ ]] || stop 'GitHub did not return the workflow. Try again.'
+  printf '%s\n' "$value"
+}
+if [[ $review == true ]]; then
+  # Copy the read-only form and pin its call to the same commit.
+  upstream=ciuzhienki/donagent
+  version=main
+  # External projects run Merge at the reusable workflow revision.
+  if [[ $certify == true && $project != "$upstream" ]]; then
+    version=chore/pinned-workflow
+  fi
+  pin=$(gh api "repos/$upstream/commits/$version" --jq .sha)
+  [[ $pin =~ ^[a-f0-9]{40}$ ]] || stop 'No review version to check.'
+  template=$(gh api "repos/$upstream/contents/.github/workflows/duty.yml?ref=$pin" --jq '.content | gsub("\n"; "") | @base64d' |
+    sed "s|uses: [.]/.github/workflows/advise.yml|uses: $upstream/.github/workflows/advise.yml@$pin|")
+  [[ $template == *"uses: $upstream/.github/workflows/advise.yml@$pin"* && $template == *'      project:'* ]] ||
+    stop 'This version has no form for a review from another repository.'
+  if [[ $certify == true ]]; then
+    template=$(printf '%s\n' "$template" | sed -e "s|/advise.yml@$pin|/certify.yml@$pin|" -e '/^      pull-requests: read$/a\
+      id-token: write\
+      attestations: write
+')
+    [[ $template == *"/certify.yml@$pin"* && $template == *'attestations: write'* ]] || stop 'No signing workflow available.'
+  fi
+  text=$(printf '%s\n' "$template" | base64 | tr -d '\r\n')
+  echo "Review the form and the code at https://github.com/$upstream/tree/$pin before approving the run."
+else
+  source=$(form ciuzhienki/donagent)
+  [[ $source ]] || stop 'Could not get the Donagent workflow. Try again.'
+  text=${source#* }
+fi
+installed=$(form "$repository")
+read -r there current <<<"$installed"
+if [[ ! $there ]] || { [[ $current != "$text" ]] && agree "The workflow in $repository differs from the newest one. Replace it?"; }; then
+  gh api --method PUT "repos/$repository/contents/$workflow" --silent -f message='Get the newest Donagent' -f "content=$text" ${there:+-f "sha=$there"} ||
+    stop 'GitHub CLI may need permission to add workflows. Run gh auth refresh --scopes workflow and try again.'
+  installed=$(form "$repository")
+  [[ ${installed#* } == "$text" ]] || stop "GitHub did not confirm the new workflow in $repository. Check it before running join again."
+elif [[ $current != "$text" ]]; then
+  echo "Keeping your own workflow. Read $workflow before approving a run."
+  [[ ! $project ]] || stop 'No run started. Start your own workflow by hand after you check it.'
+fi
+
+if [[ $secret ]]; then
+  echo "4. Keep $secret in the donagent environment. Only enter it when GitHub CLI asks."
+  match="any(.[]; .name == \"$secret\")"
+  open=$(gh secret list --repo "$repository" --json name --jq "$match")
+  [[ $open == false ]] || stop "Check the repository secrets of $repository. Remove any copy of $secret there before you run join again."
+  found=$(gh secret list --env donagent --repo "$repository" --json name --jq "$match")
+  [[ $found == true || $found == false ]] || stop 'GitHub did not confirm the environment secrets. Try again.'
+  if [[ $found == false ]] || { [[ ! $project ]] && agree "$repository has $secret already. Replace it?"; }; then
+    gh secret set "$secret" --env donagent --repo "$repository"
+  fi
+elif [[ ! $project ]]; then
+  echo "No model key needed. Use the job name from .github/donagent.toml as JOB. Leave answer empty to compute on GitHub or enter a branch of your fork."
+fi
+
+if [[ $project ]]; then
+  file=${workflow##*/}
+  page=https://github.com/$repository/actions/workflows/$file
+  if [[ $review == false ]]; then
+    approval="Read the plan for $project#$number and approve the donagent environment only if it matches."
+    fields=(-f "work=$number" -f "agent=$agent" -f "provider=$provider" -f "model=$model" "${fields[@]}")
+  else
+    approval="Check the workflow and the review of $project#$number with $model before approving the donagent environment. Duty checks the project rules after approval."
+    fields+=(-f "agent=$agent" -f "provider=$provider" -f "model=$model")
+  fi
+  gh workflow run "$file" --repo "$repository" --ref "$branch" \
+    -f "project=$project" "${fields[@]}" ||
+    stop "GitHub did not confirm the request. Check $page before you try again."
+  echo "Open your run at $page
+$approval
+$route"
+  exit 0
+fi
+
+echo "
+Start a run at https://github.com/$repository/actions/workflows/donagent.yml or replace the uppercase words in this command.
+
+  gh workflow run donagent.yml --repo $repository -f project=OWNER/NAME -f work=NUMBER -f agent=$agent -f provider=$provider -f model=$model -f effort=high
+
+Use the issue or pull request number for NUMBER. Check how the project accepts changes before you start.
+Read the plan and approve only a run you started. When the checks pass, follow the summary to publish your change."

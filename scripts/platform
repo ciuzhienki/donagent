@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# usage: scripts/platform [--check-source ARCHITECTURE | --source ARCHITECTURE]
+# A report from a trusted machine names its source files. Only its owner can vouch for the execution.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# The worker receives an archive. The verifier has a new Git commit with the answer. Compare the paths, modes, and file IDs in their indexes, ignoring only the queue and this report.
+source_id() {
+  local paths=(. ":(exclude)docs/platforms/$1.txt" ':(exclude).github/donagent-queue.json')
+  git diff --quiet -- "${paths[@]}" || {
+    echo 'The files differ from the Git index.' >&2
+    return 1
+  }
+  git ls-files --stage -z -- "${paths[@]}" | sha256sum | cut -d ' ' -f 1
+}
+
+if [[ $# == 2 && $2 =~ ^[a-z0-9_]+$ ]]; then
+  case $1 in
+  --source)
+    source_id "$2"
+    exit
+    ;;
+  --check-source | --check)
+    file=docs/platforms/$2.txt
+    [[ -f $file && ! -L $file ]] || exit 1
+    source=$(source_id "$2")
+    pattern="^architecture: $2
+system: Linux [0-9A-Za-z.+_-]+
+compiler: rustc [0-9.]+ \([0-9a-f]+ [0-9-]+\)
+commit: [0-9a-f]{40}
+source: $source
+tests: [1-9][0-9]* passed, 0 failed\$"
+    [[ $(<"$file") =~ $pattern ]] || {
+      echo "$file must report passing tests for these source files. Run the job again on the requested revision." >&2
+      exit 1
+    }
+    echo 'The source matches. The machine owner vouches for the test result.'
+    exit
+    ;;
+  esac
+fi
+(($# == 0)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+[[ -z $(git status --porcelain) ]] || {
+  echo 'Use a clean checkout so the result names the files under test.' >&2
+  exit 1
+}
+architecture=$(uname -m)
+source=$(source_id "$architecture")
+commit=$(git rev-parse HEAD)
+log=$(cargo test --workspace --locked 2>&1) || {
+  echo "$log" >&2
+  exit 1
+}
+passed=$(sed -n 's/^test result: ok\. \([0-9]*\) passed; 0 failed.*/\1/p' <<<"$log" | awk '{ sum += $1 } END { print sum + 0 }')
+((passed > 0))
+mkdir -p docs/platforms
+cat >"docs/platforms/$architecture.txt" <<EOF_REPORT
+architecture: $architecture
+system: $(uname -sr)
+compiler: $(rustc --version)
+commit: $commit
+source: $source
+tests: $passed passed, 0 failed
+EOF_REPORT

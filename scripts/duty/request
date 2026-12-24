@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# usage: scripts/duty/request DIRECTORY NUMBER
+# Invite a contributor to review the current version with their own quota. This job has no model key.
+set -euo pipefail
+directory=$1 number=$2 project=$GITHUB_REPOSITORY
+policy=$directory/policy.json
+"$directory/bin/donagent" policy "$directory/donagent.toml" >"$policy"
+jq -e '.duty.request_review' "$policy" >/dev/null || exit 0
+jq -e '.data.repository | .visibility == "PUBLIC" and .pullRequest.baseRefName == .defaultBranchRef.name' "$directory/pull.json" >/dev/null || exit 0
+head=$(jq -er .sha "$directory/status.json")
+[[ $head =~ ^[0-9a-f]{40}$ ]] || exit 1
+route='Direct pull request'
+if jq -e .submitted "$directory/status.json" >/dev/null; then route='Donagent Submit'; fi
+if jq -e .eligible "$directory/status.json" >/dev/null; then
+  command=--certify
+  next='Read the result before sharing the signed review command from the summary. A clean review can trigger a merge once checks pass.'
+else
+  command=--review
+  next='Share findings on this pull request. A maintainer decides whether to merge.'
+fi
+if ! jq -e '.status.state == "success"' "$directory/status.json" >/dev/null; then
+  next='Resolve the evidence check before spending quota.'
+  command=
+fi
+{
+  printf '<!-- donagent independent review -->\n**%s** · commit %s\n\n' "$route" "$head"
+  if [[ $command ]]; then
+    printf 'Please review this change in a fresh session with your own quota. Use [the latest join](https://github.com/ciuzhienki/donagent/blob/main/docs/automation.md) and an allowed review model. Approve only after checking the run.\n\n'
+    printf '    bash join %s --effort high https://github.com/%s/pull/%s\n\n' "$command" "$project" "$number"
+  fi
+  printf '%s\n' "$next"
+} >"$directory/request.md"
+"$(dirname "$0")/../comment" "$number" "$directory/request.md" --new

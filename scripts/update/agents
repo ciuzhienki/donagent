@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# usage: scripts/update/agents [--check]
+# Moves each agent to the newest version that its maker gives to everyone, by writing the version, the address, and the checksum to agents/releases.toml. It never goes back to an older version, and changes nothing if one of them cannot be checked. With --check, it only tells which agents are out of date, and fails if there are any. Run the rehearsal after it, since a new version may send what the proxy does not know. Needs curl, gh, and jq.
+set -euo pipefail
+shopt -s inherit_errexit
+
+[[ $# == 0 || ($# == 1 && $1 == --check) ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+cd "$(git rev-parse --show-toplevel)"
+check=${1:-} releases=agents/releases.toml
+# The installer of agy asks here. Claude Code also has a channel with the versions of today, while this one waits for a week and leaves out those with severe problems.
+agy=https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json
+claude=https://downloads.claude.ai/claude-code-releases
+directory=$(mktemp -d)
+trap 'rm -rf "$directory"' EXIT
+cp "$releases" "$directory/new.toml"
+
+fail() {
+  echo "donagent: $1" >&2
+  exit 1
+}
+get() { curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 300 "$@"; }
+# Prints the value of a key in a table of the file.
+value() { awk -v table="[$1]" -v key="$2" '/^\[/ { here = $0 == table } here && $1 == key { gsub(/^[^"]*"|"$/, ""); print; exit }' "$releases"; }
+# Changes a table, and nothing else. The new address has to begin like the one before, so that nobody has to notice another host.
+change() {
+  local table=$1 url=$2 sum=$3 before
+  before=$(value "$table" url)
+  [[ $url =~ ^https://[A-Za-z0-9./_-]+$ && ${url%%"$version"*} == "${before%%"$old"*}" ]] || fail "the program of $table has moved to $url"
+  [[ $sum =~ ^[0-9a-f]{64}$ ]] || fail "the maker of $table tells no checksum"
+  awk -v table="[$table]" -v version="$version" -v url="$url" -v sum="$sum" '
+    /^\[/ { here = $0 == table }
+    here && /^version = / { $0 = "version = \"" version "\"" }
+    here && /^url = / { $0 = "url = \"" url "\"" }
+    here && /^sha256 = / { $0 = "sha256 = \"" sum "\"" }
+    { print }' "$directory/new.toml" >"$directory/next.toml"
+  mv "$directory/next.toml" "$directory/new.toml"
+}
+
+behind=
+for agent in agy claude codex; do
+  case $agent in
+  agy)
+    get "$agy" >"$directory/facts.json"
+    version=$(jq -r .version "$directory/facts.json")
+    ;;
+  claude) version=$(get "$claude/stable") ;;
+  codex)
+    gh api repos/openai/codex/releases/latest >"$directory/facts.json"
+    version=$(jq -r '.tag_name | ltrimstr("rust-v")' "$directory/facts.json")
+    ;;
+  esac
+  [[ $version =~ ^[0-9]+(\.[0-9]+)+$ ]] || fail "the maker of $agent tells no version"
+  old=$(value "$agent" version)
+  if [[ $(printf '%s\n' "$old" "$version" | sort --version-sort | tail -n 1) == "$old" ]]; then
+    echo "$agent $old stays, as its maker gives $version to everyone"
+    continue
+  fi
+  echo "$agent $old has a newer version, $version"
+  behind=1
+  [[ ! $check ]] || continue
+  case $agent in
+  agy)
+    # The maker tells another kind of checksum, so the one for the file has to come from the program itself.
+    url=$(jq -r .url "$directory/facts.json")
+    get --output "$directory/program" "$url"
+    sha512sum --check --status <<<"$(jq -r .sha512 "$directory/facts.json")  $directory/program" || fail "$url is not the program that its maker tells of"
+    change agy "$url" "$(sha256sum <"$directory/program" | cut -d ' ' -f 1)"
+    ;;
+  claude) change claude "$claude/$version/linux-x64/claude" "$(get "$claude/$version/manifest.json" | jq -r '.platforms["linux-x64"].checksum')" ;;
+  codex)
+    for table in codex codex.helpers.codex-code-mode-host; do
+      read -r url sum < <(jq -r --arg name "$(value "$table" member).tar.gz" '.assets[] | select(.name == $name) | "\(.browser_download_url) \(.digest | ltrimstr("sha256:"))"' "$directory/facts.json") || fail "Codex $version has no program for $table"
+      change "$table" "$url" "$sum"
+    done
+    ;;
+  esac
+done
+[[ ! $check ]] || exit "${behind:-0}"
+cat "$directory/new.toml" >"$releases"

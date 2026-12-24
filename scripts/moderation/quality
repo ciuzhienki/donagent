@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# usage: scripts/moderation/quality DIRECTORY
+# Count only text failures on new work posted by its author. A failed build, a broken policy or a later edit never counts.
+set -euo pipefail
+[[ $# == 1 ]] || exit 2
+policy=$1/donagent.toml
+if problem=$("$1/bin/donagent" check --policy "$policy" "$GITHUB_EVENT_PATH" 2>&1); then
+  exit 0
+fi
+printf '%s\n' "$problem" >&2
+[[ $problem == 'donagent: please '* ]] || exit 1
+read -r login id number < <(jq -er '
+  (.issue // .pull_request) as $item |
+  select(.action == "opened" and $item.user.type == "User" and .sender.id == $item.user.id) |
+  [$item.user.login, $item.user.id, $item.number] | @tsv' "$GITHUB_EVENT_PATH") || exit 1
+state=$("$(dirname "$0")/../blocked" "$login" "$id" --status)
+if [[ $state == ordinary ]]; then
+  gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$number/labels" -f 'labels[]=donagent-quality' --silent
+fi
+exit 1

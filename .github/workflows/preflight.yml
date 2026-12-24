@@ -1,0 +1,198 @@
+# Tries the rules of a project without an agent, a key, or a model: the policy, the image, the setup, and the tests. If the project has no rules, it suggests some, tries those, and links to forms that hold the new files. In the project itself, it can also try the rules of another branch before they count, and repeat the tests of a pull request after the environment of the policy has changed. The guide in docs/preflight.md says more.
+name: Preflight
+run-name: Preflight${{ inputs.number && format(' of {0}', inputs.number) || '' }}${{ inputs.project && format(' for {0}', inputs.project) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs: &inputs
+      project:
+        description: "The project to try, as in owner/name; empty: this repository"
+        type: string
+      number:
+        description: "A pull request of this repository whose tests to repeat; empty: the default branch"
+        type: string
+      job:
+        description: "The job whose check to run; empty: the tests"
+        type: string
+  workflow_call:
+    inputs: *inputs
+
+permissions: {}
+# The builds of the project trust its caches, so nothing here can reach them.
+cache-mode: none
+
+concurrency:
+  group: donagent-preflight-${{ inputs.number || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # The change may be hostile, so this job can only read, and the tests have no network.
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      passed: ${{ steps.test.outputs.passed }}
+      base: ${{ steps.plan.outputs.base }}
+      head: ${{ steps.plan.outputs.head }}
+      snapshot: ${{ steps.change.outputs.snapshot }}
+      tests: ${{ steps.change.outputs.tests }}
+    steps:
+      - &source
+        name: Get Donagent
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+      - name: Check that this version is still safe
+        run: tool/scripts/contribute/current setup.md#update-or-remove-donagent >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      - name: Get the programs
+        run: tool/scripts/contribute/build run/bin
+      - name: Find the rules
+        id: plan
+        run: tool/scripts/preflight/plan run >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ inputs.project }}
+          NUMBER: ${{ inputs.number }}
+          JOB: ${{ inputs.job }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      - &files
+        name: Get the project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.plan.outputs.project }}
+          ref: ${{ steps.plan.outputs.base }}
+          path: run/files
+          persist-credentials: false
+      - name: Say what the policy accepts
+        if: steps.plan.outputs.rules == 'own' && !inputs.number
+        run: tool/scripts/preflight/explain run "$PROJECT" "$BRANCH" >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ steps.plan.outputs.project }}
+          BRANCH: ${{ steps.plan.outputs.trial }}
+      - name: Suggest rules
+        id: suggest
+        if: steps.plan.outputs.rules == 'none'
+        run: tool/scripts/preflight/suggest run
+      - name: Run the setup, with network access
+        run: tool/scripts/contribute/prepare run
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Merge the change
+        id: change
+        run: tool/scripts/preflight/change run "$HEAD" >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ steps.plan.outputs.head }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      - name: Run the tests, without network access
+        id: test
+        run: tool/scripts/contribute/test run >>"$GITHUB_OUTPUT"
+      # Also if they do not work yet, since a person can change them in the form.
+      - name: Show how to use the rules
+        if: "!cancelled() && (steps.plan.outputs.rules == 'brought' || steps.suggest.outcome == 'success')"
+        run: tool/scripts/preflight/offer run "$PROJECT" "$BRANCH" "$PIN" "$PASSED" >>"$GITHUB_STEP_SUMMARY"
+        env:
+          PROJECT: ${{ steps.plan.outputs.project }}
+          BRANCH: ${{ steps.plan.outputs.branch }}
+          PIN: ${{ steps.plan.outputs.pin }}
+          PASSED: ${{ steps.test.outputs.passed }}
+      - name: Stop here if the tests failed
+        if: steps.test.outputs.passed != 'true'
+        run: echo '::error::The tests failed. The log of the step that ran them shows why.' && exit 1
+      - name: Show that all works
+        if: steps.plan.outputs.rules == 'own'
+        run: printf '\nThe policy, the image, the setup, and the tests without network work.\n' >>"$GITHUB_STEP_SUMMARY"
+
+  # The changed tests without the rest of the change, on a machine that has seen nothing else of it.
+  before:
+    needs: check
+    if: inputs.number && !inputs.job && needs.check.outputs.passed == 'true' && needs.check.outputs.tests == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      passed: ${{ steps.test.outputs.passed }}
+      main: ${{ steps.main.outputs.passed }}
+      snapshot: ${{ steps.change.outputs.snapshot }}
+    steps:
+      - *source
+      - name: Get the programs
+        run: tool/scripts/contribute/build run/bin
+      # The branch below may have moved on, and what its tests do now says nothing about the merge of the first job.
+      - name: Find the rules
+        id: plan
+        run: tool/scripts/preflight/plan run >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ inputs.project }}
+          NUMBER: ${{ inputs.number }}
+          JOB: ""
+          BASE: ${{ needs.check.outputs.base }}
+          HEAD: ${{ needs.check.outputs.head }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      - *files
+      - name: Run the setup, with network access
+        run: tool/scripts/contribute/prepare run
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # If the tests of the branch below fail by themselves, a failure of the changed ones says nothing.
+      - name: Run the tests of the default branch
+        id: main
+        run: tool/scripts/contribute/test run >>"$GITHUB_OUTPUT"
+      - name: Take only the changed tests
+        id: change
+        if: steps.main.outputs.passed == 'true'
+        run: tool/scripts/preflight/change run "$HEAD" --tests >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ steps.plan.outputs.head }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      - name: Run them without the rest of the change
+        id: test
+        if: steps.main.outputs.passed == 'true'
+        run: tool/scripts/contribute/test run >>"$GITHUB_OUTPUT"
+
+  report:
+    needs: [check, before]
+    if: always() && inputs.number && needs.check.outputs.passed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: read
+      attestations: read
+      statuses: write
+    steps:
+      - *source
+      - name: Get the programs
+        run: tool/scripts/contribute/build run/bin
+      - name: Write the result
+        run: tool/scripts/preflight/report run "$NUMBER" >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ inputs.number }}
+          PASSED: ${{ needs.check.outputs.passed }}
+          MAIN: ${{ needs.before.outputs.main }}
+          # Only if both jobs had the same merge.
+          ALONE: ${{ needs.before.outputs.snapshot == needs.check.outputs.snapshot && needs.before.outputs.passed || '' }}
+          HEAD: ${{ needs.check.outputs.head }}
+          SNAPSHOT: ${{ needs.check.outputs.snapshot }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}

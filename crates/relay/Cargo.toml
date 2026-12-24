@@ -1,0 +1,9 @@
+[package]
+name = "donagent-relay"
+version.workspace = true
+edition = "2024"
+license = "MIT"
+description = "Runs a command that reaches a Unix socket through a local port."
+
+[lints]
+workspace = true

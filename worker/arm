@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Run the tests of Donagent on ARM. The archive has no Git history, so the worker supplies its commit.
+set -euo pipefail
+[[ $# == 1 && $1 =~ ^[a-f0-9]{40}$ && $(uname -m) == aarch64 ]]
+work=$(mktemp -d)
+export HOME="$work/home" CARGO_HOME="$work/cargo" CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0
+export GIT_ALLOW_PROTOCOL=file CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2
+mkdir -p "$HOME" "$work/source" "$CARGO_HOME"
+cd "$work/source"
+tar --extract --no-same-owner --no-same-permissions
+git init --quiet --object-format=sha1
+git add --all
+source=$(scripts/platform --source aarch64)
+cargo --config /opt/vendor.toml test --workspace --locked --offline >"$work/results" 2>&1
+passed=$(sed -n 's/^test result: ok\. \([0-9]*\) passed; 0 failed.*/\1/p' "$work/results" | awk '{ sum += $1 } END { print sum + 0 }')
+((passed > 0))
+printf 'architecture: aarch64\nsystem: %s\ncompiler: %s\ncommit: %s\nsource: %s\ntests: %s passed, 0 failed\n' "$(uname -sr)" "$(rustc --version)" "$1" "$source" "$passed"
