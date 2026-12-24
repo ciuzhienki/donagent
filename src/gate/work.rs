@@ -4,10 +4,11 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 
-use crate::{change::sha256, policy::Policy, text};
+use crate::{change::sha256, policy::Policy, submit as submission, text};
 
 mod claims;
 mod feedback;
+mod submit;
 
 use feedback::{Comment, Review, Thread};
 
@@ -19,6 +20,23 @@ const LONGEST: usize = 20_000;
 pub enum Kind {
     Issue,
     Pull,
+}
+
+impl Kind {
+    /// The word in the names of branches.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Issue => "issue",
+            Self::Pull => "pull",
+        }
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Issue => "issue",
+            Self::Pull => "pull request",
+        }
+    }
 }
 
 /// Who looks for work, and what they prefer.
@@ -113,6 +131,8 @@ pub struct Pull {
     head_ref_name: String,
     head_ref_oid: String,
     head_repository: Option<Place>,
+    /// Whether the branch is in another repository than the project.
+    is_cross_repository: Option<bool>,
     labels: Nodes<Label>,
     commits: Nodes<Step>,
     review_threads: Nodes<Thread>,
@@ -140,10 +160,14 @@ struct Label {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Solution {
     number: u64,
     state: String,
     author: Option<Actor>,
+    #[serde(default)]
+    head_ref_name: String,
+    is_cross_repository: Option<bool>,
 }
 
 /// A label, or a new title where there is no label. Times are in UTC and in one format, so they compare as text.
@@ -238,6 +262,15 @@ impl Contributor {
         actor.database_id == Some(self.actor_id)
     }
 
+    /// Whether a pull request is the contributor's, also if the project opened it for them.
+    fn owns(&self, author: Option<&Actor>, branch: &str, crossing: Option<bool>) -> bool {
+        author.is_some_and(|author| {
+            let program = submission::program(&author.kind, &author.login);
+            let submitted = program && crossing == Some(false);
+            self.is(author) || (submitted && submission::person(branch) == Some(self.actor_id))
+        })
+    }
+
     /// Orders work that nobody asked for by name: the pull requests of the contributor, then their issues and those that wait for them, and then others. These have an order of their own for each person, so that two seldom start on the same one.
     fn rank(&self, item: &Item) -> (u8, String) {
         let number = item.number();
@@ -305,7 +338,11 @@ impl Contributor {
             );
             let open = issue.solutions.nodes.iter();
             for pull in open.filter(|pull| pull.state == "OPEN") {
-                let own = pull.author.as_ref().is_some_and(|actor| self.is(actor));
+                let own = self.owns(
+                    pull.author.as_ref(),
+                    &pull.head_ref_name,
+                    pull.is_cross_repository,
+                );
                 ensure!(
                     !own,
                     "your pull request {} is open for it, so go on with that one",
@@ -329,16 +366,26 @@ impl Contributor {
         })
     }
 
-    fn pull(&self, pull: &Pull) -> Result<Work> {
+    /// Checks that the change of a run can go to a pull request.
+    fn goes_on(&self, pull: &Pull) -> Result<()> {
         ensure!(pull.state == "OPEN", "the pull request is not open");
         let place = pull.head_repository.as_ref().map(|place| place.database_id);
-        ensure!(place == Some(self.own_id), "its branch is not in your fork");
+        ensure!(
+            place == Some(self.own_id),
+            "its branch is not in the repository that gets the change, so enter that repository as the project"
+        );
+        let (author, crossing) = (pull.author.as_ref(), pull.is_cross_repository);
+        ensure!(
+            self.rehearse || self.owns(author, &pull.head_ref_name, crossing),
+            "only its author can let an agent go on with a pull request"
+        );
+        Ok(())
+    }
+
+    fn pull(&self, pull: &Pull) -> Result<Work> {
+        self.goes_on(pull)?;
         let remarks = pull.remarks();
         if !self.rehearse {
-            ensure!(
-                pull.author.as_ref().is_some_and(|actor| self.is(actor)),
-                "only its author can let an agent go on with a pull request"
-            );
             ensure!(
                 remarks
                     .iter()

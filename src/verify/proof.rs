@@ -1,0 +1,210 @@
+//! Reads what GitHub signed or kept about a change, and tells how much that proves.
+use std::{cmp::Reverse, collections::HashSet, path::Path};
+
+use anyhow::{Context as _, Result, ensure};
+
+use super::{
+    facts::{Attestation, Certificate, Job, Jobs, Project, Run, Statement, Verification},
+    rules::objections,
+};
+use crate::{
+    change::subject,
+    policy::{Evidence, Policy},
+    record::{KIND, Record, read},
+};
+
+/// The workflow whose runs count, in any repository that calls it.
+const WORKFLOW: &str = "ciuzhienki/donagent/.github/workflows/contribute.yml";
+
+pub struct Proof {
+    pub evidence: Evidence,
+    pub record: Record,
+    pub link: String,
+}
+
+/// Where the proofs are, and what they have to fit.
+pub struct Search<'a> {
+    /// The directory with `NAME.attested.json` from `gh attestation verify`, or `NAME.RUN.ARTIFACT.record.json` and `RUN.run.json`, and with `RUN.jobs.json`
+    pub proofs: &'a Path,
+    pub policy: &'a Policy,
+    pub project: &'a Project,
+    /// Whose work it has to be.
+    pub person: Option<u64>,
+}
+
+/// Checks that every job of a run had a machine of GitHub. The signature speaks only for the job that asked for it, and a machine of the contributor could have made up what the others found.
+fn hosted(proofs: &Path, run: u64) -> Result<()> {
+    let jobs: Jobs = read(&proofs.join(format!("{run}.jobs.json")))
+        .with_context(|| format!("GitHub does not list the jobs of run {run}"))?;
+    ensure!(
+        jobs.total_count == jobs.jobs.len(),
+        "the run has too many jobs to check"
+    );
+    // The machines of GitHub are group 0, a number that no one else can have.
+    let own = jobs
+        .jobs
+        .iter()
+        .filter(|job| job.runner_group_id == Some(0));
+    let own: HashSet<_> = own.filter_map(|job| job.runner_id).collect();
+    let known = |job: &Job| match (job.runner_group_id, job.runner_id) {
+        (Some(group), _) => group == 0,
+        // An attempt also lists the jobs that it took over from an earlier one, with their machine but without its group.
+        (None, Some(machine)) => own.contains(&machine),
+        // The job never started.
+        (None, None) => job.conclusion.as_deref() != Some("success"),
+    };
+    ensure!(
+        jobs.jobs.iter().all(known),
+        "a job of the run used a machine that GitHub does not control"
+    );
+    Ok(())
+}
+
+/// Checks a signature, and tells how much it proves.
+fn signed(proofs: &Path, attestation: &Attestation, policy: &Policy) -> Result<Evidence> {
+    let Certificate {
+        build_signer_digest,
+        runner_environment,
+        source_repository_identifier,
+        run_invocation_uri,
+    } = &attestation.verification_result.signature.certificate;
+    let Statement {
+        predicate_type,
+        predicate,
+    } = &attestation.verification_result.statement;
+    ensure!(
+        predicate_type == KIND,
+        "the signature is for something else"
+    );
+    // GitHub also finds commits of forks by the name of this repository, so anyone can change the workflow and have that one sign.
+    let evidence = if policy.workflows.is_empty() {
+        Evidence::Reported
+    } else {
+        Evidence::Attested
+    };
+    ensure!(
+        policy.workflows.is_empty() || policy.workflows.contains(build_signer_digest),
+        "the workflow commit {build_signer_digest} is not approved here"
+    );
+    ensure!(
+        runner_environment == "github-hosted",
+        "the run used a machine that GitHub does not control"
+    );
+    let run = &predicate.run;
+    let end = format!("/actions/runs/{}/attempts/{}", run.run_id, run.attempt);
+    ensure!(
+        *source_repository_identifier == run.repository_id.to_string()
+            && run_invocation_uri.ends_with(&end),
+        "the record names another repository or run than the signature"
+    );
+    hosted(proofs, run.run_id)?;
+    Ok(evidence)
+}
+
+fn kept(run: &Run, record: &Record, project: &Project, policy: &Policy) -> Result<()> {
+    let own = project.id;
+    ensure!(
+        run.repository.id == own
+            && run.head_repository.id == own
+            && record.run.repository_id == own,
+        "the run is not from this repository"
+    );
+    ensure!(
+        run.event == "workflow_dispatch" && run.head_branch.as_deref() == Some(&project.branch),
+        "nobody started the run by hand from the default branch"
+    );
+    let used = run
+        .referenced_workflows
+        .iter()
+        .find(|used| used.path.split('@').next() == Some(WORKFLOW))
+        .context("the run did not use the workflow for contributions")?;
+    ensure!(
+        policy.workflows.is_empty() || policy.workflows.contains(&used.sha),
+        "the workflow commit {} is not approved here",
+        used.sha
+    );
+    ensure!(
+        run.id == record.run.run_id && run.actor.id == record.run.actor_id,
+        "the record names another run or person than GitHub"
+    );
+    Ok(())
+}
+
+impl Search<'_> {
+    fn attested(&self, path: &Path) -> Result<Vec<Result<Proof>>> {
+        let attestations: Vec<Attestation> = read(path)?;
+        let check = |attestation: Attestation| {
+            let evidence = signed(self.proofs, &attestation, self.policy)?;
+            let Verification {
+                signature,
+                statement,
+            } = attestation.verification_result;
+            Ok(Proof {
+                evidence,
+                record: statement.predicate,
+                link: signature.certificate.run_invocation_uri,
+            })
+        };
+        Ok(attestations.into_iter().map(check).collect())
+    }
+
+    fn recorded(&self, path: &Path, run: &str) -> Result<Proof> {
+        let record: Record = read(path)?;
+        let run: Run = read(&self.proofs.join(format!("{run}.run.json")))?;
+        kept(&run, &record, self.project, self.policy)?;
+        hosted(self.proofs, run.id)?;
+        Ok(Proof {
+            evidence: Evidence::Recorded,
+            link: run.html_url,
+            record,
+        })
+    }
+
+    /// Reads every proof with a name.
+    fn all(&self, wanted: &str) -> Result<Vec<Result<Proof>>> {
+        let mut proofs = Vec::new();
+        for entry in std::fs::read_dir(self.proofs)? {
+            let path = entry?.path();
+            let name = path.file_name().and_then(|name| name.to_str());
+            let Some((of, kind)) = name.and_then(|name| name.split_once('.')) else {
+                continue;
+            };
+            if of != wanted {
+                continue;
+            }
+            if kind == "attested.json" {
+                proofs.extend(self.attested(&path)?);
+            } else if let Some((run, _)) = kind
+                .strip_suffix(".record.json")
+                .and_then(|kind| kind.split_once('.'))
+            {
+                proofs.push(self.recorded(&path, run));
+            }
+        }
+        Ok(proofs)
+    }
+
+    /// Finds the best proof with a name for the subject of a change, or the reasons why each one fails.
+    pub fn best(&self, name: &str, text: &str) -> Result<Proof, Vec<String>> {
+        let known = |proof: &Proof| {
+            let record = &proof.record;
+            text == subject(record.repository.id, &record.base, &record.change.tree)
+        };
+        let mut good = Vec::new();
+        let mut reasons = Vec::new();
+        for proof in self.all(name).unwrap_or_else(|error| vec![Err(error)]) {
+            match proof {
+                Ok(proof) if known(&proof) => good.push(proof),
+                Ok(_) => reasons.push("the record is for another change".to_owned()),
+                Err(error) => reasons.push(format!("{error:#}")),
+            }
+        }
+        // A run that failed can leave a record of the same change as one that passed.
+        good.into_iter()
+            .min_by_key(|proof| {
+                let against = objections(self.policy, self.person, &proof.record);
+                (against.len(), Reverse(proof.evidence))
+            })
+            .ok_or(reasons)
+    }
+}

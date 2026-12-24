@@ -40,7 +40,7 @@ flowchart LR
   D <-->|only way out| E[Proxy holds the key and counts tokens]
   D --> F[Tests run again on a clean machine]
   F --> G[GitHub signs the record]
-  G --> H[Contributor opens the pull request]
+  G --> H[Contributor opens or submits the pull request]
   H --> I[Evidence is checked, people decide]
 ```
 
@@ -58,32 +58,35 @@ A signature proves where a change comes from, not that it is right, so every cha
 
 **To contribute**, fork this repository once and store a key in your fork. You can then help any public project, and choose it each time you start a run. The [guide for contributors](docs/contributors.md) has the steps.
 
-**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, add up to three, as the [guide for maintainers](docs/maintainers.md) explains.
+**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, add up to four, as the [guide for maintainers](docs/maintainers.md) explains.
 
 Everything happens on the pages of GitHub, and nobody has to install a program. The one exception is a Claude subscription, whose token comes from running `claude setup-token` once.
 
 ### Footprint in a Project
 
-Donagent works from outside. A run works on a copy in the account of the contributor and pushes to a new branch of their fork, so the project only gets the pull request that they open. It needs no GitHub App, secret, or dependency, and Donagent adds no files of its own to a change. The project chooses the rest:
+Donagent works from outside. A run works on a copy in the account of the contributor. Without the workflow Submit, it pushes to their fork, and the project only gets the pull request that they open. Donagent needs no GitHub App, secret, or dependency, and adds no files of its own to a change. The project chooses the rest:
 
 | File in `.github/` | What It Does | What It Changes in the Project |
 | --- | --- | --- |
 | None | Contributors bring the rules | Nothing, but the pull request and its commit message name the agent, the model, and the run |
 | `donagent.toml` | Sets the tests, models, limits, and closed paths | Nothing more |
 | `workflows/intake.yml` | Checks evidence, answers claims, blocks people, and updates the board | Sets a status on every pull request, also those without an agent. It can write comments, labels, and the board, and close and lock what blocked people open, but not push code |
+| `workflows/submit.yml` | Opens the pull request for a run, so that contributors need no fork | **Can push code.** It creates branches named `donagent/…` and pull requests in the project, and adds commits to those. It never pushes to another branch and never merges. You also have to let Actions create pull requests, which lets every workflow with the permission do so |
 | `workflows/donagent.yml` | Lets people start runs from a fork of the project | Adds a form that starts by hand. A run in the project itself pushes its branch there |
 
-**To keep the footprint smallest,** add no file, and write your own commit message in a squash merge. **To remove Donagent,** first stop requiring the check `donagent/evidence`, then delete the files. Comments, labels, and the board stay until you delete them.
+**Leave out `submit.yml`** if no workflow may push to your project. Contributors then use a fork.
+
+**To keep the footprint smallest,** add no file, and write your own commit message in a squash merge. **To remove Donagent,** first stop requiring the check `donagent/evidence`, then delete the files, and forbid Actions to create pull requests again. Branches, comments, labels, and the board stay until you delete them.
 
 ## Usage
 
 ### Contribute with an Agent
 
-1. **Set up once.** Fork Donagent, and store your key and a token for the push in the environment `donagent` of the fork, as the [guide](docs/contributors.md#setup) explains.
+1. **Set up once.** Fork Donagent, and store your key in the environment `donagent` of the fork, as the [guide](docs/contributors.md#setup) explains.
 2. **Start a run.** If the project uses claims, first comment `/donagent take` on the issue. In your fork, open Actions, choose Donagent, and enter the project, the agent, the model, and a limit of tokens. Under `work`, list issues or your own pull requests, or leave it empty.
 3. **Approve the plan.** The first job shows what the agent will do and what it may use. No key is used before you approve.
 4. **Wait.** The agent works without network, and a clean machine repeats the tests. If they fail, nothing is published.
-5. **Open the pull request.** Read the change, then follow the link in the summary. You open it in your name.
+5. **Open the pull request.** Read the change. Then follow the summary. You either comment `/donagent submit` with the link to the run, so that [the project opens the pull request](docs/submit.md) for you, or open it yourself from your fork.
 6. **Answer the review.** Start another run with the number of the pull request, and the agent goes on with it.
 
 ### Agents and Providers
@@ -124,7 +127,7 @@ The [guide to jobs](docs/compute.md) has the details.
 
 The board is an issue that Intake keeps up to date. Create an issue, write its number as `board` in the policy, and pin it. Here is [ours](https://github.com/ciuzhienki/donagent/issues/1).
 
-- **Names** are GitHub accounts. GitHub itself says who started a run and who opened the pull request, and the record counts only if both have the same account number. An account does not prove who the person behind it is.
+- **Names** are GitHub accounts. GitHub itself says who started a run and who opened or submitted the pull request, and the record counts only if both have the same account number. An account does not prove who the person behind it is.
 - **Ranks** follow the number of merged pull requests, and then how many of those have a signed record for each commit. Tokens and computing time are shown but do not count.
 - **Current work** is in the table Latest work, where `open` waits for a review. The number of runs leads to all runs of a person, also those in progress.
 

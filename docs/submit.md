@@ -1,0 +1,41 @@
+# Guide to Runs without a Fork
+
+Forks fall behind, and only their owners control them. With the workflow Submit, a run needs no fork of the project. The contributor comments with a link to the run, and the project checks the record and opens the pull request on a branch of its own. A fork still works for those who enter its name.
+
+## Submit a Run
+
+If the project opens pull requests itself, the summary shows a comment such as `/donagent submit https://github.com/you/donagent/actions/runs/123`. Write it on the issue or the pull request that the run worked on. Within a few minutes, a workflow of the project checks the record and answers with the new pull request, or says what is wrong.
+
+- **Who can submit.** Only the person who started the run, from a public repository of their account or from the project itself. The commit names you as the author, and the board counts the work for you.
+- **When.** The issue must not have changed since the run, and nobody else may have claimed it by then.
+- **What follows.** You cannot push to the branch. To answer a review, start a run with the number of the pull request, and submit that one there. The change then joins the pull request directly.
+
+## Set Up a Project
+
+1. Create `.github/workflows/submit.yml` with the commit of your `intake.yml`:
+
+   ```yaml
+   name: Submit
+   on:
+     issue_comment:
+       types: [created]
+   permissions: {}
+   jobs:
+     submit:
+       permissions:
+         contents: write
+         issues: write
+         pull-requests: write
+         actions: read
+         attestations: read
+         statuses: write
+       uses: ciuzhienki/donagent/.github/workflows/submit.yml@<commit>
+   ```
+
+2. Under Settings → Actions → General, turn on Allow GitHub Actions to create and approve pull requests.
+
+3. Add `submit = true` to the policy.
+
+The branch is in your project, so **its checks can read the secrets of your project** and run code that an agent wrote. GitHub therefore waits until a maintainer approves them. Read the change before you do. Look first at changes to tests and build scripts. Submit itself runs nothing of the change.
+
+Submit always asks for a record, whatever `evidence` says, and holds each person to `pulls` when it opens a pull request. If its author no longer answers, close it, or push to the branch yourself. After a merge, delete the branch, or let GitHub do that under Settings → General.

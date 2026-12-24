@@ -28,7 +28,7 @@ fragment Offer on Issue {
   lastEditedAt
   labels(first: 100) { nodes { name } }
   assignees(first: 20) { nodes { __typename login databaseId } }
-  closedByPullRequestsReferences(first: 20) { nodes { number state author { ...Person } } }
+  closedByPullRequestsReferences(first: 20) { nodes { number state headRefName isCrossRepository author { ...Person } } }
   timelineItems(last: 100, itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT]) {
     nodes {
       ... on LabeledEvent { createdAt actor { ...Person } label { name } }
@@ -46,6 +46,7 @@ fragment Own on PullRequest {
   headRefName
   headRefOid
   headRepository { databaseId }
+  isCrossRepository
   labels(first: 100) { nodes { name } }
   commits(last: 100) { nodes { commit { oid committedDate } } }
   reviewThreads(last: 50) {

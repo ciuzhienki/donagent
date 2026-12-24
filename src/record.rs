@@ -214,6 +214,9 @@ pub struct Source {
     /// The time that a machine of GitHub computed for the job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seconds: Option<u64>,
+    /// The person who started the run, if a workflow opened the pull request for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 /// Reads the runs back from a comment.

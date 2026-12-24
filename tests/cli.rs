@@ -298,6 +298,9 @@ case "$*" in
 *--method*) echo "$*" >>calls.txt ;;
 *pulls/12/comments*) cat findings.json ;;
 *labels=donagent-blocked*) cat marked.json ;;
+*'--state all --label'*) echo '[]' ;;
+'pr list'*'--state open'*) echo '[{"number":15,"isCrossRepository":false,"headRefName":"donagent/7/issue-1-2"},{"number":16,"isCrossRepository":true,"headRefName":"donagent/7/issue-1-2"}]' ;;
+'api user/7 '*) echo someone ;;
 *state=open*) echo '[[{"number":12},{"number":15}]]' ;;
 *) exit 1 ;;
 esac
@@ -306,8 +309,15 @@ esac
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", home.display(), std::env::var("PATH").unwrap());
     let codex = "chatgpt-codex-connector[bot]";
-    let item = |role: &str| json!({"number": 12, "user": {"login": "someone", "type": "User"}, "author_association": role});
+    let item = |role: &str| json!({"number": 12, "user": {"login": "someone", "id": 7, "type": "User"}, "author_association": role});
     let opened = |role: &str| json!({"action": "opened", "pull_request": item(role)});
+    // A maintainer blocks the person for whom Submit opened a pull request.
+    let submitted = |place: u64| {
+        json!({"action": "labeled", "pull_request": {
+            "number": 12, "user": {"login": "github-actions[bot]", "type": "Bot"}, "author_association": "NONE",
+            "head": {"ref": "donagent/7/issue-1-3", "repo": {"id": place}}, "base": {"repo": {"id": 1}},
+        }})
+    };
     let labeled = |role: &str| json!({"action": "labeled", "issue": item(role)});
     let said = |by: &str, role: &str| json!({"action": "edited", "issue": item(role), "comment": {"user": {"login": by}, "updated_at": "2026-01-01T10:00:00Z"}});
     let finding = |by: &str, title: &str, time: &str| json!([[{"user": {"login": by}, "created_at": time, "body": format!("**<sub>![P0 Badge](https://example.org)</sub>  {title}**\n\nIt leaks a key.")}]]);
@@ -320,6 +330,8 @@ esac
         (opened("NONE"), &none, &none, &[]),
         (opened("COLLABORATOR"), &marked, &none, &[]),
         (labeled("CONTRIBUTOR"), &marked, &none, &[12, 15]),
+        (submitted(1), &marked, &none, &[12, 15]),
+        (submitted(2), &marked, &none, &[]),
         (labeled("OWNER"), &marked, &none, &[]),
         (said(codex, "NONE"), &none, &verdict, &[12, 15]),
         (said(codex, "CONTRIBUTOR"), &none, &verdict, &[]),
@@ -370,6 +382,7 @@ esac
             "{event}"
         );
         let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
+        assert!(!calls.contains("issues/16"), "{event}: {calls}");
         for number in [12, 15] {
             for part in [
                 format!("issues/{number} -f state=closed"),

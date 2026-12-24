@@ -9,12 +9,10 @@ fn a_weaker_model_needs_a_record_of_simple_work() {
     let mut record = record();
     record["use"]["models"][0]["requested"] = json!("z-ai/glm-5.3");
     record["use"]["models"][0]["served"] = json!("z-ai/glm-5.3-20260818");
-    let pull: Pull =
-        serde_json::from_value(pull()["data"]["repository"]["pullRequest"].take()).unwrap();
     for (easy, count) in [(false, 1), (true, 0)] {
         record["task"]["simple"] = json!(easy);
         let record = serde_json::from_value(record.clone()).unwrap();
-        assert_eq!(objections(&policy, &pull, &record).len(), count);
+        assert_eq!(objections(&policy, Some(3), &record).len(), count);
     }
 }
 

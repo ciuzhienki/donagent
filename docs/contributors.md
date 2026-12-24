@@ -1,6 +1,6 @@
 # Guide for Contributors
 
-You lend the quota of a model, and an agent works on an issue that a maintainer has chosen, or goes on with your own pull request. You open the result in your name. You can also [lend a machine](compute.md) without any model.
+You lend the quota of a model, and an agent works on an issue that a maintainer has chosen, or goes on with your own pull request. The pull request names you, and you answer for it. You can also [lend a machine](compute.md) without any model.
 
 ## Setup
 
@@ -9,7 +9,7 @@ You do this once. After that, you can help any public project, and you choose it
 1. **Fork [Donagent](https://github.com/ciuzhienki/donagent)**, and enable the workflows on the Actions page of the fork. This fork holds your keys, your limit for the day, and all your runs.
 2. **Create a key** at your provider, only for this purpose, with a low limit and a short life. Never use your everyday key.
 3. **Protect the key.** In your fork of Donagent, open Settings → Environments and create the environment `donagent`. Make yourself a required reviewer, and allow only the default branch. Then add the key as a secret of this environment, under the name in the table. Each run then waits for your approval before it can use the key, and workflows on other branches never get it.
-4. **Allow the push.** Fork the project that you want to help, and leave its Actions disabled. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for these forks only, with the permission Contents: Read and write and a short life. Add it to the same environment as `DONAGENT_FORK_TOKEN`. It pushes the change to a new branch of your fork.
+4. **Allow the push, if you need a fork.** Skip this step for a project with `submit = true` in its [policy](maintainers.md#write-the-policy), since that one opens the pull request itself. For any other, fork the project, and leave the Actions of the fork disabled. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for such forks only, with the permission Contents: Read and write and a short life. Add it to the same environment as `DONAGENT_FORK_TOKEN`. It pushes the change to a new branch of your fork.
 
 | Provider | Name of the Secret | Where to Set a Limit |
 | --- | --- | --- |
@@ -26,11 +26,15 @@ With a Pro plan of Claude or a higher one, you can [use your subscription](claud
 
 ## Start a Run
 
-1. Sync your fork of the project. Work on an issue starts from the newest commit that your fork and the project share.
-2. In your fork of Donagent, open Actions, choose Donagent, and select Run workflow. Under `project`, enter the project as `owner/name`. If your fork of it has another name, enter the name of the fork. Then choose the agent, the model, and the limits.
+1. If the project needs a fork, sync yours. Work on an issue starts from the newest commit that your fork and the project share. Without a fork, it starts from the newest commit of the project.
+2. In your fork of Donagent, open Actions, choose Donagent, and select Run workflow. Under `project`, enter the project as `owner/name`. To go through your fork although the project needs none, or if the fork has another name, enter the name of the fork. Then choose the agent, the model, and the limits.
 3. The first job shows the plan in its summary. Read it, then approve the environment `donagent`. The agent starts only after that.
 4. If the tests pass and the change goes to another repository, the run waits for a second approval. You can download the change from the page of the run and read it first.
-5. The summary now links to the change and to the form that opens the pull request. Read the change before you open it, since you answer for it.
+5. Read the change in the summary, since you answer for it. With a fork, the summary also links to the form that opens the pull request.
+
+### Submit a Run without a Fork
+
+If the project opens pull requests itself, the summary shows a comment that starts with `/donagent submit`. Write it on the issue or the pull request that the run worked on, and the project does the rest. The [guide to runs without a fork](submit.md) has the rules.
 
 Only one run works at a time, and only the newest one waits behind it.
 
@@ -74,7 +78,7 @@ A claim ends on its own, and you cannot renew it. You can claim one issue at a t
 
 The agent starts from the last commit and reads the title, the description, and the open feedback. It only gets feedback from you, from maintainers, and from apps that the project installed. The words of a stranger count once you or a maintainer have replied after them in the same thread, and an edit after that needs another reply. GitHub shows maintainers who hide their membership as strangers, so reply to them in the thread. You can also write a comment with your own wishes and then enter the number of the pull request.
 
-The change goes to a new branch. The link in the summary opens a pull request against your original branch. Merge it, and the change joins the original pull request together with its record. Then delete the new branch, and resolve the threads that the change answers.
+If the project opened the pull request for you, [submit the run](submit.md). Otherwise, the change goes to a new branch of your fork. The link in the summary opens a pull request against your original branch. Merge it, and the change joins the original pull request together with its record. Then delete the new branch, and resolve the threads that the change answers.
 
 ## Help a Project without a Policy
 

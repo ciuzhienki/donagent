@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# usage: scripts/submit/check DIRECTORY RUN
+# Checks the RUN, as in OWNER/NAME/actions/runs/NUMBER, that the comment of the event wants to submit, and prints ready=true if a pull request may follow. If not, it answers with the reason. DIRECTORY has the policy, and DIRECTORY/bin the programs. It gets submission.json, body.md, and change.patch, which open reads. Everything from the run is data of a stranger, and nothing of it runs. WORKFLOW_SHA is the commit of this workflow, whose records count too.
+set -euo pipefail
+
+[[ $# == 2 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 run=$2 project=$GITHUB_REPOSITORY here=$(dirname "$0")/..
+event() { jq -r "$1" "$GITHUB_EVENT_PATH"; }
+number=$(event .issue.number) login=$(event .comment.user.login) actor=$(event .comment.user.id)
+place=${run%%/actions/*} proofs=$directory/proofs
+mkdir -p "$proofs"
+
+refuse() {
+  printf '<!-- donagent answer -->\n@%s, the run cannot become a pull request: %s.\n' "$login" "$1" >"$directory/comment.md"
+  "$here/comment" "$number" "$directory/comment.md" --new
+  exit 0
+}
+[[ ${place%/*} == "$login" || ${place,,} == "${project,,}" ]] ||
+  refuse 'it has to be in a repository of your account'
+
+# Prints a file from the newest artifact of the run whose name starts like this.
+fetch() {
+  local artifact
+  artifact=$(jq -r --arg start "$1" '[.artifacts[] | select((.name | startswith($start)) and (.expired | not) and .size_in_bytes < 10000000)] | max_by(.created_at).id // empty' "$directory/artifacts.json")
+  [[ $artifact ]] || return 1
+  gh api "repos/$place/actions/artifacts/$artifact/zip" >"$directory/artifact.zip" || return 1
+  # What is cut off does not have the right hash.
+  { unzip -p "$directory/artifact.zip" "$2" 2>/dev/null || true; } | head -c 20000000
+}
+gh api "repos/$run/artifacts?per_page=100" >"$directory/artifacts.json" || refuse 'GitHub shows no such run'
+fetch donagent-record- record.json >"$directory/record.json" || refuse 'it left no record, or GitHub has deleted it'
+"$directory/bin/donagent" subject "$directory/record.json" >"$proofs/change.txt" || refuse 'it left no record that this version can read'
+patch=$(jq -r .change.patch "$directory/record.json")
+[[ $patch =~ ^[0-9a-f]{64}$ ]] || refuse 'its record names no change'
+fetch "donagent-change-$patch" change.patch >"$directory/change.patch" || refuse 'its change is gone'
+[[ $(sha256sum <"$directory/change.patch" | cut -d ' ' -f 1) == "$patch" ]] || refuse 'its change is not the one of the record'
+# Only the contributor vouches for these words. Older runs did not save them.
+fetch "donagent-change-$patch" answer.md >"$directory/answer.md"
+
+read -r id branch visibility < <(gh api "repos/$project" --jq '"\(.id) \(.default_branch) \(.visibility | ascii_upcase)"')
+digest=$(sha256sum "$proofs/change.txt" | cut -d ' ' -f 1)
+"$here/proof" "$directory" change "$digest" "$visibility" "${place%/*}"
+
+hours=$("$directory/bin/donagent" policy "$directory/donagent.toml" | jq '.claim // 0')
+"$here/claims" "$project" "$hours" >"$directory/claims.json"
+gh api graphql -F "query=@$here/../queries/work.graphql" -f operationName=Named -f "owner=${project%/*}" -f "name=${project#*/}" -F "number=$number" |
+  jq '[.data.repository.issueOrPullRequest]' >"$directory/work.json"
+waiting=$("$here/waiting" "$project" "$login" "$actor")
+if ! "$directory/bin/donagent" submit --policy "$directory/donagent.toml" --workflow "$WORKFLOW_SHA" --proofs "$proofs" \
+  --repository-id "$id" --default-branch "$branch" --work "$directory/work.json" --wanted "$number" --actor-id "$actor" --own-id "$id" \
+  --branches /dev/null --waiting "$waiting" --claims "$directory/claims.json" --now "$(date +%s)" \
+  --answer "$directory/answer.md" --output "$directory" 2>"$directory/problem.txt"; then
+  reason=$(<"$directory/problem.txt")
+  refuse "${reason#donagent: }"
+fi
+
+# GitHub also finds commits of forks by the name of the project, and those could hold anything.
+if [[ $(jq -r .kind "$directory/submission.json") == issue ]]; then
+  base=$(jq -r .base "$directory/submission.json")
+  [[ $(gh api "repos/$project/compare/$base...$branch" --jq .merge_base_commit.sha) == "$base" ]] ||
+    refuse "it did not start from a commit of the branch $branch"
+fi
+echo ready=true

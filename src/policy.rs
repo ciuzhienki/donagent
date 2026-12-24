@@ -47,6 +47,9 @@ pub struct Policy {
     /// How many hours a claim on an issue lasts. Without it, nobody has to claim one before a run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim: Option<u64>,
+    /// Whether the workflow Submit opens the pull requests, so that contributors need no fork.
+    #[serde(default)]
+    pub submit: bool,
     /// Whether Intake also checks the text of what people write, with or without an agent.
     #[serde(default)]
     pub text: bool,

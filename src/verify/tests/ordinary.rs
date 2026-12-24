@@ -62,3 +62,33 @@ fn a_project_can_refuse_ordinary_pull_requests() {
     case.write(&format!("{COMMIT}.attested.json"), &attested(&record()));
     assert_eq!(case.grade().0, "success");
 }
+
+#[test]
+fn a_workflow_can_open_the_pull_request_for_a_person() {
+    let robot = json!({"__typename": "Bot", "login": "github-actions", "databaseId": 9});
+    let submitted = |branch: &str, crossing: bool| {
+        let mut case = Case::new();
+        case.policy.workflows = vec![WORKFLOW_COMMIT.into()];
+        case.write(&format!("{COMMIT}.attested.json"), &attested(&record()));
+        let mut answer = pull();
+        let pull = &mut answer["data"]["repository"]["pullRequest"];
+        pull["author"] = robot.clone();
+        pull["headRefName"] = json!(branch);
+        pull["isCrossRepository"] = json!(crossing);
+        case.write("pull.json", &answer);
+        case.grade()
+    };
+    let (state, description, comment) = submitted("donagent/3/issue-7-9", false);
+    assert_eq!(state, "success", "{description}");
+    assert_eq!(sources(&comment)[0].by.as_deref(), Some("someone"));
+    // The work of someone else, a name that tells nothing, and the branch of a fork, which anyone can name.
+    for (branch, crossing) in [
+        ("donagent/4/issue-7-9", false),
+        ("topic", false),
+        ("donagent/3/issue-7-9", true),
+    ] {
+        let (state, description, _) = submitted(branch, crossing);
+        assert_eq!(state, "failure");
+        assert!(description.contains("who did not open"), "{description}");
+    }
+}

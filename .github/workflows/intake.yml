@@ -52,7 +52,7 @@ jobs:
 
   # Someone claims an issue, or gives it back.
   claim:
-    if: github.event_name == 'issue_comment' && github.event.action == 'created' && !github.event.issue.pull_request && startsWith(github.event.comment.body, '/donagent ')
+    if: github.event_name == 'issue_comment' && github.event.action == 'created' && !github.event.issue.pull_request && (startsWith(github.event.comment.body, '/donagent take') || startsWith(github.event.comment.body, '/donagent drop'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

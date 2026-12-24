@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/publish DIRECTORY
-# Pushes the change in DIRECTORY/files to a new branch of the fork, and prints a link with which the contributor opens a pull request. That one is for the project if the run worked on an issue, and for the branch of the contributor if it went on with their pull request. GH_TOKEN can push to the fork. PROOF is the address of the signed record, if there is one.
+# Pushes the change in DIRECTORY/files to a new branch of the fork, and prints a link with which the contributor opens a pull request. If the project opens it itself, this pushes nothing, and prints the change and the comment that asks for it. That one is for the project if the run worked on an issue, and for the branch of the contributor if it went on with their pull request. GH_TOKEN can push to the fork. PROOF is the address of the signed record, if there is one.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -16,6 +16,22 @@ title=$(plan .title) kind=$(plan .task.kind) number=$(plan .task.number) project
 agent=$(plan 'if .job then "the job \(.job)" else "\(.agent) \(.release.version) with \(.model)" end')
 facts=$(plan 'if .job then "the job and the check" else "the model, its tokens, and the tests" end')
 run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+if [[ $(plan .submit) == true ]]; then
+  echo "## Next step
+
+Read the change below, since you answer for it. If it is right, write this comment on [$project#$number]($GITHUB_SERVER_URL/$project/issues/$number):
+
+\`\`\`text
+/donagent submit $run
+\`\`\`
+
+A workflow of the project then checks this run and $([[ $kind == issue ]] && echo 'opens the pull request' || echo 'adds the change to your pull request') for you. Do this soon, since others may get the issue once your claim ends.
+
+## Change
+
+$(head -c 500000 "$directory/change.patch" | sed 's/^/    /')"
+  exit
+fi
 branch=donagent/$kind-$number-$GITHUB_RUN_ID
 head=$branch
 if [[ $kind == issue ]]; then

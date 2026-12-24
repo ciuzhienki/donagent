@@ -18,6 +18,8 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Author of an issue | Hide instructions, or change the issue after a maintainer offered it | The agent only gets text that the page shows. A run refuses hidden characters and any later change |
 | Author of an issue, or an agent | Turn off the checks of the project with words such as `[skip ci]` | The commit and the text for the pull request get the words without their effect |
 | Contributor | Claim issues and never work on them | A claim ends on its own. Each person has one at a time, and waits a day before they can claim the same issue again |
+| Contributor | Have the project open a pull request for the run of someone else, or with another change | Submit asks for a signed record of the same person, computes the files again, and compares their hash with the record |
+| Contributor | Make Submit push something else, or to another branch | One job reads what the contributor sent and cannot push. Another one pushes, and runs only Git. The name of the branch comes from numbers, and nothing is ever forced |
 | Stranger | Instruct the agent in a comment | Only the author, maintainers, and installed apps are heard. The words of others count once one of these has replied after them |
 | Agent, or an issue that misleads it | Steal the key, spend too much, or send data out | The container has no network and no privileges. The proxy is the only way out, and it limits the address, the requests, the model, the fields, the kinds of content, and the total use |
 | Agent | Attack the machine that reads its files | A Git repository that the agent never saw computes the change. Links, submodules, hidden characters, likely credentials, and closed paths are refused |
@@ -60,8 +62,10 @@ A record belongs to a change, not to a commit. Its name is a hash of the number 
 - **Jobs.** An answer is as good as the `check` of the project. One that runs the answer as a program, or accepts an old answer, proves nothing.
 - **Known machines.** The key proves which machine signed, not what it did. Whoever can read the key can sign, and a maintainer vouches for the rest.
 - **Workflows of forks.** A push with `DONAGENT_FORK_TOKEN` starts the workflows that are enabled in that fork, and they would run code from the agent. Leave Actions disabled there.
+- **Branches of Submit.** They are in the project, so its checks run with its secrets once a maintainer approves them. The approval of GitHub is the only thing between code of an agent and those secrets. Leave out `submit.yml` if that is not enough for you.
+- **Words of Submit.** The summary in such a pull request comes from the contributor. Mentions, links, and hidden text are taken out, but nobody checks if it is true.
 - **Evidence that disappears.** Contributors can delete their signatures and runs, and GitHub keeps runs for only 90 days by default. Check the evidence before the merge. The comment on the pull request stays.
 - **Undeclared agents.** A pull request without a record looks like any other. Set `ordinary = false` to accept only work with a record.
-- **Limits on pull requests.** `limits.pulls` counts what is open when a run starts. Someone can collect branches and then open many pull requests at once, which the limit of GitHub prevents.
+- **Limits on pull requests.** `limits.pulls` counts what is open when a run starts. Someone can collect branches in a fork and then open many pull requests at once, which the limit of GitHub prevents. Submit counts again each time.
 - **Private repositories.** `recorded` can be forged by anyone who can write to the repository, so use it only among people who trust each other.
 - **Codex.** It can be misled by the text that it reviews, and it reads `AGENTS.md` like any other file. Its verdict helps to sort out abuse, but does not replace a review.

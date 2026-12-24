@@ -2,7 +2,10 @@ use serde_json::Value;
 use tempfile::TempDir;
 
 use super::*;
-use crate::{policy::tests::policy, record::sources};
+use crate::{
+    policy::tests::policy,
+    record::{KIND, sources},
+};
 
 mod jobs;
 mod models;
@@ -11,7 +14,7 @@ mod ordinary;
 const COMMIT: &str = "cccccccccccccccccccccccccccccccccccccccc";
 const WORKFLOW_COMMIT: &str = "dddddddddddddddddddddddddddddddddddddddd";
 
-fn record() -> Value {
+pub fn record() -> Value {
     json!({
         "repository": {"name": "example/sample", "id": 1}, "base": "b", "task": {"kind": "issue", "number": 7, "sha256": "h"},
         "change": {"tree": "t", "patch": "p", "files": 1, "lines": 2},
@@ -36,7 +39,7 @@ fn attested(record: &Value) -> Value {
     }}])
 }
 
-fn run_facts() -> Value {
+pub fn run_facts() -> Value {
     json!({
         "id": 9, "event": "workflow_dispatch", "head_branch": "main", "html_url": "https://github.com/example/sample/actions/runs/9",
         "actor": {"id": 3}, "repository": {"id": 1}, "head_repository": {"id": 1},
@@ -45,7 +48,7 @@ fn run_facts() -> Value {
 }
 
 /// The jobs of a run whose last one never started, and whose second attempt took over the first job.
-fn jobs() -> Value {
+pub fn jobs() -> Value {
     json!({"total_count": 3, "jobs": [
         {"conclusion": "success", "runner_id": 1_000_000_001, "runner_group_id": 0},
         {"conclusion": "skipped", "runner_id": null, "runner_group_id": null},
@@ -145,6 +148,7 @@ fn signed_and_kept_records_are_graded() {
         place: Some("someone/sample".into()),
         job: None,
         seconds: None,
+        by: None,
     };
     assert_eq!(sources(&summary), [run(Evidence::Attested)]);
 

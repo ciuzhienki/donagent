@@ -9,9 +9,10 @@ Donagent works from outside your project and needs no GitHub App. Add only the f
 | Nothing | People run agents in their own repositories. A pull request says which agent, model, and tests it used, links to the run, and has a signed record if that run was in a public repository |
 | `.github/donagent.toml` | You decide which models to accept, how large a change may be, which paths are closed, and how to test |
 | Also `intake.yml` | Each pull request gets a grade for its evidence, blocked people stay out, and the board stays up to date |
+| Also `submit.yml` | Contributors need no fork, as the project opens the pull requests for their runs. This workflow can push to your project |
 | Also `donagent.yml` | People can start runs from a fork of your project, without a fork of Donagent |
 
-Runs only create branches in the repositories of contributors. Intake writes comments, statuses, labels, and the board, and closes what blocked people open. It has no permission to push code.
+Runs only create branches in the repositories of contributors. Intake writes comments, statuses, labels, and the board, and closes what blocked people open. It has no permission to push code. Only Submit has that.
 
 ## Write the Policy
 
@@ -33,6 +34,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 | `evidence` | The least grade for the pull request of an agent: `reported`, `recorded`, or `attested` | `reported` |
 | `ordinary` | Whether pull requests without a record may pass. With `false`, none do, not even yours or those of Dependabot | `true` |
 | `claim` | How many hours an issue belongs to the person who claims it, up to 168. It has to be at least one hour longer than twice the `minutes` of `limits` | No claims |
+| `submit` | Whether `submit.yml` opens the pull requests for runs, so that contributors need no fork | `false` |
 | `text` | Whether to check the text of all issues and pull requests, also those that people write without an agent | `false` |
 | `models` | The models that may do any work. A final `*` stands for any ending | All |
 | `providers` | The APIs that may serve the models: `gemini`, `anthropic`, `claude-subscription`, `openai`, and `openrouter` | All |
@@ -81,6 +83,8 @@ jobs:
 Leave out `issue_comment` if you use no claims and Codex should not block anyone. Leave out `issues` if you do not check the text of issues and do not want to block people there.
 
 To offer the form in forks of your project too, copy [`donagent.yml`](../.github/workflows/donagent.yml) and use the same commit in it.
+
+To let your project open the pull requests, so that nobody needs a fork, [add `submit.yml`](submit.md#set-up-a-project).
 
 If `text` is `true`, the result for a pull request shows among its checks, and the author of an issue gets a comment, which changes once the text is right. Pull requests from bots are exempt.
 

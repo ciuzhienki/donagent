@@ -79,6 +79,8 @@ deny = [
   "src/proxy.rs",
   "src/quota.rs",
   "src/record.rs",
+  "src/submit",
+  "src/submit.rs",
   "src/text.rs",
   "src/verify",
   "src/verify.rs",

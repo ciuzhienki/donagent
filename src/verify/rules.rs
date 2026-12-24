@@ -1,5 +1,4 @@
 //! What speaks against a change whose origin is proven.
-use super::facts::Pull;
 use crate::{
     job::{Machine, Signer},
     ledger::{ModelUse, Report},
@@ -21,11 +20,10 @@ pub fn same(requested: &str, served: &str) -> bool {
         && parts.all(|part| part == "preview" || number(part))
 }
 
-/// Reasons against a change whose origin is proven.
-pub fn objections(policy: &Policy, pull: &Pull, record: &Record) -> Vec<String> {
-    let author = pull.author.as_ref().and_then(|author| author.database_id);
+/// Reasons against a change whose origin is proven, in the pull request of a person.
+pub fn objections(policy: &Policy, person: Option<u64>, record: &Record) -> Vec<String> {
     let mut reasons = Vec::new();
-    if author != Some(record.run.actor_id) {
+    if person != Some(record.run.actor_id) {
         reasons.push(format!(
             "the work is from {}, who did not open this pull request",
             record.run.actor

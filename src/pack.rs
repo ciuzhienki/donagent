@@ -198,7 +198,7 @@ fn pack(policy: &Policy, paths: Option<&[String]>, git: &Git) -> Result<(String,
 }
 
 /// The words of the agent, fit for the description of a pull request that a person reads and opens.
-fn answer(text: &str) -> String {
+pub fn answer(text: &str) -> String {
     let text = text.trim();
     if text.is_empty() || !text::visible(text) || text::secret(text) {
         return "The agent left no summary that can be shown.".into();

@@ -6,7 +6,7 @@ use crate::{claim::Claims, policy::Policy};
 
 impl Contributor {
     /// The claims, which count only if the policy asks for them.
-    fn claims(&self) -> Result<Claims> {
+    pub(super) fn claims(&self) -> Result<Claims> {
         let path = self.claims.as_deref();
         Claims::read(path.context("the claims are missing")?)
     }

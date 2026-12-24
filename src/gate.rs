@@ -15,7 +15,8 @@ use crate::{
 
 mod work;
 
-use work::{Contributor, Item, Kind, Work};
+use work::Work;
+pub use work::{Contributor, Item, Kind};
 
 const RELEASES: &str = include_str!("../agents/releases.toml");
 const PROMPT: &str = include_str!("../agents/prompt.md");
@@ -77,6 +78,8 @@ pub struct Plan {
     pub repository: Repository,
     /// The repository that gets the branch, which has the base too.
     pub fork: String,
+    /// Whether the project itself opens the pull request, once the contributor asks for it.
+    pub submit: bool,
     pub base: String,
     pub task: Task,
     pub title: String,
@@ -125,6 +128,9 @@ pub struct Options {
     /// The name of the repository that gets the branch
     #[arg(long)]
     fork: String,
+    /// The project opens the pull request itself, so nothing is pushed
+    #[arg(long)]
+    submit: bool,
     /// The list of issues and pull requests to choose from, as queries/work.graphql asks for them, with null for each one that does not exist
     #[arg(long)]
     work: PathBuf,
@@ -262,6 +268,10 @@ fn summary(plan: &Plan, skipped: &[(u64, String)]) -> Result<String> {
         ]),
     }
     rows.push(("Most minutes", plan.policy.limits.minutes.to_string()));
+    if plan.submit {
+        let how = "opened by the project, once you ask for it in a comment";
+        rows.push(("Pull request", how.to_owned()));
+    }
     if plan.guest {
         rows.push(("Rules", "yours, as the project has none".to_owned()));
     }
@@ -434,6 +444,7 @@ pub fn run(options: &Options) -> Result<()> {
             id: options.repository_id,
         },
         fork: options.fork.clone(),
+        submit: options.submit,
         base,
         task: Task {
             kind,

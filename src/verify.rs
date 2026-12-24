@@ -1,31 +1,27 @@
 //! Grades the evidence behind a pull request, commit by commit, from what GitHub signed or kept.
 use std::{
-    cmp::Reverse,
     collections::{BTreeMap, HashMap, HashSet},
     fmt::Write as _,
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Result, ensure};
 use serde_json::json;
 
 use crate::{
     change::{sha256, subject},
     policy::{Evidence, Policy, hex},
-    record::{KIND, MARK, Means, RUNS, Record, Source, Summary, read},
+    record::{MARK, Means, RUNS, Record, Source, Summary, read},
 };
 
 mod facts;
+mod proof;
 mod rules;
 
-use facts::{
-    Answer, Attestation, Certificate, Commit, Job, Jobs, Node, Parent, Pull, Run, Statement,
-    Target, Verification,
-};
-use rules::objections;
-
-/// The workflow whose runs count, in any repository that calls it.
-const WORKFLOW: &str = "ciuzhienki/donagent/.github/workflows/contribute.yml";
+pub use facts::Project;
+use facts::{Answer, Commit, Node, Parent, Pull, Target};
+pub use proof::{Proof, Search};
+pub use rules::objections;
 
 #[derive(clap::Args)]
 pub struct Subjects {
@@ -55,10 +51,18 @@ pub struct Options {
     output: PathBuf,
 }
 
-struct Proof {
-    evidence: Evidence,
-    record: Record,
-    link: String,
+#[derive(clap::Args)]
+pub struct Subject {
+    /// The record of a run
+    record: PathBuf,
+}
+
+/// Prints the text that GitHub signed for the change of a record.
+pub fn subject_of(options: &Subject) -> Result<()> {
+    let record: Record = read(&options.record)?;
+    let (project, tree) = (record.repository.id, &record.change.tree);
+    print!("{}", subject(project, &record.base, tree));
+    Ok(())
 }
 
 /// A commit with one parent has a subject. A merge has none, as it mixes the work of others.
@@ -103,201 +107,6 @@ pub fn subjects(options: &Subjects) -> Result<()> {
     Ok(())
 }
 
-/// Checks that every job of a run had a machine of GitHub. The signature speaks only for the job that asked for it, and a machine of the contributor could have made up what the others found.
-fn hosted(options: &Options, run: u64) -> Result<()> {
-    let jobs: Jobs = read(&options.proofs.join(format!("{run}.jobs.json")))
-        .with_context(|| format!("GitHub does not list the jobs of run {run}"))?;
-    ensure!(
-        jobs.total_count == jobs.jobs.len(),
-        "the run has too many jobs to check"
-    );
-    // The machines of GitHub are group 0, a number that no one else can have.
-    let own = jobs
-        .jobs
-        .iter()
-        .filter(|job| job.runner_group_id == Some(0));
-    let own: HashSet<_> = own.filter_map(|job| job.runner_id).collect();
-    let known = |job: &Job| match (job.runner_group_id, job.runner_id) {
-        (Some(group), _) => group == 0,
-        // An attempt also lists the jobs that it took over from an earlier one, with their machine but without its group.
-        (None, Some(machine)) => own.contains(&machine),
-        // The job never started.
-        (None, None) => job.conclusion.as_deref() != Some("success"),
-    };
-    ensure!(
-        jobs.jobs.iter().all(known),
-        "a job of the run used a machine that GitHub does not control"
-    );
-    Ok(())
-}
-
-/// Checks a signature, and tells how much it proves.
-fn signed(options: &Options, attestation: &Attestation, policy: &Policy) -> Result<Evidence> {
-    let Certificate {
-        build_signer_digest,
-        runner_environment,
-        source_repository_identifier,
-        run_invocation_uri,
-    } = &attestation.verification_result.signature.certificate;
-    let Statement {
-        predicate_type,
-        predicate,
-    } = &attestation.verification_result.statement;
-    ensure!(
-        predicate_type == KIND,
-        "the signature is for something else"
-    );
-    // GitHub also finds commits of forks by the name of this repository, so anyone can change the workflow and have that one sign.
-    let evidence = if policy.workflows.is_empty() {
-        Evidence::Reported
-    } else {
-        Evidence::Attested
-    };
-    ensure!(
-        policy.workflows.is_empty() || policy.workflows.contains(build_signer_digest),
-        "the workflow commit {build_signer_digest} is not approved here"
-    );
-    ensure!(
-        runner_environment == "github-hosted",
-        "the run used a machine that GitHub does not control"
-    );
-    let run = &predicate.run;
-    let end = format!("/actions/runs/{}/attempts/{}", run.run_id, run.attempt);
-    ensure!(
-        *source_repository_identifier == run.repository_id.to_string()
-            && run_invocation_uri.ends_with(&end),
-        "the record names another repository or run than the signature"
-    );
-    hosted(options, run.run_id)?;
-    Ok(evidence)
-}
-
-fn kept(run: &Run, record: &Record, target: &Target, policy: &Policy) -> Result<()> {
-    let own = target.database_id;
-    ensure!(
-        run.repository.id == own
-            && run.head_repository.id == own
-            && record.run.repository_id == own,
-        "the run is not from this repository"
-    );
-    ensure!(
-        run.event == "workflow_dispatch"
-            && run.head_branch.as_deref() == Some(&target.default_branch_ref.name),
-        "nobody started the run by hand from the default branch"
-    );
-    let used = run
-        .referenced_workflows
-        .iter()
-        .find(|used| used.path.split('@').next() == Some(WORKFLOW))
-        .context("the run did not use the workflow for contributions")?;
-    ensure!(
-        policy.workflows.is_empty() || policy.workflows.contains(&used.sha),
-        "the workflow commit {} is not approved here",
-        used.sha
-    );
-    ensure!(
-        run.id == record.run.run_id && run.actor.id == record.run.actor_id,
-        "the record names another run or person than GitHub"
-    );
-    Ok(())
-}
-
-fn attested(options: &Options, policy: &Policy, path: &Path) -> Result<Vec<Result<Proof>>> {
-    let attestations: Vec<Attestation> = read(path)?;
-    let check = |attestation: Attestation| {
-        let evidence = signed(options, &attestation, policy)?;
-        let Verification {
-            signature,
-            statement,
-        } = attestation.verification_result;
-        Ok(Proof {
-            evidence,
-            record: statement.predicate,
-            link: signature.certificate.run_invocation_uri,
-        })
-    };
-    Ok(attestations.into_iter().map(check).collect())
-}
-
-fn recorded(
-    options: &Options,
-    policy: &Policy,
-    target: &Target,
-    path: &Path,
-    run: &str,
-) -> Result<Proof> {
-    let record: Record = read(path)?;
-    let run: Run = read(&options.proofs.join(format!("{run}.run.json")))?;
-    kept(&run, &record, target, policy)?;
-    hosted(options, run.id)?;
-    Ok(Proof {
-        evidence: Evidence::Recorded,
-        link: run.html_url,
-        record,
-    })
-}
-
-/// Reads every proof that there is for a commit.
-fn proofs(
-    options: &Options,
-    policy: &Policy,
-    target: &Target,
-    commit: &Commit,
-) -> Result<Vec<Result<Proof>>> {
-    let mut proofs = Vec::new();
-    for entry in std::fs::read_dir(&options.proofs)? {
-        let path = entry?.path();
-        let name = path.file_name().and_then(|name| name.to_str());
-        let Some((of, kind)) = name.and_then(|name| name.split_once('.')) else {
-            continue;
-        };
-        if of != commit.oid {
-            continue;
-        }
-        if kind == "attested.json" {
-            proofs.extend(attested(options, policy, &path)?);
-        } else if let Some((run, _)) = kind
-            .strip_suffix(".record.json")
-            .and_then(|kind| kind.split_once('.'))
-        {
-            proofs.push(recorded(options, policy, target, &path, run));
-        }
-    }
-    Ok(proofs)
-}
-
-/// Finds the best proof of a commit, or the reasons why each one fails.
-fn prove(
-    options: &Options,
-    policy: &Policy,
-    target: &Target,
-    commit: &Commit,
-) -> Result<Proof, Vec<String>> {
-    let Some(text) = change(target, commit) else {
-        return Err(Vec::new());
-    };
-    let known = |proof: &Proof| {
-        let record = &proof.record;
-        text == subject(record.repository.id, &record.base, &record.change.tree)
-    };
-    let mut good = Vec::new();
-    let mut reasons = Vec::new();
-    for proof in proofs(options, policy, target, commit).unwrap_or_else(|error| vec![Err(error)]) {
-        match proof {
-            Ok(proof) if known(&proof) => good.push(proof),
-            Ok(_) => reasons.push("the record is for another change".to_owned()),
-            Err(error) => reasons.push(format!("{error:#}")),
-        }
-    }
-    // A run that failed can leave a record of the same change as one that passed.
-    good.into_iter()
-        .min_by_key(|proof| {
-            let against = objections(policy, &target.pull_request, &proof.record);
-            (against.len(), Reverse(proof.evidence))
-        })
-        .ok_or(reasons)
-}
-
 /// Text for a cell of a table, in a code span so that nothing in it is markup.
 pub fn cell(text: &str) -> String {
     let clean = |c: char| if c.is_control() || c == '`' { ' ' } else { c };
@@ -313,6 +122,13 @@ pub fn run(options: &Options) -> Result<()> {
     }
     let target = read::<Answer>(&options.pull)?.data.repository;
     let pull = &target.pull_request;
+    let (project, person) = (target.project(), pull.person());
+    let search = Search {
+        proofs: &options.proofs,
+        policy: &policy,
+        project: &project,
+        person,
+    };
     let mut table = String::from(
         "| Commit | Evidence | Agent or machine | Model or job | Input | Cached | Output | Tests |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n",
     );
@@ -324,7 +140,11 @@ pub fn run(options: &Options) -> Result<()> {
     for commit in commits.filter(|commit| !joins(pull, commit)) {
         total += 1;
         let short: String = commit.oid.chars().take(10).collect();
-        let proof = match prove(options, &policy, &target, commit) {
+        // A merge has no subject, and so nothing to prove.
+        let found = change(&target, commit)
+            .ok_or_else(Vec::new)
+            .and_then(|text| search.best(&commit.oid, &text));
+        let proof = match found {
             Ok(proof) => proof,
             Err(failed) => {
                 writeln!(table, "| `{short}` | none | | | | | | |")?;
@@ -376,7 +196,7 @@ pub fn run(options: &Options) -> Result<()> {
                 )?;
             }
         }
-        reasons.extend(objections(&policy, pull, &record));
+        reasons.extend(objections(&policy, person, &record));
         let run = (record.run.run_id, record.run.attempt);
         let place = proof.link.strip_prefix("https://github.com/");
         if let Some((place, _)) = place.and_then(|place| place.split_once("/actions/")) {
@@ -417,6 +237,7 @@ pub fn run(options: &Options) -> Result<()> {
                 place: places.remove(&(run, attempt)),
                 job,
                 seconds,
+                by: pull.submitted().map(|_| record.run.actor.clone()),
             }
         })
         .collect();
@@ -482,4 +303,4 @@ pub fn run(options: &Options) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

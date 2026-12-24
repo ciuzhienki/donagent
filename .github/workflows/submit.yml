@@ -1,0 +1,118 @@
+# Opens the pull request for the run of a contributor who asks for it in a comment, so that they need no fork. It is apart from Intake, since it can push to the project. It runs from the default branch and never runs code of a change.
+name: Submit
+
+on:
+  # The jobs check who wrote the comment, and nothing of the change runs.
+  # arbitre ignore=dangerous-triggers
+  issue_comment:
+    types: [created]
+  workflow_call:
+
+permissions: {}
+
+# Each request counts, so none ends another. GitHub refuses a second push for the same run.
+concurrency:
+  group: donagent-submit-${{ github.run_id }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Reads what a stranger sent, and cannot change the code.
+  check:
+    if: github.event.action == 'created' && startsWith(github.event.comment.body, '/donagent submit ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: read
+      attestations: read
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - &source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+      - id: ask
+        run: tool/scripts/submit/ask >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.ask.outputs.run
+        run: tool/scripts/contribute/build run/bin
+      - id: check
+        if: steps.ask.outputs.run
+        run: |
+          gh api --header 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/donagent.toml" >run/donagent.toml
+          tool/scripts/submit/check run "$RUN" >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.ask.outputs.run }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      # In one file, since an artifact forgets which files are programs.
+      - if: steps.check.outputs.ready
+        run: tar --create --file submission.tar --directory run bin donagent.toml submission.json body.md change.patch
+      - if: steps.check.outputs.ready
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: donagent-submission
+          path: submission.tar
+          overwrite: true
+          retention-days: 1
+
+  # The only job that can push. It builds nothing and runs only Git and the client of GitHub.
+  open:
+    needs: check
+    if: needs.check.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      number: ${{ steps.open.outputs.number }}
+    steps:
+      - *source
+      - &submission
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: donagent-submission
+          path: got
+      - &unpack
+        run: mkdir run && tar --extract --file got/submission.tar --directory run
+      - id: open
+        run: tool/scripts/submit/open run >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # GitHub starts no Intake for what a workflow opened.
+  grade:
+    needs: open
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: read
+      attestations: read
+      statuses: write
+    steps:
+      - *source
+      - *submission
+      - *unpack
+      - run: |
+          tool/scripts/intake run "$NUMBER" >>"$GITHUB_STEP_SUMMARY"
+          tool/scripts/board run >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ needs.open.outputs.number }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}

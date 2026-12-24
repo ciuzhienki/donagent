@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# usage: scripts/waiting PROJECT LOGIN ID
+# Prints how many pull requests that runs made for issues are open in PROJECT from the person with this name and number: their own, and those that Submit opened for them. Runs name their branches, so this works in a project without Intake too.
+set -euo pipefail
+
+[[ $# == 3 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+count() {
+  gh api graphql --paginate -F "query=@$(dirname "$0")/../queries/work.graphql" -f operationName=Waiting -f "search=repo:$1 is:pr is:open author:$2" --jq '.data.search.nodes[].headRefName' |
+    awk -v start="$3" 'index($0, start) == 1 { count++ } END { print count + 0 }'
+}
+own=$(count "$1" "$2" donagent/issue-)
+submitted=$(count "$1" app/github-actions "donagent/$3/issue-")
+echo $((own + submitted))

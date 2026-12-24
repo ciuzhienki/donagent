@@ -24,7 +24,7 @@ The label `donagent-blocked` is the list. If an issue or a pull request has it, 
 | --- | --- |
 | See the list | Filter the pull requests with `is:pr label:donagent-blocked`, and the issues with `is:issue label:donagent-blocked`. Clear `is:open` from the filter, since the items are closed |
 | See who added a label, and when | Open the item and read its timeline |
-| Block a person | Add the label to any of their issues or pull requests |
+| Block a person | Add the label to any of their issues or pull requests, or to one that Submit opened for them |
 | Unblock a person | Remove the label from all their items. Then unlock and reopen what you want to go on with |
 
 When you add the label, Intake closes and locks everything that the person has open here. Before it builds or checks anything, it does the same to whatever they open or edit later. The lock also keeps them from asking for a review in a comment.
@@ -51,7 +51,7 @@ Intake reads the findings after each review. If it sees that title in a finding 
 
 A pull request can contain text that tries to steer Codex, so this power is limited:
 
-- Codex can only block the author of the pull request that it reviews.
+- Codex can only block the author of the pull request that it reviews, and nobody for one that Submit opened.
 - It cannot block people with write access or with merged work. Intake then writes a note in its log, and you decide.
 - A finding counts only for 15 minutes, so an old one cannot undo your decision to unblock someone.
 - An attacker may talk Codex out of a block. A review without this finding does not mean that a change is safe.

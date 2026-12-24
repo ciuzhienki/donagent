@@ -16,6 +16,7 @@ use crate::{
     policy::{Evidence, Policy},
     provider::Provider,
     record::{MARK, Source, Summary, read, sources},
+    submit,
     verify::cell,
 };
 
@@ -109,9 +110,18 @@ struct Person {
     place: Option<String>,
 }
 
+/// The person behind a pull request. A workflow opens some for others, and then the runs tell.
+fn person(author: &Actor, sources: &[Source]) -> Option<String> {
+    if submit::program(&author.kind, &author.login) {
+        sources.iter().rev().find_map(|source| source.by.clone())
+    } else {
+        Some(author.login.clone())
+    }
+}
+
 /// Reads the comment that a workflow of the repository left, unless a person wrote or changed it.
 fn evidence(pull: &Pull) -> Option<(Summary, Vec<Source>)> {
-    let program = |actor: &Actor| actor.kind == "Bot" && actor.login == "github-actions";
+    let program = |actor: &Actor| submit::program(&actor.kind, &actor.login);
     let text = pull.comments.nodes.iter().find_map(|comment| {
         let own = comment.author.as_ref().is_some_and(program)
             && comment.editor.as_ref().is_none_or(program);
@@ -222,7 +232,10 @@ fn board(pages: &[Page]) -> Result<String> {
     });
     let known = pulls.filter_map(|pull| Some((pull, evidence(pull)?, pull.author.as_ref()?)));
     for (index, (pull, (summary, sources), author)) in known.enumerate() {
-        let person = people.entry(author.login.clone()).or_default();
+        let Some(login) = person(author, &sources) else {
+            continue;
+        };
+        let person = people.entry(login.clone()).or_default();
         person.merged += u64::from(pull.state == "MERGED");
         let proven = summary.evidence == Evidence::Attested && summary.share.is_none();
         person.proven += u64::from(pull.state == "MERGED" && proven);
@@ -261,7 +274,7 @@ fn board(pages: &[Page]) -> Result<String> {
                 pull.number,
                 pull.url,
                 cell(&pull.title),
-                author.login,
+                login,
                 pull.state.to_lowercase(),
                 cell(&summary.models.join(" + ")),
                 grouped(summary.tokens),
@@ -311,186 +324,4 @@ fn board(pages: &[Page]) -> Result<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::{Value, json};
-
-    use super::*;
-    use crate::{
-        job::tests::offering,
-        policy::tests::{policy, simple},
-        record::RUNS,
-    };
-
-    /// A pull request with one comment, whose author and editor are programs or people.
-    fn pull(number: u64, author: &str, state: &str, comment: Value) -> Value {
-        json!({
-            "baseRefName": "main", "number": number, "title": "Fix | it `now`", "url": format!("https://github.com/e/s/pull/{number}"), "state": state,
-            "author": {"login": author}, "headRepository": {"nameWithOwner": format!("{author}/s")}, "comments": {"nodes": [
-                {"body": "Hello", "author": null, "editor": null}, comment,
-            ]},
-        })
-    }
-
-    /// The comment about runs, each with its number and attempt, its evidence, and its tokens.
-    fn comment(text: &str, runs: &[([u64; 2], Evidence, u64)]) -> Value {
-        let program = json!({"__typename": "Bot", "login": "github-actions"});
-        let runs: Vec<_> = runs
-            .iter()
-            .map(|&([run, attempt], evidence, tokens)| Source {
-                run,
-                attempt,
-                evidence,
-                tokens,
-                place: (run == 50).then(|| "spender/runs".into()),
-                job: (run == 50).then(|| "search".into()),
-                seconds: (run == 50).then_some(61),
-            })
-            .collect();
-        let body = format!("{MARK}{text}\n{RUNS}{} -->\n\n| Commit |", json!(runs));
-        json!({"body": body, "author": program, "editor": null})
-    }
-
-    fn page(nodes: &[Value]) -> Page {
-        let page = json!({"data": {"repository": {
-            "nameWithOwner": "e/s", "defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": nodes},
-        }}});
-        serde_json::from_value(page).unwrap()
-    }
-
-    #[test]
-    fn people_see_what_can_help() {
-        let repository = page(&[]).data.repository;
-        let mut policy = policy();
-        policy.label = "for agents".into();
-        let text = offer(&repository, &policy).unwrap();
-        for part in [
-            "Claude 2.",
-            "`gemini-4-*`, `gpt-5.5-codex`",
-            "](https://github.com/e/s/issues?q=is%3Aissue+is%3Aopen+label%3A%22for+agents%22)",
-        ] {
-            assert!(text.contains(part), "{text}");
-        }
-        policy.simple = Some(simple("easy"));
-        let text = offer(&repository, &policy).unwrap();
-        assert!(text.contains("`gpt-5.5-codex`; with the label `easy` also `z-ai/glm-5.3`\n"));
-        (policy.open, policy.models, policy.simple) = (false, Vec::new(), None);
-        let text = offer(&repository, &policy).unwrap();
-        assert!(text.contains("Models: any\n") && text.contains("Work: none"));
-
-        let mut policy = offering();
-        let text = offer(&repository, &policy).unwrap();
-        assert!(text.contains("label%3A%22compute%22), on GitHub, `lab`, any other machine\n"));
-        policy.jobs.get_mut("search").unwrap().run.clear();
-        let text = offer(&repository, &policy).unwrap();
-        assert!(text.contains("- Job `search`: ") && text.contains("), on `lab`, any"));
-        assert!(text.contains("| `lab` | `someone` | `aarch64` | A maintainer"));
-        policy.providers = vec![Provider::OpenRouter];
-        let text = offer(&repository, &policy).unwrap();
-        assert!(text.contains("- Providers: openrouter\n"));
-        policy.open = false;
-        assert!(!offer(&repository, &policy).unwrap().contains("Job"));
-    }
-
-    #[test]
-    fn digits_are_grouped_in_threes() {
-        for (number, text) in [
-            (0, "0"),
-            (999, "999"),
-            (1000, "1,000"),
-            (9_000_000, "9,000,000"),
-        ] {
-            assert_eq!(grouped(number), text);
-        }
-    }
-
-    #[test]
-    fn people_with_equal_work_share_a_rank() {
-        let text = "attested: m-1, 5 tokens, tests passed";
-        let work = |run| comment(text, &[([run, 1], Evidence::Attested, 5)]);
-        let recorded = comment(
-            "recorded: m-1, 5 tokens, tests passed",
-            &[([4, 1], Evidence::Recorded, 5)],
-        );
-        let pages = [page(&[
-            pull(1, "ann", "MERGED", work(1)),
-            pull(2, "bob", "MERGED", work(2)),
-            pull(3, "cat", "MERGED", recorded),
-            // More signed runs without a merge do not help.
-            pull(5, "cat", "CLOSED", work(5)),
-            pull(6, "dan", "OPEN", work(6)),
-        ])];
-        let text = board(&pages).unwrap();
-        for row in ["| 1 | [ann]", "| 1 | [bob]", "| 3 | [cat]", "| 4 | [dan]"] {
-            assert!(text.contains(row), "{text}");
-        }
-    }
-
-    #[test]
-    fn merged_work_ranks_above_spent_tokens() {
-        let text = "attested: m-1, 100 tokens, tests passed";
-        let signed = comment(text, &[([40, 1], Evidence::Attested, 100)]);
-        let person = json!({"__typename": "User", "login": "github-actions"});
-        let (mut forged, mut edited, mut quoted) = (signed.clone(), signed.clone(), signed.clone());
-        forged["author"] = person.clone();
-        edited["editor"] = person;
-        quoted["body"] = json!(format!("> {MARK}{text}"));
-        let mut updated = signed.clone();
-        updated["editor"] = signed["author"].clone();
-        let large = comment(
-            "attested: m-1, 9000000 tokens, tests passed",
-            &[([50, 1], Evidence::Attested, 9_000_000)],
-        );
-        let part = comment(
-            "recorded for 1 of 2 commits: m-2, 50 tokens, tests passed",
-            &[([30, 1], Evidence::Recorded, 50)],
-        );
-        // This one goes on with the run of another, which was closed, in a second attempt.
-        let again = comment(
-            "attested: m-1, 107 tokens, tests passed",
-            &[
-                ([40, 1], Evidence::Attested, 100),
-                ([40, 2], Evidence::Attested, 7),
-            ],
-        );
-        let failed = comment(
-            "Not accepted: the tests failed",
-            &[([70, 1], Evidence::Attested, 9)],
-        );
-        let mut inner = pull(8, "helper", "MERGED", again.clone());
-        inner["baseRefName"] = json!("topic");
-        let mut alone = pull(5, "spender", "OPEN", large);
-        alone["headRepository"] = Value::Null;
-        let pages = [
-            page(&[
-                pull(9, "helper", "MERGED", again),
-                inner,
-                alone,
-                pull(4, "helper", "CLOSED", updated),
-                pull(3, "helper", "CLOSED", part),
-            ]),
-            page(&[
-                pull(2, "forger", "MERGED", forged),
-                pull(1, "editor", "MERGED", edited),
-                pull(6, "quoter", "MERGED", quoted),
-                pull(7, "failed", "OPEN", failed),
-            ]),
-        ];
-        let text = board(&pages).unwrap();
-        let rows: Vec<_> = text
-            .lines()
-            .filter(|line| line.starts_with("| ") && line.contains("](https://"))
-            .collect();
-        assert_eq!(
-            rows,
-            [
-                "| 1 | [helper](https://github.com/helper) | 1 | 0 | [2 of 3](https://github.com/helper/s/actions/workflows/donagent.yml) | `m-1, m-2` | 157 | 0 |",
-                "| 2 | [spender](https://github.com/spender) | 0 | 1 | [1 of 1](https://github.com/spender/runs/actions/workflows/donagent.yml) | `m-1` | 9,000,000 | 1, 2 min on GitHub |",
-                "| [#9](https://github.com/e/s/pull/9) `Fix \\| it  now ` | helper | merged | `m-1` | 107 | attested |",
-                "| [#5](https://github.com/e/s/pull/5) `Fix \\| it  now ` | spender | open | `m-1` | 9,000,000 | attested |",
-                "| [#4](https://github.com/e/s/pull/4) `Fix \\| it  now ` | helper | closed | `m-1` | 100 | attested |",
-                "| [#3](https://github.com/e/s/pull/3) `Fix \\| it  now ` | helper | closed | `m-2` | 50 | recorded, 1 of 2 commits |",
-            ]
-        );
-        assert!(board(&[]).unwrap().contains("No recorded work yet"));
-    }
-}
+mod tests;

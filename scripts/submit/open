@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# usage: scripts/submit/open DIRECTORY
+# Makes a commit of DIRECTORY/change.patch in GITHUB_REPOSITORY, on a new branch with a pull request for an issue, or on the branch of the pull request that the run went on with. It prints number=NUMBER of the pull request. DIRECTORY/submission.json and body.md have what check found. This is the only script that writes to the code of the project, so it runs no program but those of the machine, and it never puts the files of the change on the disk.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$(realpath "$1") here=$(realpath "$(dirname "$0")/..") project=$GITHUB_REPOSITORY
+submission() { jq -r ".$1" "$directory/submission.json"; }
+event() { jq -r "$1" "$GITHUB_EVENT_PATH"; }
+login=$(event .comment.user.login) actor=$(event .comment.user.id)
+kind=$(submission kind) number=$(submission number) base=$(submission base) branch=$(submission branch)
+answer() {
+  printf '<!-- donagent answer -->\n@%s, %s\n' "$login" "$1" >"$directory/comment.md"
+  "$here/comment" "$number" "$directory/comment.md" --new
+}
+
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=$directory/project.git
+remote() { git -c credential.helper= -c credential.helper='!gh auth git-credential' "$@"; }
+git init --quiet --bare "$GIT_DIR"
+remote fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$project.git" "$base"
+git read-tree "$base"
+git apply --cached "$directory/change.patch"
+tree=$(git write-tree)
+[[ $tree == "$(submission tree)" ]] || {
+  echo 'donagent: the patch gives other files than the record says' >&2
+  exit 1
+}
+export GIT_AUTHOR_NAME=$login GIT_AUTHOR_EMAIL=$actor+$login@users.noreply.github.com
+export GIT_COMMITTER_NAME='github-actions[bot]' GIT_COMMITTER_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
+commit=$(git commit-tree "$tree" -p "$base" -m "$(submission title)" -m "$(submission message)")
+
+# Without force, GitHub refuses the push if the branch has other commits by now.
+if ! remote push --quiet "$GITHUB_SERVER_URL/$project.git" "$commit:refs/heads/$branch"; then
+  answer "GitHub refused the push to the branch \`$branch\`. If it exists, this run was submitted before."
+  exit 1
+fi
+if [[ $kind == pull ]]; then
+  answer "commit $commit adds the change of your run. A maintainer has to approve the checks."
+  echo "number=$number"
+  exit
+fi
+if ! new=$(gh api --method POST "repos/$project/pulls" -f "title=$(submission title)" -f "head=$branch" -f "base=$(event .repository.default_branch)" -F "body=@$directory/body.md" --jq .number); then
+  remote push --quiet --delete "$GITHUB_SERVER_URL/$project.git" "refs/heads/$branch"
+  answer 'GitHub did not let the workflow open a pull request. A maintainer has to turn on "Allow GitHub Actions to create and approve pull requests" under Settings → Actions → General. Then ask again.'
+  exit 1
+fi
+answer "your run is now pull request #$new. A maintainer has to approve its checks. To answer a review, start a run with \`$new\` under \`work\`, and submit it there."
+echo "number=$new"

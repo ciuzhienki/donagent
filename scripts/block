@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/block
-# Keeps out the people whom the owner blocks. An issue or a pull request with the label donagent-blocked blocks its author: this closes and locks the one of the event, and all their open ones once somebody adds the label. Codex adds it too, through this script, when a review of a pull request has the finding "Block the author", which AGENTS.md describes. People who can write here are never blocked. It prints blocked=true or blocked=false for later steps, and needs no other program of Donagent, so that a flood costs little.
+# Keeps out the people whom the owner blocks. An issue or a pull request with the label donagent-blocked blocks its author, or the person for whom Submit opened it: this closes and locks the one of the event, and all their open ones once somebody adds the label. Codex adds it too, through this script, when a review of a pull request has the finding "Block the author", which AGENTS.md describes. People who can write here are never blocked, and Codex blocks nobody for what Submit opened. It prints blocked=true or blocked=false for later steps, and needs no other program of Donagent, so that a flood costs little.
 set -euo pipefail
 
 (($# == 0)) || {
@@ -13,10 +13,16 @@ end() {
   echo "blocked=$1"
   exit
 }
-read -r number login kind role action commenter < <(jq -r '
+here=$(dirname "$0")
+read -r number login kind role action commenter person < <(jq -r '
   (.issue // .pull_request // {}) as $item
-  | [$item.number // 0, $item.user.login // "-", $item.user.type // "-", $item.author_association // "-", .action // "-", .comment.user.login // "-"]
+  | [$item.number // 0, $item.user.login // "-", $item.user.type // "-", $item.author_association // "-", .action // "-", .comment.user.login // "-",
+      (.pull_request // {} | select(.user.login == "github-actions[bot]" and .head.repo.id == .base.repo.id) | .head.ref | capture("^donagent/(?<id>[0-9]+)/").id) // "-"]
   | map(tostring) | join(" ")' "$GITHUB_EVENT_PATH")
+if [[ $person != - && $action == labeled ]]; then
+  # A maintainer added the label to what Submit opened for this person.
+  login=$(gh api "user/$person" --jq .login) kind=User
+fi
 [[ $number != 0 && $kind == User && ! $role =~ ^(OWNER|MEMBER|COLLABORATOR)$ ]] || end false
 
 if [[ $commenter != - ]]; then
@@ -30,13 +36,18 @@ if [[ $commenter != - ]]; then
   # Someone else may have talked Codex into it, so it cannot shut out a person whose work is part of the project.
   [[ $role != CONTRIBUTOR ]] || end false "Codex asks to block $login, who has contributed before, so a person has to add the label $label"
   gh api --method POST "repos/$project/issues/$number/labels" -f "labels[]=$label" --silent
-elif [[ $(gh api "repos/$project/issues?creator=$login&labels=$label&state=all&per_page=1" | jq length) == 0 ]]; then
-  end false
+else
+  [[ $person != - ]] || person=$(jq -r '(.issue // .pull_request).user.id' "$GITHUB_EVENT_PATH")
+  blocked=$("$here/blocked" "$login" "$person")
+  [[ $blocked == true ]] || end false
 fi
 
 numbers=$number
-[[ $commenter == - && $action != labeled ]] ||
-  numbers+=" $(gh api --paginate --slurp "repos/$project/issues?creator=$login&state=open&per_page=100" | jq -r --argjson number "$number" '[.[][].number | select(. != $number)] | join(" ")')"
+if [[ $commenter != - || $action == labeled ]]; then
+  numbers+=" $(gh api --paginate --slurp "repos/$project/issues?creator=$login&state=open&per_page=100" | jq -r --argjson number "$number" '[.[][] | select(.number != $number and (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR") | not)) | .number] | join(" ")')"
+  [[ $person == - ]] ||
+    numbers+=" $(gh pr list --repo "$project" --state open --limit 1000 --json number,headRefName,isCrossRepository | jq -r --arg start "donagent/$person/" --argjson number "$number" '[.[] | select((.isCrossRepository | not) and .number != $number and (.headRefName | startswith($start))) | .number] | join(" ")')"
+fi
 # Later steps have to know it even if GitHub refuses one of these requests.
 echo blocked=true
 for number in $numbers; do

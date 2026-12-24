@@ -13,7 +13,8 @@ number=$(event .issue.number) login=$(event .comment.user.login) actor=$(event .
 wish=$(event '.comment.body | gsub("^\\s+|\\s+$"; "")')
 [[ $wish =~ ^/donagent\ (take|drop)$ && $(event .comment.user.type) == User ]] || exit 0
 # A blocked person can still write on the issues of others.
-[[ $(gh api "repos/$project/issues?creator=$login&labels=donagent-blocked&state=all&per_page=1" | jq length) == 0 ]] || exit 0
+blocked=$("$here/blocked" "$login" "$actor")
+[[ $blocked == false ]] || exit 0
 
 "$directory/bin/donagent" policy "$directory/donagent.toml" >"$directory/policy.json"
 hours=$(jq '.claim // 0' "$directory/policy.json")
@@ -42,8 +43,7 @@ fi
 queries=$here/../queries
 gh api graphql -F "query=@$queries/work.graphql" -f operationName=Named -f "owner=${project%/*}" -f "name=${project#*/}" -F "number=$number" |
   jq '[.data.repository.issueOrPullRequest]' >"$directory/work.json"
-waiting=$(gh api graphql --paginate -F "query=@$queries/work.graphql" -f operationName=Waiting -f "search=repo:$project is:pr is:open author:$login" \
-  --jq '.data.search.nodes[].headRefName | select(startswith("donagent/issue-"))' | wc --lines)
+waiting=$("$here/waiting" "$project" "$login" "$actor")
 # Branches of the contributor do not matter yet, so there is no list of them.
 if ! until=$("$directory/bin/donagent" take --policy "$directory/donagent.toml" --work "$directory/work.json" --claims "$claims" --now "$now" \
   --wanted "$number" --actor-id "$actor" --own-id 0 --branches /dev/null --waiting "$waiting" 2>"$directory/problem.txt"); then

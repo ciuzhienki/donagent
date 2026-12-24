@@ -17,6 +17,7 @@ mod provider;
 mod proxy;
 mod quota;
 mod record;
+mod submit;
 mod text;
 mod verify;
 
@@ -53,6 +54,10 @@ enum Command {
     Record(record::Options),
     /// List the commits of a pull request with the hashes that a record would have
     Subjects(verify::Subjects),
+    /// Print the text that GitHub signs for the change of a record
+    Subject(verify::Subject),
+    /// Decide whether the project opens a pull request for the run of a contributor, or adds the change to one
+    Submit(submit::Options),
     /// Grade the evidence behind a pull request
     Verify(verify::Options),
     /// Print who helped with which agents, from the answers of GitHub to queries/board.graphql
@@ -84,6 +89,8 @@ async fn main() -> ExitCode {
         Command::Guard(options) => guard::run(&options),
         Command::Record(options) => record::run(options),
         Command::Subjects(options) => verify::subjects(&options),
+        Command::Subject(options) => verify::subject_of(&options),
+        Command::Submit(options) => submit::run(&options),
         Command::Verify(options) => verify::run(&options),
         Command::Board(options) => board::run(&options),
     };

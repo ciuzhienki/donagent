@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       project:
-        description: "The project to help, as in owner/name, or your fork of it if that has another name; empty: the project that this repository is a fork of"
+        description: "The project to help, as in owner/name, or your fork of it to go through the fork; empty: the project that this repository is a fork of"
         type: string
       work:
         description: "Issues with the label donagent or pull requests of yours, the most wanted first, as in 12 34; empty: your own first, then others"

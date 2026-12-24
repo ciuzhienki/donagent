@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       project:
-        description: The project, as in owner/name, or your fork of it if that has another name; without one, the parent of this repository, or this repository itself if it is no fork
+        description: The project, as in owner/name, or your fork of it to go through the fork; without one, the parent of this repository, or this repository itself if it is no fork
         type: string
         default: ""
       work:
@@ -155,7 +155,7 @@ jobs:
         env:
           HASH: ${{ needs.plan.outputs.programs }}
           PLAN: ${{ needs.plan.outputs.plan }}
-      - if: fromJSON(needs.plan.outputs.plan).fork != github.repository
+      - if: "!fromJSON(needs.plan.outputs.plan).submit && fromJSON(needs.plan.outputs.plan).fork != github.repository"
         run: tool/scripts/contribute/reach run
         env:
           TOKEN: ${{ secrets.fork-token }}
@@ -218,7 +218,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: donagent-change-${{ fromJSON(steps.pack.outputs.change).patch }}
-          path: run/change.patch
+          path: |
+            run/change.patch
+            run/answer.md
 
   # The change may be hostile, so this job has no secret, and the tests have no network.
   test:
@@ -295,7 +297,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Only the token for another repository needs the environment, and then a person can read the change before they approve.
-    environment: ${{ fromJSON(needs.plan.outputs.plan).fork != github.repository && 'donagent' || '' }}
+    environment: ${{ !fromJSON(needs.plan.outputs.plan).submit && fromJSON(needs.plan.outputs.plan).fork != github.repository && 'donagent' || '' }}
     permissions:
       contents: write
     steps:
@@ -306,5 +308,5 @@ jobs:
       - run: mv run/files/.git run/base.git && tool/scripts/contribute/apply run
       - run: tool/scripts/contribute/publish run >>"$GITHUB_STEP_SUMMARY"
         env:
-          GH_TOKEN: ${{ fromJSON(needs.plan.outputs.plan).fork != github.repository && secrets.fork-token || github.token }}
+          GH_TOKEN: ${{ !fromJSON(needs.plan.outputs.plan).submit && fromJSON(needs.plan.outputs.plan).fork != github.repository && secrets.fork-token || github.token }}
           PROOF: ${{ needs.record.outputs.proof }}

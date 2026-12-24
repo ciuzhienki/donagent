@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# usage: scripts/proof DIRECTORY NAME DIGEST VISIBILITY OWNER...
+# Saves in DIRECTORY/proofs what GitHub knows about the change whose subject is the file NAME.txt there, with this SHA-256 hash. For a PUBLIC project, that is a signature for a run in a repository of one of the OWNERs. For any other, it is what runs in GITHUB_REPOSITORY left. There is no file if there is no proof.
+set -euo pipefail
+
+(($# >= 5)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 proofs=$1/proofs name=$2 digest=$3 visibility=$4 project=$GITHUB_REPOSITORY
+shift 4
+source=ciuzhienki/donagent/.github/workflows/contribute.yml
+kind=https://github.com/ciuzhienki/donagent/contribution/v1
+
+# Saves an answer of GitHub in a file, or no file if there is none, and then the proof that needs it fails.
+save() { gh api "$1" >"$2" || rm "$2"; }
+
+runs=
+if [[ $visibility == PUBLIC ]]; then
+  signed=$proofs/$name.attested.json
+  for owner in "$@"; do
+    # Without a signature the command fails. The run can be in any repository of the owner, whose number the record has.
+    if gh attestation verify "$proofs/$name.txt" --owner "$owner" --signer-workflow "$source" --predicate-type "$kind" \
+      --deny-self-hosted-runners --format json >"$signed"; then
+      runs=$(jq -r '.[].verificationResult.signature.certificate.runInvocationURI | capture("^https://github.com/(?<run>[^/]+/[^/]+/actions/runs/[0-9]+)/").run' "$signed")
+      break
+    fi
+    rm "$signed"
+  done
+else
+  # GitHub signs nothing for this repository, so the artifacts of runs here are the best evidence there is.
+  while read -r artifact run; do
+    gh api "repos/$project/actions/artifacts/$artifact/zip" >"$directory/record.zip"
+    unzip -p "$directory/record.zip" record.json | head -c 100000 >"$proofs/$name.$run.$artifact.record.json"
+    save "repos/$project/actions/runs/$run" "$proofs/$run.run.json"
+    runs+=" $project/actions/runs/$run"
+  done < <(gh api "repos/$project/actions/artifacts?name=donagent-record-$digest&per_page=10" --jq '.artifacts[] | select(.expired | not) | "\(.id) \(.workflow_run.id)"')
+fi
+for run in $runs; do
+  save "repos/$run/jobs?filter=all&per_page=100" "$proofs/${run##*/}.jobs.json"
+done
