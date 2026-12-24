@@ -136,7 +136,7 @@ This step lets a workflow push to your project, so read [what that means](submit
 
 ## 5. Choose What Else You Want
 
-- **A form in your own project.** Copy [`donagent.yml`](../.github/workflows/donagent.yml), and people can start runs from a fork of your project, without a fork of Donagent.
+- **A form in your own project.** Copy [`donagent.yml`](../.github/workflows/donagent.yml), and people can start runs from a fork of your project, without another repository for their runs.
 - **A duty agent.** [`duty.yml`](duty.md#set-it-up) lists open work for you, and can only read.
 - **Work for machines.** [Jobs](compute.md) need computing time and no model.
 

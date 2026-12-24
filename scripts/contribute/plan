@@ -64,10 +64,13 @@ fi
 guest=() policy=$directory/donagent.toml
 if ! file "$project" "$reference" .github/donagent.toml >"$policy"; then
   guest=(--guest)
-  if [[ $fork != "$GITHUB_REPOSITORY" ]] && file "$GITHUB_REPOSITORY" "$GITHUB_SHA" ".github/donagent/$project.toml" >"$policy"; then
+  [[ $project != "$GITHUB_REPOSITORY" ]] || stop "enter the project, as in owner/name, since $project has no .github/donagent.toml of its own"
+  if file "$GITHUB_REPOSITORY" "$GITHUB_SHA" ".github/donagent/$project.toml" >"$policy"; then
     :
   elif [[ $project == "$fork" ]] || ! file "$fork" "$branch" .github/donagent.toml >"$policy"; then
-    stop "$project has no .github/donagent.toml, so start Preflight for it, which suggests one that you can keep in this repository"
+    # A later step suggests some.
+    jq --null-input --arg project "$project" --arg commit "$base" '{$project, $commit}' >"$directory/first.json"
+    stop "$project has no rules in .github/donagent.toml, and neither has $GITHUB_REPOSITORY for it, so see the summary of this run for some to start from"
   fi
 fi
 "$directory/bin/donagent" policy "$policy" >"$directory/policy.json"

@@ -49,13 +49,15 @@ jobs:
       pull-requests: write
     steps:
       - &source
+        name: Get Donagent
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: tool
           persist-credentials: false
-      - run: tool/scripts/block
+      - name: Block or free a person
+        run: tool/scripts/block
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -70,8 +72,10 @@ jobs:
       pull-requests: read
     steps:
       - *source
-      - run: tool/scripts/contribute/build run/bin
-      - run: |
+      - name: Get the programs
+        run: tool/scripts/contribute/build run/bin
+      - name: Answer the claim
+        run: |
           gh api --header 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/donagent.toml" >run/donagent.toml
           tool/scripts/claim run
         env:
@@ -90,45 +94,54 @@ jobs:
       statuses: write
     steps:
       - *source
-      - id: block
+      - name: See if the person is blocked
+        id: block
         if: github.event.action != 'closed'
         run: tool/scripts/block >>"$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
       # Nothing that passed under the old policy counts until it has a new grade. If anything below fails, this stays.
-      - if: "!github.event.action"
+      - name: Hold the grades from before the change
+        if: "!github.event.action"
         run: tool/scripts/regrade --hold
         env:
           BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
-      - if: steps.block.outputs.blocked != 'true'
+      - name: Get the programs
+        if: steps.block.outputs.blocked != 'true'
         run: tool/scripts/contribute/build run/bin
-      - if: steps.block.outputs.blocked != 'true'
+      - name: Get the policy
+        if: steps.block.outputs.blocked != 'true'
         run: |
           gh api --header 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/donagent.toml" >run/donagent.toml
         env:
           GH_TOKEN: ${{ github.token }}
-      - if: github.event.action && github.event.action != 'closed' && steps.block.outputs.blocked != 'true'
+      - name: Check the text
+        if: github.event.action && github.event.action != 'closed' && steps.block.outputs.blocked != 'true'
         run: run/bin/donagent check --policy run/donagent.toml "$GITHUB_EVENT_PATH"
-      - if: always() && github.event.issue && steps.block.outputs.blocked != 'true'
+      - name: Answer on the issue
+        if: always() && github.event.issue && steps.block.outputs.blocked != 'true'
         run: tool/scripts/remind run "$NUMBER"
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.issue.number }}
       # Edits count too, as they can change the base, and as this run ends one that was about to grade the last push. The grade of merged work stays, since GitHub deletes the runs behind it after some months.
-      - if: always() && github.event.pull_request.state == 'open' && steps.block.outputs.blocked != 'true'
+      - name: Grade the evidence
+        if: always() && github.event.pull_request.state == 'open' && steps.block.outputs.blocked != 'true'
         run: tool/scripts/intake run "$NUMBER" >>"$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
-      - if: "!github.event.action"
+      - name: Grade the open pull requests again
+        if: "!github.event.action"
         run: tool/scripts/regrade run >>"$GITHUB_STEP_SUMMARY"
         env:
           BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
-      - if: always() && !github.event.issue && steps.block.outputs.blocked != 'true'
+      - name: Update the board
+        if: always() && !github.event.issue && steps.block.outputs.blocked != 'true'
         run: tool/scripts/board run >>"$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# usage: join PROVIDER [REPOSITORY]
+# Sets up a public repository in your account from which you can start runs. PROVIDER is gemini, anthropic, claude-subscription, openai, or openrouter, and REPOSITORY a name other than donagent-runs. It gets the workflow, and an environment that asks you before a run can use your key. GitHub CLI then asks for the key, which this script never sees. A second start only adds what is missing, such as the key for another provider. This one file is all that it takes, along with gh, so you can read it first and then run it without the rest of Donagent.
+set -euo pipefail
+
+usage() {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+(($# == 1 || $# == 2)) || usage
+case $1 in
+gemini) secret=DONAGENT_GEMINI_KEY choice='agent=agy' ;;
+anthropic) secret=DONAGENT_ANTHROPIC_KEY choice='agent=claude' ;;
+claude-subscription) secret=DONAGENT_CLAUDE_TOKEN choice='agent=claude -f provider=claude-subscription' ;;
+openai) secret=DONAGENT_OPENAI_KEY choice='agent=codex' ;;
+openrouter) secret=DONAGENT_OPENROUTER_KEY choice='agent=codex -f provider=openrouter' ;;
+*) usage ;;
+esac
+
+read -r login id <<<"$(gh api user --jq '"\(.login) \(.id)"')"
+repository=$login/${2:-donagent-runs} workflow=.github/workflows/donagent.yml
+about() { gh api "repos/$repository" --jq '"\(.private) \(.default_branch)"'; }
+facts=$(about 2>/dev/null) || {
+  gh repo create "$repository" --public --add-readme --description 'The runs of my agents with Donagent'
+  facts=$(about)
+}
+read -r private branch <<<"$facts"
+[[ $private == false ]] || {
+  echo "$repository is private, and GitHub signs only the runs of public repositories, so name another one" >&2
+  exit 1
+}
+
+# Before the workflow and the key, so that neither is ever there without a person to ask.
+environment=repos/$repository/environments/donagent
+gh api --method PUT "$environment" --silent --input - <<<"{\"reviewers\": [{\"type\": \"User\", \"id\": $id}], \"deployment_branch_policy\": {\"protected_branches\": false, \"custom_branch_policies\": true}}"
+[[ $(gh api "$environment/deployment-branch-policies" --jq ".branch_policies[] | select(.name == \"$branch\") | .name") ]] ||
+  gh api --method POST "$environment/deployment-branch-policies" --silent -f "name=$branch" -f type=branch
+gh api "repos/$repository/contents/$workflow" --silent 2>/dev/null || {
+  text=$(gh api "repos/ciuzhienki/donagent/contents/$workflow" --jq .content)
+  gh api --method PUT "repos/$repository/contents/$workflow" --silent -f message='Add Donagent' -f "content=$text" || {
+    echo "GitHub CLI may not add workflows yet, so allow it with: gh auth refresh --scopes workflow" >&2
+    exit 1
+  }
+}
+gh secret set "$secret" --env donagent --repo "$repository"
+
+echo "
+You can now start runs at https://github.com/$repository/actions/workflows/donagent.yml, or with this command:
+
+  gh workflow run donagent.yml --repo $repository -f project=OWNER/NAME -f work=NUMBER -f $choice -f model=MODEL
+
+Each run waits until you have read its plan and approved it."

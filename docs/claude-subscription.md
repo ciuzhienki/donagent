@@ -1,9 +1,9 @@
 # Use a Claude Subscription
 
-With a Pro plan or a higher one, you can use your subscription instead of an API key. First follow the [setup for contributors](contributors.md#setup), but skip the key.
+With a Pro plan or a higher one, you can use your subscription instead of an API key. The rest of the [setup for contributors](contributors.md#setup) stays the same.
 
 1. Run `claude setup-token` in your own terminal and sign in with the browser. The browser shows a code, which you paste back into the terminal. Only then does the terminal show the token. It starts with `sk-ant-oat`, appears only once, and is valid for a year. It may take two lines, so copy all of it.
-2. Add it to the environment `donagent` as `DONAGENT_CLAUDE_TOKEN`. Never give it to anyone.
+2. Run `bash join claude-subscription`, which asks for it, or add it to the environment `donagent` as `DONAGENT_CLAUDE_TOKEN` by hand. Never give it to anyone else.
 3. When you start a run, choose the agent `claude` and the provider `claude-subscription`.
 
 ## Limit the Use

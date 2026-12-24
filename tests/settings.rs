@@ -94,6 +94,73 @@ fn a_key_needs_a_person_who_approves_its_use() {
 }
 
 #[test]
+fn one_command_sets_up_a_repository_for_runs() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let cases = r#"'api user'*) echo me 3 ;;
+'repo create'*) echo "$*" >>calls.txt; echo false main >about.txt ;;
+'api repos/me/donagent-runs --jq'*) cat about.txt || exit 1 ;;
+*'--input -') echo "$* $(cat)" >>calls.txt ;;
+'api repos/me/donagent-runs/environments/donagent/deployment-branch-policies --jq'*) cat rules.txt ;;
+'api repos/me/donagent-runs/contents/'*' --silent') cat form.txt || exit 1 ;;
+'api repos/ciuzhienki/donagent/contents/.github/workflows/donagent.yml --jq .content') printf 'eA==\n' ;;
+'secret set'*) echo "$*" >>calls.txt ;;
+"#;
+    let join = |arguments: &[&str]| {
+        let output = script(home, "join", arguments, cases, &[]);
+        let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
+        (output, calls)
+    };
+    let write = |name: &str, text: &str| std::fs::write(home.join(name), text).unwrap();
+    write("rules.txt", "");
+    let (output, calls) = join(&["gemini"]);
+    assert!(output.status.success(), "{output:?}");
+    let calls: Vec<_> = calls.lines().collect();
+    let place = "repos/me/donagent-runs";
+    let environment = format!(
+        "api --method PUT {place}/environments/donagent --silent --input - {{\"reviewers\": [{{\"type\": \"User\", \"id\": 3}}], \"deployment_branch_policy\": {{\"protected_branches\": false, \"custom_branch_policies\": true}}}}"
+    );
+    let rule = format!(
+        "api --method POST {place}/environments/donagent/deployment-branch-policies --silent -f name=main -f type=branch"
+    );
+    let form = format!(
+        "api --method PUT {place}/contents/.github/workflows/donagent.yml --silent -f message=Add Donagent -f content=eA=="
+    );
+    // The person comes first, and the key last.
+    assert_eq!(
+        calls,
+        [
+            "repo create me/donagent-runs --public --add-readme --description The runs of my agents with Donagent",
+            &environment,
+            &rule,
+            &form,
+            "secret set DONAGENT_GEMINI_KEY --env donagent --repo me/donagent-runs",
+        ]
+    );
+    let printed = String::from_utf8(output.stdout).unwrap();
+    assert!(printed.contains("gh workflow run donagent.yml --repo me/donagent-runs"));
+
+    // Another key later changes nothing else.
+    write("rules.txt", "main\n");
+    write("form.txt", "");
+    let (output, calls) = join(&["claude-subscription"]);
+    let secret = "secret set DONAGENT_CLAUDE_TOKEN --env donagent --repo me/donagent-runs";
+    assert_eq!(calls, format!("{environment}\n{secret}\n"));
+    let printed = String::from_utf8(output.stdout).unwrap();
+    assert!(printed.contains("-f agent=claude -f provider=claude-subscription"));
+
+    // GitHub signs nothing for a private one.
+    write("about.txt", "true main\n");
+    let (output, calls) = join(&["gemini"]);
+    assert!(output.status.code() == Some(1) && calls.is_empty());
+    let (output, calls) = join(&["mistral"]);
+    assert!(output.status.code() == Some(2) && calls.is_empty());
+}
+
+#[test]
 fn a_push_needs_a_token_for_chosen_repositories() {
     if !ready() {
         return;

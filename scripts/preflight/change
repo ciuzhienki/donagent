@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/preflight/change DIRECTORY [HEAD [--tests]]
-# Checks that the setup in DIRECTORY/files left nothing that would become part of a change. Then it replaces the files with their merge with commit HEAD of GITHUB_REPOSITORY, if any. It prints snapshot=, the hash of this merge, the environment, and WORKFLOW_SHA, the commit of the workflow, and tests=true if both tests and other files differ, by the policy in DIRECTORY. With --tests, it drops what earlier tests left, and replaces only the tests, which should then fail if they test the rest of the change. The files may be hostile, so nothing here runs them, and Git reads no settings of theirs.
+# Replaces the files in DIRECTORY/files with their merge with commit HEAD of GITHUB_REPOSITORY, if any. It prints snapshot=, the hash of this merge, the environment, and WORKFLOW_SHA, the commit of the workflow, and tests=true if both tests and other files differ, by the policy in DIRECTORY. With --tests, it drops what earlier tests left, and replaces only the tests, which should then fail if they test the rest of the change. The files may be hostile, so nothing here runs them, and Git reads no settings of theirs.
 set -euo pipefail
 
 [[ $# == 1 || $# == 2 || ($# == 3 && $3 == --tests) ]] || {
@@ -8,19 +8,14 @@ set -euo pipefail
   exit 2
 }
 here=$(realpath "$(dirname "$0")") directory=$(realpath "$1") head=${2:-} only=${3:-}
+[[ $head ]] || exit 0
 export GIT_LITERAL_PATHSPECS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=$directory/base.git GIT_WORK_TREE=$directory/files
 cd "$directory/files"
 if [[ $only ]]; then
   git -c core.hooksPath=/dev/null -c core.fsmonitor=false read-tree -u --reset HEAD
-  git -c core.fsmonitor=false clean --quiet --force -d
+  # Twice, or repositories would stay.
+  git -c core.fsmonitor=false clean --quiet --force --force -d
 fi
-# In the place of a submodule, Git would obey the settings of whatever the setup put there, so it only compares its commit.
-left=$(git -c core.fsmonitor=false status --porcelain --ignore-submodules=dirty)
-[[ -z $left ]] || {
-  printf 'donagent: the setup changes files that Git does not ignore, so they would become part of each change:\n%s\n' "$left" >&2
-  exit 1
-}
-[[ $head ]] || exit 0
 base=$(git rev-parse HEAD)
 GIT_DIR=$directory/merge.git "$here/../merge" "$base" "$head" >"$directory/merge.json"
 # Each merged file is that of the base, that of the head, or a new one, which only the other repository has.

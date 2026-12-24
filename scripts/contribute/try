@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/try DIRECTORY
+# Runs the tests of the policy once on a copy of what the setup made of DIRECTORY/files, and fails if they do. Only the contributor vouches for rules that they brought, so this shows that the rules work before a run costs tokens.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+mkdir "$1/try"
+# Without a setup, there is no home yet.
+[[ -d $1/home ]] || mkdir "$1/home"
+cp --archive "$1/files" "$1/home" "$1/plan.json" "$1/try"
+[[ $("$(dirname "$0")/test" "$1/try") == passed=true ]] || {
+  echo "::error::The tests of $(jq -r .repository.name "$1/plan.json") fail before any change, so change the rules that you brought. Often a test needs the network, or the image lacks a tool."
+  exit 1
+}
+# Go, for one, locks the directories of its modules.
+chmod --recursive u+w "$1/try"
+rm --recursive --force "$1/try"

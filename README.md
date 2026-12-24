@@ -57,11 +57,11 @@ A signature proves where a change comes from, not that it is right, so every cha
 
 ## Install
 
-**To contribute**, fork this repository once and store a key in your fork. You can then help any public project, and choose it each time you start a run. The [guide for contributors](docs/contributors.md) has the steps.
+**To contribute**, set up a small repository for your runs and your key once, with one command or by hand. You can then help any public project. The [guide for contributors](docs/contributors.md) has the steps.
 
 **To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, follow the [setup guide](docs/setup.md), which goes from one file to a full setup in small steps. [Preflight](docs/preflight.md) writes and tries the first rules, without an agent or a key. The [guide for maintainers](docs/maintainers.md) explains every choice.
 
-To see it work first, follow the [quick start](#quick-start). Everything happens on the pages of GitHub, and nobody has to install a program. The one exception is a Claude subscription, whose token comes from running `claude setup-token` once.
+To see it work first, follow the [quick start](#quick-start). Everything can happen on the pages of GitHub, without a program to install, except that the token for a Claude subscription comes from running `claude setup-token` once.
 
 ### Footprint in a Project
 
@@ -95,8 +95,8 @@ The same person owns both repositories, so this shows the steps, not the work of
 
 ### Contribute with an Agent
 
-1. **Set up once.** Fork Donagent, and store your key in the environment `donagent` of the fork, as the [guide](docs/contributors.md#setup) explains.
-2. **Start a run.** If the project uses claims, first comment `/donagent take` on the issue. In your fork, open Actions, choose Donagent, and enter the project, the agent, the model, and a limit of tokens. Under `work`, list issues or your own pull requests, or leave it empty.
+1. **Set up once.** The script `join` creates a repository for your runs, and protects your key there, as the [guide](docs/contributors.md#setup) explains.
+2. **Start a run.** If the project uses claims, first comment `/donagent take` on the issue. In your repository, open Actions, choose Donagent, and enter the project, the agent, the model, and a limit of tokens. Under `work`, list issues or your own pull requests, or leave it empty.
 3. **Approve the plan.** The first job shows what the agent will do and what it may use. No key is used before you approve.
 4. **Wait.** The agent works without network, and a clean machine repeats the tests. If they fail, nothing is published.
 5. **Open the pull request.** Read the change. Then follow the summary. You either comment `/donagent submit` with the link to the run, so that [the project opens the pull request](docs/submit.md) for you, or open it yourself from your fork.

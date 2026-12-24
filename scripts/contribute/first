@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/first DIRECTORY
+# Prints first rules for the project that DIRECTORY/first.json names, and a link that keeps them in this repository. The plan leaves that file if neither the project nor the contributor has any rules. Without it, this prints nothing.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 preflight=$(dirname "$0")/../preflight
+[[ -e $directory/first.json ]] || exit 0
+read -r project commit < <(jq -r '"\(.project) \(.commit)"' "$directory/first.json")
+
+# No setting of this machine names a command for the files of a stranger.
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+git -c init.defaultBranch=main init --quiet "$directory/files"
+git -C "$directory/files" fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$project.git" "$commit"
+git -C "$directory/files" checkout --quiet FETCH_HEAD
+if "$preflight/suggest" "$directory"; then
+  "$preflight/offer" "$directory" "$project"
+else
+  echo "\`$project\` has no rules for agents, and Donagent has none to suggest for a project of this kind. Write them as the [guide]($GITHUB_SERVER_URL/ciuzhienki/donagent/blob/main/docs/setup.md#1-write-the-policy) shows, keep them here as \`.github/donagent/$project.toml\`, and start the run again."
+fi

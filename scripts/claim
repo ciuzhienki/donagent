@@ -53,7 +53,7 @@ if ! until=$("$directory/bin/donagent" take --policy "$directory/donagent.toml" 
 fi
 comment=$(gh api --method POST "repos/$project/issues/$number/comments" --jq .id \
   -f body="<!-- donagent claim $actor $until -->
-@$login has this issue until $(date --utc --date "@$until" '+%Y-%m-%d %H:%M') UTC. Start a run with \`$number\` under \`work\`, and open the pull request before that time. Then the claim ends, and others can take the issue. To give it back earlier, comment \`/donagent drop\`.")
+@$login has this issue until $(date --utc --date "@$until" '+%Y-%m-%d %H:%M') UTC. [Start a run](https://github.com/ciuzhienki/donagent/blob/main/docs/contributors.md#start-a-run) with \`$project\` under \`project\` and \`$number\` under \`work\`, and open the pull request before that time. After it, others can take the issue. To give it back earlier, comment \`/donagent drop\`.")
 
 # Another run may have answered someone else at the same time, and the first comment counts.
 "$here/claims" "$project" "$hours" >"$claims"

@@ -35,19 +35,23 @@ jobs:
       ready: ${{ steps.check.outputs.ready }}
     steps:
       - &source
+        name: Get Donagent
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: tool
           persist-credentials: false
-      - id: ask
+      - name: Read the request
+        id: ask
         run: tool/scripts/submit/ask >>"$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
-      - if: steps.ask.outputs.run
+      - name: Get the programs
+        if: steps.ask.outputs.run
         run: tool/scripts/contribute/build run/bin
-      - id: check
+      - name: Check the run
+        id: check
         if: steps.ask.outputs.run
         run: |
           gh api --header 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/donagent.toml" >run/donagent.toml
@@ -57,9 +61,11 @@ jobs:
           RUN: ${{ steps.ask.outputs.run }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
       # In one file, since an artifact forgets which files are programs.
-      - if: steps.check.outputs.ready
+      - name: Pack the change
+        if: steps.check.outputs.ready
         run: tar --create --file submission.tar --directory run bin donagent.toml submission.json body.md change.patch
-      - if: steps.check.outputs.ready
+      - name: Hand over the change
+        if: steps.check.outputs.ready
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: donagent-submission
@@ -82,18 +88,22 @@ jobs:
     steps:
       - *source
       - &submission
+        name: Receive the change
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: donagent-submission
           path: got
       - &unpack
+        name: Unpack the change
         run: mkdir run && tar --extract --file got/submission.tar --directory run
-      - id: open
+      - name: Push the change, and open the pull request
+        id: open
         run: tool/scripts/submit/open run >>"$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
       # What this leaves behind does not matter for the new pull request.
-      - continue-on-error: true
+      - name: Delete the branches of closed pull requests
+        continue-on-error: true
         run: tool/scripts/submit/clean
         env:
           GH_TOKEN: ${{ github.token }}
@@ -114,7 +124,8 @@ jobs:
       - *source
       - *submission
       - *unpack
-      - run: |
+      - name: Grade the evidence
+        run: |
           tool/scripts/intake run "$NUMBER" >>"$GITHUB_STEP_SUMMARY"
           tool/scripts/board run >>"$GITHUB_STEP_SUMMARY"
         env:

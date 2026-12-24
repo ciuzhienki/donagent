@@ -4,7 +4,7 @@ The workflow Preflight runs the tests of a project the way a contribution would,
 
 | What You Want | What to Enter |
 | --- | --- |
-| Get a first policy for a public project without one | The `project`, in a fork of Donagent |
+| Get a first policy for a public project without one | The `project`, in a [fork of Donagent](https://github.com/ciuzhienki/donagent/fork) |
 | Try the policy of any public project | The same |
 | Try the policy of your own project | Nothing, in your project |
 | Repeat the tests of a pull request | Its `number`, in the project itself |
@@ -15,7 +15,7 @@ The workflow Preflight runs the tests of a project the way a contribution would,
 
 If the project has no `.github/donagent.toml`, Preflight looks at the names of its files, writes a policy for its language, and tries that one. It knows Rust, Go, Python with `pip`, `uv`, or `poetry`, and JavaScript with `npm`, `pnpm`, `yarn`, or `bun`. The policy opens only the directories that usually hold code, tests, and documents.
 
-The summary shows the policy, and whether the tests pass with it. Its links lead to forms of GitHub that hold the new files, so nobody has to copy anything, and nothing changes before a person commits. Maintainers put the policy into the project. Contributors, or maintainers who want to change it a few times first, keep it in their fork of Donagent as `.github/donagent/<owner>/<name>.toml`, where Preflight finds it the next time.
+The summary shows the policy, and whether the tests pass with it. Its links lead to forms of GitHub that hold the new files, so nobody has to copy anything, and nothing changes before a person commits. Maintainers put the policy into the project. To change it a few times first, keep it in the fork of Donagent as `.github/donagent/<owner>/<name>.toml`, where Preflight finds it the next time. Contributors need no Preflight for this, since [a run without a policy](contributors.md#help-a-project-without-a-policy) suggests one too.
 
 ## Try a Policy
 

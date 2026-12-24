@@ -68,14 +68,17 @@ jobs:
       pull-requests: read
     steps:
       - &source
+        name: Get Donagent
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: tool
           persist-credentials: false
-      - run: tool/scripts/contribute/build run/bin
-      - run: tool/scripts/duty/look run >>"$GITHUB_STEP_SUMMARY"
+      - name: Get the programs
+        run: tool/scripts/contribute/build run/bin
+      - name: List the facts
+        run: tool/scripts/duty/look run >>"$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -93,12 +96,15 @@ jobs:
       comment: ${{ steps.advice.outputs.comment }}
     steps:
       - *source
-      - if: "!inputs.rehearse"
+      - name: Check the protection of the keys
+        if: "!inputs.rehearse"
         run: tool/scripts/contribute/settings
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: tool/scripts/contribute/build run/bin ${{ inputs.rehearse && '--stand-in' || '' }}
-      - id: plan
+      - name: Get the programs
+        run: tool/scripts/contribute/build run/bin ${{ inputs.rehearse && '--stand-in' || '' }}
+      - name: Plan the advice
+        id: plan
         run: |
           tool/scripts/duty/plan run
           jq --raw-output '"base=\(.base)", "provider=\(.provider)", "comment=\(.comment)"' run/plan.json >>"$GITHUB_OUTPUT"
@@ -111,23 +117,30 @@ jobs:
           MODEL: ${{ inputs.model }}
           EFFORT: ${{ inputs.effort }}
           REHEARSE: ${{ inputs.rehearse }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get the project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.plan.outputs.base }}
           path: run/files
           persist-credentials: false
-      - run: tool/scripts/contribute/prepare run
-      - run: tool/scripts/contribute/fetch run
-      - if: inputs.task == 'review'
+      - name: Run the setup, with network access
+        run: tool/scripts/contribute/prepare run
+      - name: Get the agent
+        run: tool/scripts/contribute/fetch run
+      - name: Add the change to read
+        if: inputs.task == 'review'
         run: rm -rf run/files/.donagent.patch && cp run/change.patch run/files/.donagent.patch
-      - if: inputs.rehearse
+      - name: Start the stand-in for the provider
+        if: inputs.rehearse
         run: run/bin/upstream 4190 "rehearsal-$GITHUB_RUN_ID" 'ls -a' &
       # The script also compares all that the agent wrote with the key.
-      - run: printf '%s' "$KEY" | env --unset KEY tool/scripts/contribute/agent run ${{ inputs.rehearse && '4190' || '' }}
+      - name: Let the agent think, without network access
+        run: printf '%s' "$KEY" | env --unset KEY tool/scripts/contribute/agent run ${{ inputs.rehearse && '4190' || '' }}
         env:
           # Each term asks for the provider, so that no key goes to another one if its own is missing.
           KEY: ${{ inputs.rehearse && format('rehearsal-{0}', github.run_id) || steps.plan.outputs.provider == 'gemini' && secrets.gemini || steps.plan.outputs.provider == 'anthropic' && secrets.anthropic || steps.plan.outputs.provider == 'claude-subscription' && secrets.claude-subscription || steps.plan.outputs.provider == 'openai' && secrets.openai || steps.plan.outputs.provider == 'openrouter' && secrets.openrouter || '' }}
-      - id: advice
+      - name: Show the advice
+        id: advice
         run: |
           run/bin/donagent advice --plan run/plan.json --answer run/answer.txt >run/advice.md
           cat run/advice.md >>"$GITHUB_STEP_SUMMARY"

@@ -29,17 +29,21 @@ jobs:
       actions: read
       attestations: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get Donagent
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: tool
           persist-credentials: false
-      - run: tool/scripts/contribute/build run/bin
-      - run: tool/scripts/intake run "$NUMBER" --read >>"$GITHUB_STEP_SUMMARY"
+      - name: Get the programs
+        run: tool/scripts/contribute/build run/bin
+      - name: Grade the evidence
+        run: tool/scripts/intake run "$NUMBER" --read >>"$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ inputs.number || github.event.pull_request.number }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
-      - if: "!cancelled() && github.event.pull_request"
+      - name: Check the text
+        if: "!cancelled() && github.event.pull_request"
         run: run/bin/donagent check --policy run/donagent.toml "$GITHUB_EVENT_PATH"
