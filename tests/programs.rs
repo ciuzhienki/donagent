@@ -203,7 +203,8 @@ fn a_release_is_known_by_its_commit() {
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     let (form, versions) = (".github/workflows/donagent.yml", "src/versions.txt");
-    for name in ["scripts/adopt", form, versions] {
+    let workflow = ".github/workflows/contribute.yml";
+    for name in ["scripts/adopt", form, versions, workflow] {
         std::fs::create_dir_all(home.join(name).parent().unwrap()).unwrap();
         std::fs::copy(format!("{ROOT}/{name}"), home.join(name)).unwrap();
     }
@@ -227,14 +228,19 @@ fn a_release_is_known_by_its_commit() {
         assert!(!shell(&format!("scripts/adopt {tag}")).0, "{tag}");
     }
     let read = |name: &str| std::fs::read_to_string(home.join(name)).unwrap();
-    let before = read(form);
+    // An older workflow asked for more.
+    let wide = read(form).replace("      contents: read\n", "      contents: write\n");
+    std::fs::write(home.join(form), wide + "\n# The end.\n").unwrap();
     for _ in 0..2 {
         assert!(shell("scripts/adopt v0.2.0").0);
         let line = format!(
             "    uses: ciuzhienki/donagent/.github/workflows/contribute.yml@{commit} # v0.2.0\n"
         );
         assert!(read(form).contains(&line), "{}", read(form));
-        assert_eq!(read(form).lines().count(), before.lines().count());
+        // Nothing here can write to a repository.
+        let grants = "    permissions:\n      contents: read\n      issues: read\n      pull-requests: read\n      actions: read\n      id-token: write\n      attestations: write\n    # With a path instead";
+        assert!(read(form).contains(grants) && !read(form).contains("contents: write"));
+        assert!(read(form).ends_with("DONAGENT_FORK_TOKEN }}\n\n# The end.\n"));
         assert!(read(versions).ends_with(&format!("\n{commit} v0.2.0\n")));
         assert_eq!(read(versions).matches(&commit).count(), 1);
     }
