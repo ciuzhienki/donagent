@@ -5,6 +5,7 @@ use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    gate::LEAST_TOKENS,
     job::{Job, Registered},
     provider::Provider,
 };
@@ -79,6 +80,9 @@ pub struct Policy {
     pub board: Option<u64>,
     #[serde(default)]
     pub limits: Limits,
+    /// What the duty agent may do besides listing facts, which needs no model.
+    #[serde(default)]
+    pub duty: Duty,
     /// Machines that a maintainer vouches for, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub machines: BTreeMap<String, Registered>,
@@ -116,6 +120,31 @@ impl Default for Limits {
             lines: 400,
             minutes: 30,
             pulls: None,
+        }
+    }
+}
+
+/// Each of these is off until a maintainer turns it on.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Duty {
+    /// Whether a model may read a pull request and write a first review.
+    pub review: bool,
+    /// Whether a model may propose how to split an issue.
+    pub split: bool,
+    /// Whether the workflow may hand the advice to a job that posts it as a comment.
+    pub comment: bool,
+    /// The most tokens for one piece of advice.
+    pub tokens: u64,
+}
+
+impl Default for Duty {
+    fn default() -> Self {
+        Self {
+            review: false,
+            split: false,
+            comment: false,
+            tokens: 200_000,
         }
     }
 }
@@ -181,6 +210,10 @@ impl Policy {
         ensure!(
             files > 0 && lines > 0 && pulls != Some(0) && (1..=300).contains(&minutes),
             "`limits` must be positive, and at most 300 minutes"
+        );
+        ensure!(
+            self.duty.tokens >= LEAST_TOKENS,
+            "`duty.tokens` is too low for any advice"
         );
         ensure!(
             self.claim
@@ -341,6 +374,8 @@ pub mod tests {
         );
         let policy: Policy = toml::from_str(&text).unwrap();
         policy.validate().unwrap();
+        let duty = policy.duty;
+        assert!(!duty.review && !duty.split && !duty.comment);
         assert!(policy.open && policy.ordinary && !policy.text && policy.label == "donagent");
         let part: Policy = toml::from_str(&format!("[limits]\nfiles = 3\n{text}")).unwrap();
         assert_eq!((part.limits.files, part.limits.lines), (3, 400));

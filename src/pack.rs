@@ -199,6 +199,11 @@ fn pack(policy: &Policy, paths: Option<&[String]>, git: &Git) -> Result<(String,
 
 /// The words of the agent, fit for the description of a pull request that a person reads and opens.
 pub fn answer(text: &str) -> String {
+    shown(text, LINK)
+}
+
+/// The words of an agent without what GitHub would act on, and at most as many characters as fit in a link with this much room.
+pub fn shown(text: &str, mut room: usize) -> String {
     let text = text.trim();
     if text.is_empty() || !text::visible(text) || text::secret(text) {
         return "The agent left no summary that can be shown.".into();
@@ -225,7 +230,6 @@ pub fn answer(text: &str) -> String {
     }
     // Links do the same, images can tell who looks at them, and a comment hides what follows.
     let safe = safe.replace("<!--", "< !--").replace("://", ":// ");
-    let mut room = LINK;
     let fits = |c: &char| {
         let length = if c.is_ascii_alphanumeric() {
             1

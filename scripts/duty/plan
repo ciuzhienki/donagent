@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# usage: scripts/duty/plan DIRECTORY
+# Plans advice in DIRECTORY/plan.json, if the policy of GITHUB_REPOSITORY allows it. For a review, DIRECTORY/change.patch gets the change. TASK is review or split, and NUMBER that of the pull request or the issue. AGENT, PROVIDER, MODEL, EFFORT, and REHEARSE come from the environment, as people type them into a form. DIRECTORY/bin has the programs.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 project=$GITHUB_REPOSITORY
+stop() {
+  echo "donagent: $*" >&2
+  exit 1
+}
+[[ $TASK =~ ^(review|split)$ ]] || stop 'choose review or split'
+[[ $NUMBER =~ ^[1-9][0-9]{0,9}$ ]] || stop 'name the issue or the pull request by its number'
+gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml" >"$directory/donagent.toml"
+read -r id branch < <(gh api "repos/$project" --jq '"\(.id) \(.default_branch)"')
+
+if [[ $TASK == review ]]; then
+  gh api "repos/$project/pulls/$NUMBER" >"$directory/item.json"
+  [[ $(jq -r '"\(.state) \(.base.ref)"' "$directory/item.json") == "open $branch" ]] || stop "$NUMBER is no open pull request for the branch $branch"
+  # The files are those of the project, since the setup runs with network access.
+  base=$(gh api "repos/$project/compare/$(jq -r .base.sha "$directory/item.json")...$(jq -r .head.sha "$directory/item.json")" --jq .merge_base_commit.sha)
+  [[ $(gh api "repos/$project/compare/$base...$branch" --jq .merge_base_commit.sha) == "$base" ]] || stop "the pull request does not start from the branch $branch"
+  gh api --header 'Accept: application/vnd.github.diff' "repos/$project/pulls/$NUMBER" >"$directory/change.patch"
+  (($(wc --bytes <"$directory/change.patch") <= 1000000)) || stop 'the change is too large for a first review'
+else
+  gh api "repos/$project/issues/$NUMBER" >"$directory/item.json"
+  [[ $(jq -r '"\(.state) \(has("pull_request"))"' "$directory/item.json") == 'open false' ]] || stop "$NUMBER is no open issue"
+  base=$(gh api "repos/$project/commits/$branch" --jq .sha)
+fi
+options=()
+[[ -z $PROVIDER ]] || options+=(--provider "$PROVIDER")
+[[ $REHEARSE != true ]] || options+=(--rehearse)
+"$directory/bin/donagent" advise --policy "$directory/donagent.toml" --task "$TASK" --repository "$project" --repository-id "$id" \
+  --item "$directory/item.json" --base "$base" --agent "$AGENT" --model "$MODEL" --effort "$EFFORT" --output "$directory/plan.json" "${options[@]}"

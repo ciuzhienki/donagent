@@ -10,6 +10,7 @@ Donagent works from outside your project and needs no GitHub App. Add only the f
 | `.github/donagent.toml` | You decide which models to accept, how large a change may be, which paths are closed, and how to test |
 | Also `intake.yml` | Each pull request gets a grade for its evidence, blocked people stay out, and the board stays up to date |
 | Also `submit.yml` | Contributors need no fork, as the project opens the pull requests for their runs. This workflow can push to your project |
+| Also `duty.yml` | A [list of facts](duty.md) about open work, and advice from a model if you turn that on |
 | Also `donagent.yml` | People can start runs from a fork of your project, without a fork of Donagent |
 
 Runs only create branches in the repositories of contributors. Intake writes comments, statuses, labels, and the board, and closes what blocked people open. It has no permission to push code. Only Submit has that.
@@ -45,6 +46,7 @@ Workflows read the policy from the default branch, so a pull request cannot chan
 | `board` | The number of the issue that becomes the board | None |
 | `jobs` | Work for [machines instead of agents](compute.md#offer-a-job) | None |
 | `machines` | [Known machines](compute.md#add-a-known-machine), whose answers a job can accept | None |
+| `duty` | What the [duty agent](duty.md) may do besides listing facts | Nothing |
 | `environment` | The `image` with its digest, a `setup` with network access, a `test` without it, and `variables` | Required |
 
 - **Paths.** `deny` works like `.gitignore`, but without wildcards. A slash at the end means a directory. A pattern with no other slash matches at any depth, and a slash at the start means the root. Case does not matter. `.github/`, `.gitattributes`, and `.gitmodules` are always closed.

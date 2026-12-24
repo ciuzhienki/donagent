@@ -1,0 +1,13 @@
+# What is open, with the least recent change first, and the files of each pull request.
+query ($owner: String!, $name: String!, $label: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: 100, states: OPEN, orderBy: {field: UPDATED_AT, direction: ASC}) {
+      totalCount
+      nodes { number title updatedAt files(first: 100) { totalCount nodes { path } } }
+    }
+    issues(first: 100, states: OPEN, labels: [$label], orderBy: {field: UPDATED_AT, direction: ASC}) {
+      totalCount
+      nodes { number title updatedAt assignees(first: 1) { totalCount } }
+    }
+  }
+}

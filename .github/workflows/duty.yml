@@ -1,0 +1,46 @@
+# The duty agent, which only starts by hand. With the task look, it lists facts without a key. The policy of this repository allows nothing else. The guide in docs/duty.md says how to open more.
+name: Duty
+run-name: ${{ inputs.task }}${{ inputs.number && format(' at {0}', inputs.number) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: look needs nothing else; review and split only work if the policy allows them
+        type: choice
+        options: [look, review, split]
+      number:
+        description: The pull request to review, or the issue to split
+        type: string
+      agent:
+        type: choice
+        options: [claude, agy, codex]
+      model:
+        description: The name of the model at the provider
+        type: string
+      provider:
+        description: usual is the API of the maker of the agent
+        type: choice
+        options: [usual, openrouter, claude-subscription]
+
+permissions: {}
+
+jobs:
+  advise:
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: ./.github/workflows/advise.yml
+    with:
+      task: ${{ inputs.task }}
+      number: ${{ inputs.number }}
+      agent: ${{ inputs.agent }}
+      model: ${{ inputs.model }}
+      provider: ${{ inputs.provider != 'usual' && inputs.provider || '' }}
+    secrets:
+      gemini: ${{ secrets.DONAGENT_GEMINI_KEY }}
+      anthropic: ${{ secrets.DONAGENT_ANTHROPIC_KEY }}
+      claude-subscription: ${{ secrets.DONAGENT_CLAUDE_TOKEN }}
+      openai: ${{ secrets.DONAGENT_OPENAI_KEY }}
+      openrouter: ${{ secrets.DONAGENT_OPENROUTER_KEY }}

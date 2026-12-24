@@ -69,6 +69,8 @@ deny = [
   "mise.toml",
   "src/change.rs",
   "src/content.rs",
+  "src/duty",
+  "src/duty.rs",
   "src/gate",
   "src/gate.rs",
   "src/guard.rs",

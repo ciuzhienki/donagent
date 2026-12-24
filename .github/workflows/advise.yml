@@ -1,0 +1,133 @@
+# Helps maintainers with open work. No job here can change anything on GitHub. The task look lists facts without a key. The others ask a model for advice, and stop unless the policy allows them.
+name: Advise
+
+on:
+  workflow_call:
+    inputs:
+      task:
+        description: look, review, or split
+        type: string
+        default: look
+      number:
+        description: The pull request to review, or the issue to split
+        type: string
+        default: ""
+      agent:
+        description: agy, claude, or codex
+        type: string
+        default: claude
+      provider:
+        description: openrouter, claude-subscription, or nothing for the API of the maker of the agent
+        type: string
+        default: ""
+      model:
+        type: string
+        default: ""
+      effort:
+        description: low, medium, or high
+        type: string
+        default: low
+      rehearse:
+        description: Use a stand-in for the provider, without a key
+        type: boolean
+        default: false
+    secrets:
+      gemini:
+        required: false
+      anthropic:
+        required: false
+      claude-subscription:
+        required: false
+      openai:
+        required: false
+      openrouter:
+        required: false
+    outputs:
+      comment:
+        description: The advice, if the policy lets it become a comment
+        value: ${{ jobs.think.outputs.comment }}
+
+permissions: {}
+
+concurrency:
+  group: donagent-advise-${{ inputs.rehearse && format('{0}-{1}', github.run_id, inputs.task) || github.repository }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  look:
+    if: inputs.task == 'look'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - &source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+      - run: tool/scripts/contribute/build run/bin
+      - run: tool/scripts/duty/look run >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # The plan comes first, so that a task that the policy does not allow ends before the key is there.
+  think:
+    if: inputs.task != 'look'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    environment: ${{ inputs.rehearse && 'rehearsal' || 'donagent' }}
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      comment: ${{ steps.advice.outputs.comment }}
+    steps:
+      - *source
+      - run: tool/scripts/contribute/build run/bin ${{ inputs.rehearse && '--stand-in' || '' }}
+      - id: plan
+        run: |
+          tool/scripts/duty/plan run
+          jq --raw-output '"base=\(.base)", "provider=\(.provider)", "comment=\(.comment)"' run/plan.json >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TASK: ${{ inputs.task }}
+          NUMBER: ${{ inputs.number }}
+          AGENT: ${{ inputs.agent }}
+          PROVIDER: ${{ inputs.provider }}
+          MODEL: ${{ inputs.model }}
+          EFFORT: ${{ inputs.effort }}
+          REHEARSE: ${{ inputs.rehearse }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.plan.outputs.base }}
+          path: run/files
+          persist-credentials: false
+      - run: tool/scripts/contribute/prepare run
+      - run: tool/scripts/contribute/fetch run
+      - if: inputs.task == 'review'
+        run: rm -rf run/files/.donagent.patch && cp run/change.patch run/files/.donagent.patch
+      - if: inputs.rehearse
+        run: run/bin/upstream 4190 "rehearsal-$GITHUB_RUN_ID" 'ls -a' &
+      # The script also compares all that the agent wrote with the key.
+      - run: printf '%s' "$KEY" | env --unset KEY tool/scripts/contribute/agent run ${{ inputs.rehearse && '4190' || '' }}
+        env:
+          # Each term asks for the provider, so that no key goes to another one if its own is missing.
+          KEY: ${{ inputs.rehearse && format('rehearsal-{0}', github.run_id) || steps.plan.outputs.provider == 'gemini' && secrets.gemini || steps.plan.outputs.provider == 'anthropic' && secrets.anthropic || steps.plan.outputs.provider == 'claude-subscription' && secrets.claude-subscription || steps.plan.outputs.provider == 'openai' && secrets.openai || steps.plan.outputs.provider == 'openrouter' && secrets.openrouter || '' }}
+      - id: advice
+        run: |
+          run/bin/donagent advice --plan run/plan.json --answer run/answer.txt >run/advice.md
+          cat run/advice.md >>"$GITHUB_STEP_SUMMARY"
+          mark=$(openssl rand -hex 16)
+          if [[ $COMMENT == true ]]; then printf 'comment<<%s\n%s\n%s\n' "$mark" "$(<run/advice.md)" "$mark" >>"$GITHUB_OUTPUT"; fi
+        env:
+          COMMENT: ${{ steps.plan.outputs.comment }}

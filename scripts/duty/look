@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# usage: scripts/duty/look DIRECTORY
+# Prints which open pull requests of GITHUB_REPOSITORY change the same files, and what nobody has touched for a week. It only reads, and it needs no model. DIRECTORY/bin has the programs.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 project=$GITHUB_REPOSITORY
+gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml" >"$directory/donagent.toml"
+label=$("$directory/bin/donagent" policy "$directory/donagent.toml" | jq -r .label)
+gh api graphql -F "query=@$(dirname "$0")/../../queries/duty.graphql" -f "owner=${project%/*}" -f "name=${project#*/}" -f "label=$label" >"$directory/open.json"
+"$directory/bin/donagent" look "$directory/open.json" --before "$(date --utc --date '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"

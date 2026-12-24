@@ -21,7 +21,7 @@ pub use work::{Contributor, Item, Kind};
 const RELEASES: &str = include_str!("../agents/releases.toml");
 const PROMPT: &str = include_str!("../agents/prompt.md");
 /// Fewer tokens than this are gone before an agent has read a project.
-const LEAST_TOKENS: u64 = 20_000;
+pub const LEAST_TOKENS: u64 = 20_000;
 
 #[derive(
     Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize, clap::ValueEnum,
@@ -174,7 +174,7 @@ pub struct Options {
 }
 
 impl Agent {
-    fn provider(self, wanted: Option<Provider>) -> Result<Provider> {
+    pub fn provider(self, wanted: Option<Provider>) -> Result<Provider> {
         let known: &[Provider] = match self {
             Self::Agy => &[Provider::Gemini],
             Self::Claude => &[
@@ -190,7 +190,7 @@ impl Agent {
             .with_context(|| format!("{self:?} does not work with this provider"))
     }
 
-    fn release(self) -> Result<Release> {
+    pub fn release(self) -> Result<Release> {
         releases()?
             .remove(&self)
             .context("the agent has no release")
@@ -310,8 +310,8 @@ fn summary(plan: &Plan, skipped: &[(u64, String)]) -> Result<String> {
 }
 
 /// Checks the name of the model.
-fn model<'a>(options: &'a Options, policy: &Policy) -> Result<&'a str> {
-    let model = options.model.trim();
+pub fn model<'a>(model: &'a str, policy: &Policy) -> Result<&'a str> {
+    let model = model.trim();
     let plain = |c: char| c.is_ascii_alphanumeric() || "-._/:".contains(c);
     ensure!(
         !model.is_empty()
@@ -411,7 +411,7 @@ pub fn run(options: &Options) -> Result<()> {
         job.rehearsal = options.contributor.rehearse;
         ("", Some(job))
     } else {
-        (model(options, &policy)?, None)
+        (model(&options.model, &policy)?, None)
     };
     let artifacts = std::fs::read_to_string(&options.artifacts)?;
     let tried = |task: &str| ledger::tried(artifacts.lines(), task);

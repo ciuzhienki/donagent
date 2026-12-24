@@ -58,7 +58,7 @@ A signature proves where a change comes from, not that it is right, so every cha
 
 **To contribute**, fork this repository once and store a key in your fork. You can then help any public project, and choose it each time you start a run. The [guide for contributors](docs/contributors.md) has the steps.
 
-**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, add up to four, as the [guide for maintainers](docs/maintainers.md) explains.
+**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, add only the files that you want, as the [guide for maintainers](docs/maintainers.md) explains.
 
 Everything happens on the pages of GitHub, and nobody has to install a program. The one exception is a Claude subscription, whose token comes from running `claude setup-token` once.
 
@@ -72,6 +72,7 @@ Donagent works from outside. A run works on a copy in the account of the contrib
 | `donagent.toml` | Sets the tests, models, limits, and closed paths | Nothing more |
 | `workflows/intake.yml` | Checks evidence, answers claims, blocks people, and updates the board | Sets a status on every pull request, also those without an agent. It can write comments, labels, and the board, and close and lock what blocked people open, but not push code |
 | `workflows/submit.yml` | Opens the pull request for a run, so that contributors need no fork | **Can push code.** It creates branches named `donagent/…` and pull requests in the project, and adds commits to those. It never pushes to another branch and never merges. You also have to let Actions create pull requests, which lets every workflow with the permission do so |
+| `workflows/duty.yml` | Lists pull requests that change the same files, and work left alone | Adds a form that starts by hand and can only read. Reviews by a model and comments are off until you [turn them on](docs/duty.md) |
 | `workflows/donagent.yml` | Lets people start runs from a fork of the project | Adds a form that starts by hand. A run in the project itself pushes its branch there |
 
 **Leave out `submit.yml`** if no workflow may push to your project. Contributors then use a fork.

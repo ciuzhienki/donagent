@@ -3,11 +3,18 @@ name: Rehearsal
 
 on:
   pull_request:
-    paths: [".github/workflows/contribute.yml", ".github/workflows/rehearsal.yml", agents/**, crates/**, scripts/contribute/**, scripts/rehearse, src/**, tests/**, Cargo.*]
+    paths: [".github/workflows/advise.yml", ".github/workflows/contribute.yml", ".github/workflows/rehearsal.yml", agents/**, crates/**, scripts/contribute/**, scripts/duty/**, scripts/rehearse, src/**, tests/**, Cargo.*]
   workflow_dispatch:
     inputs:
       work:
         description: The number of an issue or a pull request; without one, Donagent looks for work of yours
+        type: string
+      task:
+        description: The advice to rehearse
+        type: choice
+        options: [split, review]
+      number:
+        description: The issue to split, or the pull request to review
         type: string
 
 permissions:
@@ -66,4 +73,26 @@ jobs:
       model: gpt-6.3-astra
       effort: low
       tokens: 300000
+      rehearse: true
+
+  look:
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: ./.github/workflows/advise.yml
+
+  # A review of the pull request, or a proposal to split the issue.
+  advice:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: ./.github/workflows/advise.yml
+    with:
+      task: ${{ github.event.pull_request && 'review' || inputs.task }}
+      number: ${{ format('{0}', github.event.pull_request.number || inputs.number) }}
+      agent: codex
+      model: gpt-6.3-astra
       rehearse: true

@@ -86,6 +86,8 @@ fn only_known_steps_get_a_secret() {
     assert_eq!(
         found,
         [
+            // The same proxy and check, for advice to the maintainers.
+            "advise.yml KEY",
             // The proxy and the check of its outputs, the push, and the check that the push can work.
             "contribute.yml GH_TOKEN",
             "contribute.yml KEY",
@@ -97,12 +99,20 @@ fn only_known_steps_get_a_secret() {
             "donagent.yml gemini",
             "donagent.yml openai",
             "donagent.yml openrouter",
+            "duty.yml anthropic",
+            "duty.yml claude-subscription",
+            "duty.yml gemini",
+            "duty.yml openai",
+            "duty.yml openrouter",
         ],
         "a new step gets a secret; check that it runs no code of the agent and prints nothing of it"
     );
-    let workflow =
-        std::fs::read_to_string(format!("{ROOT}/.github/workflows/contribute.yml")).unwrap();
-    for line in workflow.lines().filter(|line| line.contains("$KEY")) {
+    let read =
+        |name: &str| std::fs::read_to_string(format!("{ROOT}/.github/workflows/{name}")).unwrap();
+    let workflows = read("contribute.yml") + &read("advise.yml");
+    // Not even a mistake in a script can change something on GitHub from there.
+    assert!(!read("advise.yml").contains(": write") && !read("duty.yml").contains(": write"));
+    for line in workflows.lines().filter(|line| line.contains("$KEY")) {
         assert!(
             line.contains("run: printf '%s' \"$KEY\" | env --unset KEY "),
             "{line}"

@@ -5,6 +5,7 @@ mod board;
 mod change;
 mod claim;
 mod content;
+mod duty;
 mod gate;
 mod guard;
 mod job;
@@ -42,6 +43,12 @@ enum Command {
     Take(gate::Take),
     /// Print the comment and the person whose claim on an issue counts now
     Holder(claim::Options),
+    /// List what maintainers may want to look at, from the answer of GitHub to queries/duty.graphql
+    Look(duty::Look),
+    /// Plan advice from an agent, if the policy allows that
+    Advise(duty::Advise),
+    /// Make the last message of an agent fit to be read on GitHub
+    Advice(duty::Advice),
     /// Hold an API key, read from standard input, and forward the requests of an agent within a budget
     Proxy(proxy::Options),
     /// Name the artifact that tells what a run may use or has used
@@ -80,6 +87,9 @@ async fn main() -> ExitCode {
         Command::Plan(options) => gate::run(&options),
         Command::Take(options) => gate::take(&options),
         Command::Holder(options) => claim::run(&options),
+        Command::Look(options) => duty::look(&options),
+        Command::Advise(options) => duty::advise(&options),
+        Command::Advice(options) => duty::advice(&options),
         Command::Proxy(options) => proxy::run(options).await,
         Command::Marker(marker) => {
             println!("{marker}");
