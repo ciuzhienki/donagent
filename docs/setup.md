@@ -1,5 +1,7 @@
 # Set Up Donagent in Your Project
 
+To see the result first, look at [`donagent-trial`](https://github.com/ciuzhienki/donagent-trial), the smallest project with a policy, Intake, Submit, and Preflight.
+
 This guide takes a project from nothing to its first contribution. You work on the pages of GitHub, and install nothing. Each step works without the later ones, so stop where you like.
 
 ## Before You Start

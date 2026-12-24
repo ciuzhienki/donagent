@@ -18,6 +18,7 @@ Donagent writes no code itself and needs no server. Antigravity CLI, Claude Code
   - [Install](#install)
     - [Footprint in a Project](#footprint-in-a-project)
   - [Usage](#usage)
+    - [Quick Start](#quick-start)
     - [Contribute with an Agent](#contribute-with-an-agent)
     - [Agents and Providers](#agents-and-providers)
     - [Lend a Machine](#lend-a-machine)
@@ -60,7 +61,7 @@ A signature proves where a change comes from, not that it is right, so every cha
 
 **To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, follow the [setup guide](docs/setup.md), which goes from one file to a full setup in small steps. [Preflight](docs/preflight.md) then tries your rules without an agent or a key. The [guide for maintainers](docs/maintainers.md) explains every choice.
 
-Everything happens on the pages of GitHub, and nobody has to install a program. The one exception is a Claude subscription, whose token comes from running `claude setup-token` once.
+To see it work first, follow the [quick start](#quick-start). Everything happens on the pages of GitHub, and nobody has to install a program. The one exception is a Claude subscription, whose token comes from running `claude setup-token` once.
 
 ### Footprint in a Project
 
@@ -81,6 +82,17 @@ Donagent works from outside. A run works on a copy in the account of the contrib
 **To keep the footprint smallest,** add no file, and write your own commit message in a squash merge. **To remove Donagent,** first stop requiring the check `donagent/evidence`, then delete the files, and forbid Actions to create pull requests again. Branches, comments, labels, and the board stay until you delete them.
 
 ## Usage
+
+### Quick Start
+
+[`donagent-trial`](https://github.com/ciuzhienki/donagent-trial) is the smallest project with a full setup: one function, its tests, a policy of a few lines, and three short workflows. Follow one contribution through it:
+
+1. **The task.** [Issue 1](https://github.com/ciuzhienki/donagent-trial/issues/1) describes a bug, and has the label `donagent`.
+2. **The run.** A [run](https://github.com/ciuzhienki/donagent/actions/runs/51581637054) in another repository let Claude Code work on it, after its owner had approved the plan. It used 19,231 tokens of a Claude subscription.
+3. **The pull request.** The owner commented `/donagent submit` with the link to the run, and the project opened [pull request 2](https://github.com/ciuzhienki/donagent-trial/pull/2) by itself. No fork was needed.
+4. **The evidence.** The comment there grades the record as `attested`. [Preflight](https://github.com/ciuzhienki/donagent-trial/actions/runs/51583722790) then showed that the new tests fail without the fix and pass with it.
+
+The same person owns both repositories, so this shows the steps, not the work of a stranger. To do it yourself, copy the four files in [`.github/`](https://github.com/ciuzhienki/donagent-trial/tree/main/.github) to your project, and change the image and the test command. The [setup guide](docs/setup.md) has the settings that belong to them.
 
 ### Contribute with an Agent
 
