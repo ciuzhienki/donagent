@@ -16,6 +16,7 @@ ordinary = true
 evidence = "reported"
 # The approved commits of the workflow, besides the one of Intake, which runs from the default branch here.
 workflows = [
+  "aa848dd9e4f39e03ecf491f0f9001d4d5cfa2eb8",
   "291a7c7549ca5e7722abb6e115c145de99474e9e",
   "3821b0495e4f6fe2d4bc534306acbc127c62ddb7",
   "94b2be42744caeb7866c286e3a58502115b35629",
