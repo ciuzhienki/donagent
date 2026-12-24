@@ -337,6 +337,39 @@ async fn requests_outside_the_rules_never_reach_the_provider() {
 }
 
 #[tokio::test]
+async fn what_an_agent_repeats_does_not_count_for_more_than_before() {
+    let setup = Setup::new("anthropic", ["9000", "9"]).await;
+    let mut body = message("");
+    let block = |letter: &str| json!({"role": "user", "content": letter.repeat(2500)});
+    // Together, these have more bytes than the limit has tokens, but the provider counts ten tokens for each request.
+    for letter in ["a", "b", "c", "d"] {
+        body["messages"].as_array_mut().unwrap().push(block(letter));
+        assert_eq!(setup.send(PATH, &body).await.status(), 200, "{letter}");
+    }
+    assert!(body.to_string().len() > 9000);
+    // Nobody knows how much something new counts for.
+    body["system"] = json!("e".repeat(9000));
+    assert_eq!(setup.send(PATH, &body).await.status(), 403);
+
+    let left = setup.home.path().join("left");
+    let text = std::fs::read_to_string(&left).unwrap();
+    assert!(
+        text.starts_with("8880 of 9000 tokens, 5 of 9 requests, and ")
+            && text.ends_with("the last request took 30 tokens\n"),
+        "{text}"
+    );
+    // It stays up to date while the agent sends nothing.
+    std::fs::remove_file(&left).unwrap();
+    for _ in 0..100 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if left.exists() {
+            return;
+        }
+    }
+    panic!("the file did not come back");
+}
+
+#[tokio::test]
 async fn a_subscription_keeps_what_its_person_needs() {
     let setup = Setup::new("claude-subscription", ["100000", "9"]).await;
     let answer = setup.send(PATH, &message("plan")).await;

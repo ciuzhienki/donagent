@@ -71,6 +71,8 @@ pub struct Ledger {
     report: Report,
     held: u64,
     open: u64,
+    /// The tokens of the last request, which the next one repeats.
+    last: u64,
     /// Why there may be no more requests, whatever is left of the limits.
     closed: Option<String>,
 }
@@ -85,6 +87,7 @@ impl Ledger {
             report,
             held: 0,
             open: 0,
+            last: 0,
             closed: None,
         };
         ledger.save()?;
@@ -133,7 +136,8 @@ impl Ledger {
         self.open = self.open.saturating_sub(1);
         match outcome {
             Outcome::Used { served, usage } => {
-                self.report.tokens = self.report.tokens.saturating_add(usage.total());
+                self.last = usage.total();
+                self.report.tokens = self.report.tokens.saturating_add(self.last);
                 let known = self
                     .report
                     .models
@@ -180,14 +184,24 @@ impl Ledger {
         report.unmetered += self.open;
         report.tokens = report.tokens.saturating_add(self.held);
         replace(&self.path, &serde_json::to_vec_pretty(&report)?)?;
-        let Limits { tokens, requests } = report.limits;
+        self.tell()
+    }
+
+    /// Tells the agent what is left.
+    pub fn tell(&self) -> Result<()> {
+        let Limits { tokens, requests } = self.report.limits;
         let (minutes, spent) = (self.minutes, self.start.elapsed().as_secs().div_ceil(60));
-        let left = format!(
+        let mut left = format!(
             "{} of {tokens} tokens, {} of {requests} requests, and {} of {minutes} minutes are left\n",
-            tokens.saturating_sub(report.tokens),
-            requests.saturating_sub(report.requests),
+            tokens
+                .saturating_sub(self.report.tokens)
+                .saturating_sub(self.held),
+            requests.saturating_sub(self.report.requests),
             minutes.saturating_sub(spent)
         );
+        if self.last > 0 {
+            left += &format!("the last request took {} tokens\n", self.last);
+        }
         replace(&self.left, left.as_bytes())
     }
 }
@@ -280,6 +294,8 @@ pub fn tried<'a>(mut names: impl Iterator<Item = &'a str>, task: &str) -> bool {
 
 #[cfg(test)]
 pub mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     pub fn report(tokens: u64, requests: u64) -> Report {
@@ -326,6 +342,11 @@ pub mod tests {
         ledger.settle(first, "m", used(400, 100)).unwrap();
         // The agent has the first reply, and waits for the second.
         assert!(left().starts_with("5500 of 10000 tokens, 7 of 9 requests, and "));
+        assert!(left().ends_with(" minutes are left\nthe last request took 500 tokens\n"));
+        // Meanwhile, a command of the agent takes its time.
+        ledger.start = ledger.start.checked_sub(Duration::from_secs(700)).unwrap();
+        ledger.tell().unwrap();
+        assert!(left().contains(" and 18 of 30 minutes are left\n"));
         assert_eq!(ledger.reserve(1000, 9000).unwrap().output, 4500);
         ledger.settle(second, "m", Outcome::Unmetered).unwrap();
         // The proxy could end here, with a request whose use nobody knows.
