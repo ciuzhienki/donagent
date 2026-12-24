@@ -305,7 +305,7 @@ impl Proxy {
         }
     }
 
-    /// Passes an error on without anything about the key.
+    /// Passes an error on without anything about the key and its account.
     async fn failure(&self, wire: Wire, mut reply: reqwest::Response) -> Response {
         let status = reply.status();
         let spent = quota::refused(reply.headers());
@@ -318,6 +318,7 @@ impl Proxy {
             }
         }
         let text = String::from_utf8_lossy(&text).replace(&self.key, "[key]");
+        let text = key::nameless(&text);
         let message = if spent {
             let message = "the plan allows no more requests for now".to_owned();
             self.ledger().close(message.clone());

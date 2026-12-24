@@ -4,6 +4,9 @@ use crate::text;
 /// The most characters for the words of the agent in the link that opens the pull request. GitHub refuses links of about 7000, and the check of a description more than 4000 without the encoding.
 const LINK: usize = 3600;
 
+/// The names of languages that may follow the start of a block of code, where they only choose colors. GitHub draws what some others hold, such as `mermaid`, and shows no further word there.
+const LANGUAGES: &str = "bash c console cpp css diff go html java javascript js json kotlin php python rs ruby rust sh shell sql swift text toml ts tsx txt typescript xml yaml yml";
+
 /// The words of the agent, fit for the description of a pull request that a person reads and opens.
 pub fn answer(text: &str) -> String {
     shown(text, LINK)
@@ -21,9 +24,27 @@ fn www(before: &str) -> bool {
     start.is_some_and(|start| start.eq_ignore_ascii_case("www"))
 }
 
+/// Whether the signs around code pair up on each line in the one way in which GitHub reads them too. Then nothing between two of them is markup.
+fn paired(text: &str) -> bool {
+    let plain = |line: &str| {
+        let signs = line.matches('`').count();
+        signs == 0 || signs.is_multiple_of(2) && !line.contains('|')
+    };
+    !text.contains("``") && !text.contains("\\`") && text.lines().all(plain)
+}
+
+/// Whether a formula could start after a dollar sign, if this text follows it. A formula can hide words, and ends with such a sign in the same paragraph.
+fn formula(rest: &str) -> bool {
+    let end = rest.find('$').and_then(|end| rest.get(..end));
+    !rest.starts_with([' ', '\t', '\n']) && end.is_some_and(|words| !words.contains("\n\n"))
+}
+
 /// Breaks what GitHub would act on or hide. Its own signs for others, such as `&#64;` and `\-`, must not bring any of that back.
 fn plain(text: &str) -> String {
     let mut safe = String::with_capacity(text.len());
+    let paired = paired(text);
+    // Whether this is inside of code.
+    let mut code = false;
     let mut rest = text.chars();
     while let Some(c) = rest.next() {
         let rest = rest.as_str();
@@ -34,16 +55,24 @@ fn plain(text: &str) -> String {
         let end = shown.len();
         let start = end.checked_sub(2).and_then(|at| shown.get(at..));
         match c {
-            // These signs call people, and link or close issues, as in `@someone`, `#12`, and `GH-12`.
-            '@' => safe.push_str("(at)"),
+            // These signs call people, and link or close issues, as in `@someone`, `#12`, and `GH-12`. A message of a commit can repeat them without the signs around code, and calls nobody.
+            '@' if !code => safe.push_str("(at)"),
             '#' if number => safe.push_str("no. "),
             '-' if number && start.is_some_and(|start| start.eq_ignore_ascii_case("gh")) => {
                 safe.truncate(end);
                 safe.push(' ');
             }
             '&' if entity(rest) => safe.push_str("& "),
-            // A comment, a declaration, or an instruction hides what follows.
-            '<' if matches!(next, Some('!' | '?')) => safe.push_str("< "),
+            // A tag can hide words, and a comment, a declaration, or an instruction what follows.
+            '<' if !code
+                && next
+                    .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')) =>
+            {
+                safe.push_str("< ");
+            }
+            // So can the title of a link, an image, and a note that nothing leads to.
+            ']' if !code && matches!(next, Some('(' | ':')) => safe.push_str("] "),
+            '$' if !code && formula(rest) => safe.push_str("$ "),
             // Links do the same as numbers, and images can tell who looks at them.
             '/' if shown.ends_with([':', '/']) => {
                 safe.truncate(end);
@@ -55,21 +84,69 @@ fn plain(text: &str) -> String {
             '.' if next.is_some_and(char::is_alphanumeric) && www(&safe) => safe.push_str(" ."),
             c => safe.push(c),
         }
+        code ^= paired && c == '`';
     }
     safe
+}
+
+/// Finds where the text after the start of a block of code has to move to the next line, because GitHub would not show all of it.
+fn note(line: &str) -> Option<usize> {
+    let start = ["```", "~~~"].iter().filter_map(|sign| line.find(sign));
+    let rest = line.get(start.min()?..)?;
+    let note = rest.trim_start_matches(rest.chars().next()?);
+    let known = LANGUAGES.split(' ').any(|known| known == note.trim());
+    // With one more sign, this is code within a line.
+    let within = rest.starts_with('`') && note.contains('`');
+    (!known && !within && !note.trim().is_empty()).then(|| line.len() - note.len())
+}
+
+/// The number of cells in a row of a table.
+fn cells(row: &str) -> usize {
+    let row = row.trim_matches([' ', '\t', '>']);
+    let row = row.strip_prefix('|').unwrap_or(row);
+    row.strip_suffix('|').unwrap_or(row).matches('|').count() + 1
+}
+
+/// Whether a line sets the columns of a table.
+fn columns(line: &str) -> bool {
+    let known = line.chars().all(|c| "|:- \t>".contains(c));
+    known && line.contains('-') && line.contains(['|', ':'])
+}
+
+/// Changes the lines of which GitHub would hide a part, or which would look like a heading of the page around them.
+fn lines(text: &str) -> String {
+    let mut safe = Vec::new();
+    let mut rest = text.lines();
+    while let Some(line) = rest.next() {
+        let mut rows = rest.clone().take_while(|row| !row.trim().is_empty());
+        // A row can have more cells than the table has columns, and nobody would see them.
+        if columns(line) && rows.any(|row| cells(row) > cells(line)) {
+            safe.push("");
+        }
+        let bare = line.trim_start();
+        let line = if bare.starts_with('#') {
+            bare.trim_start_matches(['#', ' '])
+        } else {
+            line
+        };
+        if let Some((start, note)) = note(line).and_then(|at| line.split_at_checked(at)) {
+            safe.extend([start, note]);
+        } else {
+            safe.push(line);
+        }
+    }
+    safe.join("\n")
 }
 
 /// The words of an agent without what GitHub would act on, and at most as many characters as fit in a link with this much room.
 pub fn shown(text: &str, mut room: usize) -> String {
     let text = text.trim();
-    if text.is_empty() || !text::visible(text) || text::secret(text) {
+    // Few characters take no room, so the rest would hardly fit.
+    let start: String = text.chars().take(2 * room).collect();
+    if text.is_empty() || !text::visible(&start) || text::secret(&start) {
         return "The agent left no summary that can be shown.".into();
     }
-    let lines: Vec<_> = text
-        .lines()
-        .map(|line| line.trim_start_matches(['#', ' ']))
-        .collect();
-    let safe = plain(&lines.join("\n"));
+    let safe = plain(&lines(&start));
     let fits = |c: &char| {
         let length = if c.is_ascii_alphanumeric() {
             1
@@ -81,11 +158,13 @@ pub fn shown(text: &str, mut room: usize) -> String {
         left.is_some()
     };
     let short: String = safe.chars().take_while(fits).collect();
-    if short.len() < safe.len() {
-        short + "…"
-    } else {
-        safe
+    if short.len() == safe.len() && start.len() == text.len() {
+        return safe;
     }
+    // What was code stays code, although its end is gone.
+    let whole = short.matches('`').count().is_multiple_of(2);
+    let end = if whole { "…" } else { "…`" };
+    short + end
 }
 
 #[cfg(test)]
@@ -102,7 +181,7 @@ mod tests {
             ),
             (
                 "Closes #12, see ![x](https://example.org) in C#",
-                "Closes no. 12, see ![x](https:// example.org) in C#",
+                "Closes no. 12, see ![x] (https:// example.org) in C#",
             ),
             (
                 "Fixes gh-12 on 字-1, a<<!--!-- b",
@@ -117,7 +196,7 @@ mod tests {
             ("www.a.org", "www .a.org"),
             (
                 "[x](//a.org) [x](https:\\/\\/a.org) [x](///a.org) // b/c",
-                "[x](// a.org) [x](https:// a.org) [x](/// a.org) // b/c",
+                "[x] (// a.org) [x] (https:// a.org) [x] (/// a.org) // b/c",
             ),
             ("", none),
             ("a\u{200b}b", none),
@@ -127,5 +206,43 @@ mod tests {
         assert_eq!(answer(&"x".repeat(LINK)), "x".repeat(LINK));
         assert_eq!(answer(&"x ".repeat(LINK)), "x ".repeat(LINK / 4) + "…");
         assert_eq!(answer(&"字".repeat(LINK)), "字".repeat(LINK / 9) + "…");
+        assert_eq!(answer(&"#".repeat(3 * LINK)), "…");
+        // Without its end, a name in code would call someone.
+        let code = format!("`{}`", "@a ".repeat(LINK / 5));
+        assert!(answer(&code).ends_with(" @a…`"));
+    }
+
+    #[test]
+    fn nothing_that_an_agent_writes_is_hidden() {
+        for (text, expected) in [
+            ("a <b title=\"x\">c</b>", "a < b title=\"x\">c< /b>"),
+            ("[x]: a 'b'\n\n[^1]: c", "[x] : a 'b'\n\n[^1] : c"),
+            ("```mermaid\n%% x\n```", "```\nmermaid\n%% x\n```"),
+            ("> ~~~~ text x\n> a", "> ~~~~\n text x\n> a"),
+            ("```rust\nlet a;\n```", "```rust\nlet a;\n```"),
+            ("a ```x``` b", "a ```x``` b"),
+            ("a $\\phantom{x}$ b", "a $ \\phantom{x}$ b"),
+            ("$$x$$, $`x`$, $5%x$.", "$ $ x$ $ , $ `x`$ , $ 5%x$."),
+            ("$\u{a0}x$ and $A", "$ \u{a0}x$ and $A"),
+            ("$1 is less\n\nthan $2", "$1 is less\n\nthan $2"),
+            ("| a |\n| - |\n| b | c |", "| a |\n\n| - |\n| b | c |"),
+            (
+                "| a |\n| - |\n| b |\n\nc | d",
+                "| a |\n| - |\n| b |\n\nc | d",
+            ),
+            ("- a\n  - b\n    # c", "- a\n  - b\nc"),
+            // Between the signs for code, all of this is only text.
+            (
+                "`Vec<T>` `a[0](b)` `@x/y` `$A` `^b$` `[c]: d` <e>",
+                "`Vec<T>` `a[0](b)` `@x/y` `$A` `^b$` `[c]: d` < e>",
+            ),
+            // But not if GitHub could see other pairs of them.
+            ("`<a>` `", "`< a>` `"),
+            ("a ` b\nc `<a>` d `", "a ` b\nc `< a>` d `"),
+            ("\\`<a>`", "\\`< a>`"),
+            ("| `a | <a>` |", "| `a | < a>` |"),
+        ] {
+            assert_eq!(answer(text), expected);
+        }
     }
 }

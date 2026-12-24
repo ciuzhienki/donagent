@@ -26,10 +26,11 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Agent, or an issue that misleads it | Steal the key, spend too much, or send data out | The container has no network and no privileges. The proxy is the only way out, and it limits the address, the requests, the model, the fields, the kinds of content, and the total use |
 | Agent | Attack the machine that reads its files | Repositories among them are deleted, since their settings can name commands, and Git computes the change with one that the agent never saw. Links, hidden characters, likely credentials, and closed paths are refused |
 | Agent | Change what other tools do without a word, as with `.npmrc`, `.vscode/`, or `AGENTS.md` | Hidden files and those that instruct agents are closed unless the policy names them, and `allow` can close everything but a few directories |
+| Agent | Hide words in its summary that only other agents read | Whatever GitHub would not show, such as the title of a link, loses its effect, so people see it |
 | Agent | Send data out through the tests | `setup` has network access but runs before the change is there. The tests have the change but no network, so a change cannot add a dependency |
 | Agent | Write to a repository | No job of a run can. Contributors can add a token that only pushes to their fork. The two steps that get it run no code from the agent, and a person approves the push |
 | Agent | Harm the machine from which the contributor sends the change | The script `send` shows the change and asks first. It runs nothing of it, and never puts its files into a folder |
-| Project | Change its workflow to read the keys of contributors | The keys are in an environment that asks the contributor first, as the [guide for contributors](contributors.md) explains |
+| Project | Change its workflow to read the keys of contributors | The keys are in an environment that asks the contributor first, as the [guide](contributors.md) explains |
 | Project, or a package that it installs | Leave a trap for the machine with the key | `setup` runs in the same container, before the key is there. A repository that it leaves is deleted before Git runs outside |
 | Anyone who can change a release of Donagent, or the network on the way | Put other programs in the place of those that check and hold keys | A run only takes programs that GitHub signed for exactly the commit that it runs from. Without them, it compiles that commit itself |
 | Anyone | Wear out maintainers and reviewers with useless work | GitHub limits open pull requests, Intake keeps out blocked people before it checks anything, and people decide when a cloud review runs. See the [guide to abuse](moderation.md) |
@@ -46,14 +47,14 @@ These checks run on their own:
 | Before each commit, and in CI | `gitleaks` looks for credentials in the staged changes, and then in the whole history |
 | In each test run | A test lists every step of a workflow that gets a secret, and fails if there is a new one. Another one lets an agent print the key, and expects that the log does not show it |
 | Before each run | The environment `donagent` has to ask a person, no key may be outside of it, and a token for the push has to be a fine-grained one |
-| In each rehearsal | A hostile script looks for a test key in the environment, the processes, and the files that it can reach |
+| In each rehearsal | A hostile script looks for a test key in the environment, the processes, and the files |
 | At the end of each run | The real key is compared with the logs, the answer, the count of tokens, and the change before any of them is published |
 | In each change of an agent | A change that adds something like a credential is refused, whoever it belongs to |
 | In issues and pull requests | With `text = true`, Intake asks the author to remove a credential and to revoke it |
 
-The check at the end of a run also finds a key that is backwards, in hex, in Base64, or broken into lines, and any 20 letters and digits of it in a row, but none that is encrypted or cut into shorter pieces. The container keeps the key from the agent, and this check only notices if that fails.
+The check at the end of a run also finds a key that is backwards, in hex, in Base64, or broken into lines, and any 20 letters and digits of it in a row, but none that is encrypted or cut into shorter pieces. It only matters if the container fails to keep the key from the agent.
 
-If your repository is public, also turn on Secret Protection and Push protection under Settings → Advanced Security. GitHub then looks for the keys of many providers in all that is pushed.
+If your repository is public, also turn on Secret Protection and Push protection under Settings → Advanced Security, which look for the keys of many providers.
 
 ## What a Record Contains
 
@@ -65,13 +66,13 @@ A record belongs to a change, not to a commit. Its name is a hash of the number 
 - **Cost.** Limits count tokens, not money. Writes to a cache and long contexts can cost more, so set a limit in money at the provider.
 - **Subscriptions.** Only a reply tells what is left of a plan, so the last request can go slightly past `keep`. The token is valid for a year and can do more than a key with a limit, so protect it well.
 - **Machines.** Nothing here protects against an escape from the container or a break-in at GitHub. Use keys with a low limit, a short life, and no other purpose.
-- **Tests.** A change can weaken a test and then pass it. Add important tests to `deny`. With [`tests`](preflight.md#check-the-tests-of-a-change) in the policy, the comment on the pull request shows removed lines and tests that may be off. It cannot tell if a new test is any good.
+- **Tests.** A change can weaken a test and then pass it. Add important tests to `deny`. With [`tests`](preflight.md#check-the-tests-of-a-change) in the policy, the comment on the pull request shows removed lines and tests that may be off, but not if a new test is any good.
 - **Later changes.** A record proves the tests on the files that the run saw, not on the merge with later work. [Repeat the tests](preflight.md#repeat-the-tests-of-a-pull-request) before you merge, or let GitHub require that branches are up to date.
 - **Jobs.** An answer is as good as the `check` of the project. One that runs the answer as a program, or accepts an old answer, proves nothing.
 - **Known machines.** The key proves which machine signed, not what it did. Whoever can read the key can sign, and a maintainer vouches for the rest.
 - **Workflows of forks.** A push starts those that are enabled, and they would run code from the agent. Leave Actions disabled there, as they are at first.
-- **Branches of Submit.** They are in the project, so its checks run with its secrets once a maintainer approves them. Only this approval is between code of an agent and those secrets. Leave out `submit.yml` if that is not enough for you.
-- **Words of Submit.** The summary in such a pull request comes from the contributor. Mentions, links, and hidden text are taken out, but nobody checks if it is true.
+- **Branches of Submit.** They are in the project, so once a maintainer approves its checks, these run code of an agent beside the secrets of the project. Leave out `submit.yml` if that is not enough for you.
+- **Words of Submit.** Nobody checks if the summary in such a pull request is true.
 - **Evidence that disappears.** Contributors can delete their signatures and runs, and GitHub keeps runs for only 90 days by default. Check the evidence before the merge. The comment on the pull request stays.
 - **Undeclared agents.** A pull request without a record looks like any other. Set `ordinary = false` to accept only work with a record.
 - **Limits on pull requests.** `limits.pulls` counts what is open when a run starts, so someone can first collect several runs. The limit of GitHub stops that, and Submit counts again each time.

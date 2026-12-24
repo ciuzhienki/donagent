@@ -20,12 +20,21 @@ pub fn images(wire: Wire, body: &Map<String, Value>) -> Result<u64, String> {
     Ok(tokens)
 }
 
-/// Reads a turn, which has a role but no type. A provider could take anything else without a type for the name of a stored item.
-fn turn(wire: Wire, object: &Map<String, Value>) -> Result<u64, String> {
-    if !object.contains_key("role") {
+/// Reads a turn, an item, or a part of one. A provider can go by the role or by the type, so the content counts whatever the type says, and the type whether there is a role or not. Without either, the provider could take it for the name of a stored item.
+fn part(wire: Wire, object: &Map<String, Value>) -> Result<u64, String> {
+    let kind = object.get("type");
+    if kind.is_none() && !object.contains_key("role") {
         return Err(unknown("a part without a type"));
     }
-    walk(wire, object.get("content"))
+    let content = walk(wire, object.get("content"))?;
+    let more = kind.map_or(Ok(0), |kind| {
+        let kind = kind.as_str().unwrap_or_default();
+        match wire {
+            Wire::Messages => block(kind, object),
+            _ => item(kind, object),
+        }
+    });
+    Ok(content + more?)
 }
 
 fn walk(wire: Wire, value: Option<&Value>) -> Result<u64, String> {
@@ -33,8 +42,7 @@ fn walk(wire: Wire, value: Option<&Value>) -> Result<u64, String> {
         Some(Value::Array(items)) => items.iter().map(|item| walk(wire, Some(item))).sum(),
         Some(Value::Object(object)) => match wire {
             Wire::Gemini => gemini(object),
-            Wire::Messages => messages(object),
-            Wire::Responses => responses(object),
+            Wire::Messages | Wire::Responses => part(wire, object),
         },
         _ => Ok(0),
     }
@@ -55,16 +63,11 @@ fn gemini(object: &Map<String, Value>) -> Result<u64, String> {
     Ok(tokens)
 }
 
-/// Reads a turn, or a block of one.
-fn messages(object: &Map<String, Value>) -> Result<u64, String> {
-    // No block has a role, so a type beside one must not keep the content of a turn from this check.
-    let role = object.contains_key("role");
-    let Some(kind) = object.get("type").filter(|_| !role) else {
-        return turn(Wire::Messages, object);
-    };
-    match kind.as_str().unwrap_or_default() {
-        "text" | "thinking" | "redacted_thinking" | "tool_use" | "tool_reference" => Ok(0),
-        "tool_result" => walk(Wire::Messages, object.get("content")),
+/// Reads a block of a turn, apart from its content.
+fn block(kind: &str, object: &Map<String, Value>) -> Result<u64, String> {
+    match kind {
+        "text" | "thinking" | "redacted_thinking" => Ok(0),
+        "tool_use" | "tool_result" | "tool_reference" => Ok(0),
         "image" => {
             let source = object.get("source").unwrap_or(&Value::Null);
             match text(source, "type") {
@@ -76,13 +79,11 @@ fn messages(object: &Map<String, Value>) -> Result<u64, String> {
     }
 }
 
-/// Reads an item, or a part of one.
-fn responses(object: &Map<String, Value>) -> Result<u64, String> {
-    let Some(kind) = object.get("type") else {
-        return turn(Wire::Responses, object);
-    };
-    match kind.as_str().unwrap_or_default() {
-        "input_text" | "output_text" | "refusal" | "reasoning" => Ok(0),
+/// Reads an item, or a part of one, apart from its content.
+fn item(kind: &str, object: &Map<String, Value>) -> Result<u64, String> {
+    match kind {
+        "message" | "agent_message" | "reasoning" => Ok(0),
+        "input_text" | "output_text" | "reasoning_text" | "refusal" => Ok(0),
         "function_call" | "custom_tool_call" | "local_shell_call" | "tool_search_call" => Ok(0),
         // The model can call what a search found, so the same rules hold as for a field of the request.
         "tool_search_output" => provider::tools(Wire::Responses, object.get("tools")).map(|()| 0),
@@ -94,7 +95,6 @@ fn responses(object: &Map<String, Value>) -> Result<u64, String> {
             }
             provider::tools(Wire::Responses, object.get("tools")).map(|()| 0)
         }
-        "message" | "agent_message" => walk(Wire::Responses, object.get("content")),
         "function_call_output" | "custom_tool_call_output" | "local_shell_call_output" => {
             walk(Wire::Responses, object.get("output"))
         }
@@ -180,7 +180,8 @@ mod tests {
                         ]},
                         {"role": "user", "content": "x"},
                         {"type": "message", "content": [{"type": "input_text", "text": "x"}, {"type": "input_image", "image_url": "data:image/png;base64,"}]},
-                        {"type": "reasoning", "summary": [], "encrypted_content": "x"},
+                        {"type": "reasoning", "summary": [{"type": "summary_text", "text": "x"}], "content": null, "encrypted_content": "x"},
+                        {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "x"}]},
                         {"type": "custom_tool_call", "input": "https://example.org"},
                         {"type": "function_call", "arguments": "{\"file_id\":1}"},
                         {"type": "tool_search_output", "execution": "client", "status": "completed", "tools": [{"type": "function", "name": "wait", "defer_loading": true}]},
@@ -299,6 +300,23 @@ mod tests {
                 Wire::Messages,
                 json!({"messages": [{"type": "text", "role": "user", "content": [{"type": "document"}]}]}),
                 "document",
+            ),
+            (
+                Wire::Messages,
+                block(json!({"type": "document", "role": "user", "source": {"type": "url"}})),
+                "document",
+            ),
+            (
+                Wire::Responses,
+                item(
+                    json!({"type": "input_text", "role": "user", "content": [{"type": "input_file"}]}),
+                ),
+                "input_file",
+            ),
+            (
+                Wire::Responses,
+                item(json!({"type": "input_file", "role": "user", "content": []})),
+                "input_file",
             ),
             (
                 Wire::Messages,

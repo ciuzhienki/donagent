@@ -4,7 +4,7 @@ use std::{collections::HashMap, path::Path};
 use anyhow::Result;
 use serde::Deserialize;
 
-use super::{Retest, cell};
+use super::{Retest, cell, quote};
 use crate::{paths::tested, policy::Policy, record::read};
 
 /// How many files and lines the comment shows. The page of the pull request has the rest.
@@ -71,7 +71,7 @@ fn list(title: &str, lines: &[(&str, &str)]) -> String {
     }
     let mut text = format!("\n{title}\n\n");
     for (file, line) in lines.iter().take(LINES) {
-        text += &format!("- {}: {}\n", cell(file), cell(line));
+        text += &format!("- {}: {}\n", quote(file), quote(line));
     }
     if let Some(more) = lines.len().checked_sub(LINES).filter(|&more| more > 0) {
         text += &format!("- and {more} more\n");
@@ -165,7 +165,7 @@ pub fn section(policy: &Policy, proofs: &Path, retest: Option<&Retest>) -> Resul
     if !hidden.is_empty() {
         text += "\nGitHub does not show all lines of these files, so look at them yourself:\n\n";
         for file in hidden.iter().take(FILES) {
-            text += &format!("- {}\n", cell(&file.filename));
+            text += &format!("- {}\n", quote(&file.filename));
         }
     }
     if files.len() < all {

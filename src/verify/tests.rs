@@ -470,4 +470,5 @@ fn a_second_run_can_go_on_with_a_pull_request() {
 #[test]
 fn a_cell_holds_no_markup() {
     assert_eq!(cell("a`b|c\n<img>"), "`a b\\|c <img>`");
+    assert_eq!(quote("a|b\u{202e}c\u{200b}"), "`a|b\u{fffd}c\u{fffd}`");
 }

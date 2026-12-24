@@ -22,7 +22,7 @@ const CREDENTIALS: [&str; 14] = [
 ];
 
 /// Whether a character is a control character, or one that hides or reorders others.
-fn hidden(c: char) -> bool {
+pub fn hidden(c: char) -> bool {
     (c.is_control() && !matches!(c, '\n' | '\t'))
         || matches!(
             c,

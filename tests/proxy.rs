@@ -45,7 +45,7 @@ async fn provider(
         "busy" => (
             StatusCode::TOO_MANY_REQUESTS,
             [("retry-after", "7")],
-            format!("slow down, {KEY}"),
+            format!("slow down, {KEY} of org-a1b2c3"),
         )
             .into_response(),
         "unpaid" => (StatusCode::UNAUTHORIZED, format!("wrong key {KEY}")).into_response(),
@@ -256,7 +256,7 @@ async fn failures_cost_only_what_may_have_been_used() {
         ),
         (429, "7")
     );
-    assert_eq!(answer.text().await.unwrap(), "slow down, [key]");
+    assert_eq!(answer.text().await.unwrap(), "slow down, [key] of [...]");
     let (status, text) = setup.ask("unpaid").await;
     assert_eq!(status, 403);
     assert!(text.contains("refused the key") && !text.contains(KEY));

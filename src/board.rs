@@ -17,7 +17,7 @@ use crate::{
     provider::Provider,
     record::{MARK, Source, Summary, read, sources},
     submit,
-    verify::cell,
+    verify::{cell, quote},
 };
 
 /// The most pull requests in the second table.
@@ -146,7 +146,7 @@ fn offer(repository: &Repository, policy: &Policy) -> Result<String> {
     let releases = gate::releases()?.into_iter();
     let agents = releases.map(|(agent, release)| format!("{agent:?} {}", release.version));
     let list = |models: &[String]| -> String {
-        let models: Vec<_> = models.iter().map(|model| cell(model)).collect();
+        let models: Vec<_> = models.iter().map(|model| quote(model)).collect();
         models.join(", ")
     };
     let mut models = list(&policy.models);
@@ -158,7 +158,7 @@ fn offer(repository: &Repository, policy: &Policy) -> Result<String> {
         write!(
             models,
             "; with the label {} also {more}",
-            cell(&simple.label)
+            quote(&simple.label)
         )?;
     }
     let issues = format!("https://github.com/{}/issues", repository.name_with_owner);
@@ -178,7 +178,7 @@ fn offer(repository: &Repository, policy: &Policy) -> Result<String> {
         if !job.run.trim().is_empty() {
             places.push("GitHub".to_owned());
         }
-        places.extend(job.machines.iter().map(|machine| cell(machine)));
+        places.extend(job.machines.iter().map(|machine| quote(machine)));
         if job.elsewhere {
             places.push("any other machine".into());
         }
@@ -187,7 +187,7 @@ fn offer(repository: &Repository, policy: &Policy) -> Result<String> {
         writeln!(
             jobs,
             "- Job {}: [the open issues for it]({link}), on {place}",
-            cell(name)
+            quote(name)
         )?;
     }
     let mut providers: Vec<_> = Provider::value_variants().to_vec();

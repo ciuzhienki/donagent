@@ -62,6 +62,37 @@ pub fn refused(provider: Provider, key: &str, reply: &str) -> String {
     )
 }
 
+/// Whether a word is the number of an account, or the address of a person.
+fn names(word: &str) -> bool {
+    let starts = ["acct_", "org-", "org_", "proj_", "user-", "user_"];
+    let after = starts.iter().find_map(|start| word.strip_prefix(start));
+    let number = after.is_some_and(|rest| {
+        rest.len() >= 16 || rest.len() >= 6 && rest.contains(|c: char| c.is_ascii_digit())
+    });
+    let lengths = word.split('-').map(str::len);
+    let hex = |c: char| c.is_ascii_hexdigit() || c == '-';
+    let uuid = lengths.eq([8, 4, 4, 4, 12]) && word.chars().all(hex);
+    number || uuid || word.contains('@')
+}
+
+/// Hides whose account it is in what a provider says, since an agent can repeat that where others read it.
+pub fn nameless(text: &str) -> String {
+    let end = |c: char| !(c.is_ascii_alphanumeric() || "-_.@+".contains(c));
+    let hide = |part: &str| {
+        let word = part.trim_end_matches(end);
+        let rest = part.get(word.len()..).unwrap_or_default();
+        // No count of tokens is as long as the number of a project.
+        if word.len() >= 10 && word.bytes().all(|byte| byte.is_ascii_digit()) {
+            format!("0{rest}")
+        } else if names(word.trim_end_matches('.')) {
+            format!("[...]{rest}")
+        } else {
+            part.to_owned()
+        }
+    };
+    text.split_inclusive(end).map(hide).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -76,6 +107,31 @@ mod tests {
         );
         for text in ["", " \n", "key: sk-ant", "sk-\u{e9}"] {
             assert!(read(text.as_bytes()).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn an_error_does_not_tell_whose_account_it_is() {
+        for (text, expected) in [
+            (
+                "Rate limit reached for gpt-6 in organization org-a1B2c3D4e5F6 on tokens per min (TPM): Limit 30000, Used 29000.",
+                "Rate limit reached for gpt-6 in organization [...] on tokens per min (TPM): Limit 30000, Used 29000.",
+            ),
+            (
+                "your organization's rate limit (org: 0f8fad5b-d9cb-469f-a165-70867728950e, model: claude-opus-5-6)",
+                "your organization's rate limit (org: [...], model: claude-opus-5-6)",
+            ),
+            (
+                r#"{"code":429,"user_id":"user_2abcDEF9","consumer":"projects/123456789012","at":1798133183}"#,
+                r#"{"code":429,"user_id":"[...]","consumer":"projects/0","at":0}"#,
+            ),
+            ("ask someone@example.org.", "ask [...]"),
+            (
+                "prompt is too long: 213000 tokens > 200000 maximum, see user-provided org-level",
+                "prompt is too long: 213000 tokens > 200000 maximum, see user-provided org-level",
+            ),
+        ] {
+            assert_eq!(nameless(text), expected);
         }
     }
 

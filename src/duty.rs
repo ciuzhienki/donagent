@@ -13,7 +13,7 @@ use crate::{
     provider::Provider,
     record::read,
     text,
-    verify::cell,
+    verify::quote,
 };
 
 /// Where the agent finds the change that it reviews.
@@ -114,7 +114,7 @@ fn report(open: &Open, before: &str) -> Result<String> {
     }
     for (numbers, paths) in &shared {
         let numbers: Vec<_> = numbers.iter().map(|number| format!("#{number}")).collect();
-        let few: Vec<_> = paths.iter().take(5).map(|path| cell(path)).collect();
+        let few: Vec<_> = paths.iter().take(5).map(|path| quote(path)).collect();
         let more = paths.len().saturating_sub(few.len());
         write!(text, "- {}: {}", numbers.join(", "), few.join(", "))?;
         if more > 0 {
@@ -132,7 +132,7 @@ fn report(open: &Open, before: &str) -> Result<String> {
         }
         for (number, title, time) in items {
             let last = time.get(..10).unwrap_or(time);
-            writeln!(text, "- #{number} {}, last changed on {last}", cell(title))?;
+            writeln!(text, "- #{number} {}, last changed on {last}", quote(title))?;
         }
         Ok(())
     };
@@ -288,7 +288,7 @@ pub fn advice(options: &Advice) -> Result<()> {
         Task::Review => "A first review",
         Task::Split => "A proposal to split this issue",
     };
-    let (agent, model) = (plan.lent.agent, cell(&plan.lent.model));
+    let (agent, model) = (plan.lent.agent, quote(&plan.lent.model));
     println!(
         "**{what} by {agent:?} with {model}.** It is only advice. A model can be wrong, and the text that it read can mislead it, so a person decides.\n\n{answer}"
     );

@@ -12,7 +12,7 @@ use crate::{
     change::{Merge, sha256, subject},
     policy::{Evidence, Policy},
     record::{MARK, Means, RUNS, Record, Source, Summary, read},
-    versions,
+    text, versions,
 };
 
 mod changes;
@@ -108,11 +108,21 @@ pub fn subjects(options: &Subjects) -> Result<()> {
     Ok(())
 }
 
-/// Text for a cell of a table, in a code span so that nothing in it is markup.
-pub fn cell(text: &str) -> String {
-    let clean = |c: char| if c.is_control() || c == '`' { ' ' } else { c };
+/// The words of others as code, so that nothing in them is markup, and nothing is hidden.
+pub fn quote(text: &str) -> String {
+    let clean = |c: char| match c {
+        '`' => ' ',
+        c if c.is_control() => ' ',
+        c if text::hidden(c) => char::REPLACEMENT_CHARACTER,
+        c => c,
+    };
     let text: String = text.chars().map(clean).take(100).collect();
-    format!("`{}`", text.replace('|', "\\|"))
+    format!("`{text}`")
+}
+
+/// The same for a cell of a table, where a bar would end the cell.
+pub fn cell(text: &str) -> String {
+    quote(text).replace('|', "\\|")
 }
 
 /// What Preflight told last about the last commit.
@@ -151,7 +161,7 @@ fn judged(question: &str, good: &str, bad: &str, reasons: &[String]) -> String {
     let answer = if reasons.is_empty() { good } else { bad };
     let mut text = format!("- **{question}:** {answer}\n");
     for reason in reasons {
-        text += &format!("  - {}\n", cell(reason));
+        text += &format!("  - {}\n", quote(reason));
     }
     text
 }

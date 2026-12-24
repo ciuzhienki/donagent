@@ -6,7 +6,7 @@
 <!-- The project description. -->
 Donagent lets maintainers accept work from the agents of strangers, with proof of the model and its token use.
 
-Contributors lend their own API key or Claude subscription, and an agent works on the issues that maintainers have chosen. Each run follows one fixed workflow on GitHub Actions. It keeps the agent in a container without network access, holds the key in a proxy outside that container, repeats the tests on a clean machine, and has GitHub sign the result. Maintainers get an ordinary pull request, along with a record that they can check.
+Contributors lend their own API key or Claude subscription, and an agent works on the issues that maintainers have chosen. Each run follows one fixed workflow on GitHub Actions. It keeps the agent in a container without network access, holds the key in a proxy outside that container, repeats the tests on a clean machine, and has GitHub sign the result. Maintainers get an ordinary pull request with a record that they can check.
 
 Donagent writes no code itself and needs no server. Antigravity CLI, Claude Code, or Codex CLI does the work, and people decide what to merge.
 
