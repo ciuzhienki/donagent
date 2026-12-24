@@ -1,0 +1,77 @@
+# Lets contributors run their agent on an issue or on a pull request of theirs, with their own key. A fork of Donagent has this file and serves any project that they name. A project can also add it, with `ciuzhienki/donagent/.github/workflows/contribute.yml@<commit>` as the workflow, and then each fork of the project has it too.
+name: Donagent
+run-name: ${{ inputs.agent }} with ${{ inputs.model }}${{ inputs.work && format(' on {0}', inputs.work) || '' }}${{ inputs.project && format(' of {0}', inputs.project) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "The project to help, as in owner/name, or your fork of it if that has another name; empty: the project that this repository is a fork of"
+        type: string
+      work:
+        description: "Issues with the label donagent or pull requests of yours, the most wanted first, as in 12 34; empty: your own first, then others"
+        type: string
+      agent:
+        type: choice
+        description: compute does a job of the project on a machine, without an agent
+        options: [agy, claude, codex, compute]
+      model:
+        description: "The name of the model at the provider, such as gemini-4-neon; compute: the name of the job"
+        type: string
+        required: true
+      answer:
+        description: "compute: the branch of your fork with an answer from another machine; empty: a machine of GitHub computes it"
+        type: string
+      effort:
+        type: choice
+        options: [low, medium, high]
+        default: medium
+      provider:
+        description: usual is the API of the maker of the agent
+        type: choice
+        options: [usual, openrouter, claude-subscription]
+      tokens:
+        description: The most tokens for this run
+        type: number
+        default: 1000000
+      daily-tokens:
+        description: The most tokens for all runs of a day
+        type: number
+        default: 3000000
+      keep:
+        description: "claude-subscription: the percent of each limit of your plan to leave unused"
+        type: number
+        default: 5
+
+permissions: {}
+
+jobs:
+  contribute:
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: read
+      actions: read
+      id-token: write
+      attestations: write
+    # With a path instead, GitHub would name the fork as the signer, whose signature does not count. The policy lists the same commit.
+    uses: ciuzhienki/donagent/.github/workflows/contribute.yml@94b2be42744caeb7866c286e3a58502115b35629
+    with:
+      project: ${{ inputs.project }}
+      work: ${{ inputs.work }}
+      agent: ${{ inputs.agent }}
+      provider: ${{ inputs.provider != 'usual' && inputs.provider || '' }}
+      model: ${{ inputs.model }}
+      answer: ${{ inputs.answer }}
+      effort: ${{ inputs.effort }}
+      # The form gives numbers as text, which the workflow does not take for one.
+      tokens: ${{ fromJSON(inputs.tokens) }}
+      daily-tokens: ${{ fromJSON(inputs.daily-tokens) }}
+      keep: ${{ fromJSON(inputs.keep) }}
+    secrets:
+      gemini: ${{ secrets.DONAGENT_GEMINI_KEY }}
+      anthropic: ${{ secrets.DONAGENT_ANTHROPIC_KEY }}
+      claude-subscription: ${{ secrets.DONAGENT_CLAUDE_TOKEN }}
+      openai: ${{ secrets.DONAGENT_OPENAI_KEY }}
+      openrouter: ${{ secrets.DONAGENT_OPENROUTER_KEY }}
+      fork-token: ${{ secrets.DONAGENT_FORK_TOKEN }}

@@ -1,0 +1,77 @@
+# Work for an agent. Named asks for one number, Found for what a search finds, and Waiting for the branches of pull requests.
+query Named($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issueOrPullRequest(number: $number) { __typename ...Offer ...Own }
+  }
+}
+
+query Found($search: String!) {
+  search(type: ISSUE, first: 20, query: $search) {
+    nodes { __typename ...Offer ...Own }
+  }
+}
+
+query Waiting($search: String!, $endCursor: String) {
+  search(type: ISSUE, first: 100, after: $endCursor, query: $search) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest { headRefName } }
+  }
+}
+
+fragment Offer on Issue {
+  number
+  title
+  bodyText
+  state
+  author { ...Person }
+  authorAssociation
+  lastEditedAt
+  labels(first: 100) { nodes { name } }
+  assignees(first: 20) { nodes { __typename login databaseId } }
+  closedByPullRequestsReferences(first: 20) { nodes { number state author { ...Person } } }
+  timelineItems(last: 100, itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT]) {
+    nodes {
+      ... on LabeledEvent { createdAt actor { ...Person } label { name } }
+      ... on RenamedTitleEvent { createdAt actor { ...Person } }
+    }
+  }
+}
+
+fragment Own on PullRequest {
+  number
+  title
+  bodyText
+  state
+  author { ...Person }
+  headRefName
+  headRefOid
+  headRepository { databaseId }
+  labels(first: 100) { nodes { name } }
+  commits(last: 100) { nodes { commit { oid committedDate } } }
+  reviewThreads(last: 50) {
+    nodes {
+      isResolved
+      isOutdated
+      path
+      line
+      comments(first: 100) { nodes { ...Words } }
+    }
+  }
+  reviews(last: 50) { nodes { state submittedAt author { ...Person } authorAssociation bodyText } }
+  comments(last: 50) { nodes { ...Words } }
+}
+
+fragment Words on Comment {
+  author { ...Person }
+  authorAssociation
+  bodyText
+  publishedAt
+  lastEditedAt
+}
+
+fragment Person on Actor {
+  __typename
+  login
+  ... on User { databaseId }
+  ... on Bot { databaseId }
+}

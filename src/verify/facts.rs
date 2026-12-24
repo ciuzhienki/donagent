@@ -1,0 +1,158 @@
+//! What GitHub says about a pull request, a signature, and a run, as far as the grade depends on it.
+use serde::Deserialize;
+
+use crate::record::Record;
+
+#[derive(Deserialize)]
+pub struct Answer {
+    pub data: Data,
+}
+
+#[derive(Deserialize)]
+pub struct Data {
+    pub repository: Target,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Target {
+    pub database_id: u64,
+    pub default_branch_ref: Named,
+    pub pull_request: Pull,
+}
+
+#[derive(Deserialize)]
+pub struct Labels {
+    pub nodes: Vec<Named>,
+}
+
+#[derive(Deserialize)]
+pub struct Named {
+    pub name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pull {
+    pub head_ref_oid: String,
+    pub head_ref_name: String,
+    pub labels: Labels,
+    pub author: Option<Author>,
+    pub commits: Commits,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Author {
+    pub database_id: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Commits {
+    pub total_count: usize,
+    pub nodes: Vec<Node>,
+}
+
+#[derive(Deserialize)]
+pub struct Node {
+    pub commit: Commit,
+}
+
+#[derive(Deserialize)]
+pub struct Commit {
+    pub oid: String,
+    pub tree: Object,
+    pub parents: Parents,
+}
+
+#[derive(Deserialize)]
+pub struct Parents {
+    pub nodes: Vec<Parent>,
+}
+
+#[derive(Deserialize)]
+pub struct Parent {
+    pub oid: String,
+    pub tree: Object,
+}
+
+#[derive(Deserialize)]
+pub struct Object {
+    pub oid: String,
+}
+
+/// One verified signature, as `gh attestation verify --format json` prints it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attestation {
+    pub verification_result: Verification,
+}
+
+#[derive(Deserialize)]
+pub struct Verification {
+    pub signature: Signature,
+    pub statement: Statement,
+}
+
+#[derive(Deserialize)]
+pub struct Signature {
+    pub certificate: Certificate,
+}
+
+/// What GitHub itself says about the run. The run cannot change it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Certificate {
+    pub build_signer_digest: String,
+    pub runner_environment: String,
+    pub source_repository_identifier: String,
+    #[serde(rename = "runInvocationURI")]
+    pub run_invocation_uri: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Statement {
+    pub predicate_type: String,
+    pub predicate: Record,
+}
+
+/// A run in this repository, as GitHub describes it.
+#[derive(Deserialize)]
+pub struct Run {
+    pub id: u64,
+    pub event: String,
+    pub head_branch: Option<String>,
+    pub html_url: String,
+    pub actor: Numbered,
+    pub repository: Numbered,
+    pub head_repository: Numbered,
+    #[serde(default)]
+    pub referenced_workflows: Vec<Workflow>,
+}
+
+#[derive(Deserialize)]
+pub struct Numbered {
+    pub id: u64,
+}
+
+#[derive(Deserialize)]
+pub struct Workflow {
+    pub path: String,
+    pub sha: String,
+}
+
+/// The jobs of all attempts of a run, as GitHub lists them.
+#[derive(Deserialize)]
+pub struct Jobs {
+    pub total_count: usize,
+    pub jobs: Vec<Job>,
+}
+
+#[derive(Deserialize)]
+pub struct Job {
+    pub conclusion: Option<String>,
+    pub runner_id: Option<u64>,
+    pub runner_group_id: Option<u64>,
+}

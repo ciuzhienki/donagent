@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/plan DIRECTORY
+# Plans a run in DIRECTORY/plan.json. PROJECT names the project, or the fork of the contributor if that has another name. Without it, the project is the parent of this repository if this one is a fork. It reads the work and the policy from the project. The contributor can bring the policy for a project without one. WORK has the numbers of issues and pull requests, the most wanted first. Without one, searches find what the contributor may do. The agent compute stands for no agent but for the job that MODEL names, and ANSWER for the branch of the fork with an answer from another machine. PROJECT, WORK, ANSWER, AGENT, PROVIDER, MODEL, EFFORT, TOKENS, DAILY_TOKENS, KEEP, and REHEARSE come from the environment, as people type them into a form. WORKFLOW_SHA is the commit of this workflow.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1
+queries=$(dirname "$0")/../../queries
+stop() {
+  echo "donagent: $*" >&2
+  exit 1
+}
+[[ $WORK =~ ^[[:space:]]*$ || $WORK =~ ^[#,[:space:]]*[0-9][#0-9,[:space:]]*$ ]] || stop 'name the issues and pull requests by their numbers, as in 12 34'
+read -ra wanted <<<"${WORK//[^0-9]/ }"
+((${#wanted[@]} <= 20)) || stop 'name 20 issues and pull requests at most'
+
+# The project, and the repository that gets the branch: a fork of the contributor, or the project itself.
+# shellcheck disable=SC2153 # PROJECT comes from the environment.
+asked=${PROJECT#https://github.com/} asked=${asked%/} fork=$GITHUB_REPOSITORY
+if [[ $asked ]]; then
+  [[ $asked =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ && ! $asked =~ /\.\.?$ ]] || stop 'name the project as in owner/name'
+  fork=${GITHUB_REPOSITORY%/*}/${asked#*/}
+fi
+facts=$(gh api "repos/$fork" --jq '"\(.full_name) \(.id) \(.default_branch) \(.parent.full_name // .full_name) \(.parent.id // .id)"') ||
+  stop "there is no public repository $fork, so fork $asked first, or name your fork if it has another name"
+read -r fork fork_id branch project id <<<"$facts"
+[[ -z $asked || ${asked,,} == "${project,,}" || ${asked,,} == "${fork,,}" ]] || stop "$fork is no fork of $asked but belongs to $project, so name your fork of $asked"
+
+base=$GITHUB_SHA reference=$GITHUB_SHA
+if [[ $project != "$fork" ]]; then
+  # The newest commit of the project that the fork has, since the token of a run cannot push newer workflows.
+  reference=$(gh api "repos/$project" --jq .default_branch)
+  base=$(gh api "repos/$project/compare/$reference...${fork%/*}:${fork#*/}:$branch" --jq .merge_base_commit.sha)
+elif [[ $fork != "$GITHUB_REPOSITORY" ]]; then
+  base=$(gh api "repos/$fork/commits/$branch" --jq .sha) reference=$base
+elif [[ $REHEARSE != true && $GITHUB_REF_NAME != "$branch" ]]; then
+  stop "start the run from the branch $branch"
+fi
+
+# Prints a file of a repository, or fails if there is none.
+file() {
+  gh api --header 'Accept: application/vnd.github.raw+json' "repos/$1/contents/$3?ref=$2" 2>"$directory/problem.txt" && return
+  grep --quiet 'HTTP 404' "$directory/problem.txt" || stop "$(<"$directory/problem.txt")"
+  return 1
+}
+guest=() policy=$directory/donagent.toml
+if ! file "$project" "$reference" .github/donagent.toml >"$policy"; then
+  guest=(--guest)
+  if [[ $fork != "$GITHUB_REPOSITORY" ]] && file "$GITHUB_REPOSITORY" "$GITHUB_SHA" ".github/donagent/$project.toml" >"$policy"; then
+    :
+  elif [[ $project == "$fork" ]] || ! file "$fork" "$branch" .github/donagent.toml >"$policy"; then
+    stop "$project has no .github/donagent.toml, so write one for it, as the guide for contributors explains"
+  fi
+fi
+"$directory/bin/donagent" policy "$policy" >"$directory/policy.json"
+
+# Intake approves the commit that it runs from and those of the policy. It would refuse the work of any other, so stop before that costs tokens.
+if [[ $REHEARSE != true ]] && ((! ${#guest[@]})) && file "$project" "$reference" .github/workflows/intake.yml >"$directory/intake.yml"; then
+  pins=$(sed -n 's|.*uses:.*ciuzhienki/donagent/\.github/workflows/intake\.yml@\([^[:space:]"'"'"']*\).*|\1|p' "$directory/intake.yml")
+  approved=$(jq -r '.workflows[]' "$directory/policy.json")
+  known=" ${pins//$'\n'/ } ${approved//$'\n'/ } "
+  # Nobody can tell from here which commit a tag or a branch means.
+  if [[ $pins$approved && ! $pins =~ [^0-9a-f[:space:]] && $known != *" $WORKFLOW_SHA "* ]]; then
+    stop "$project accepts no runs of the workflow commit $WORKFLOW_SHA, so write another one in your donagent.yml: ${pins:-$approved}"
+  fi
+fi
+
+# The issues and pull requests to choose from. GitHub answers with an error and with null if a number does not exist.
+ask() { gh api graphql -F "query=@$queries/work.graphql" "$@"; }
+if ((${#wanted[@]})); then
+  for number in "${wanted[@]}"; do
+    { ask -f operationName=Named -f "owner=${project%/*}" -f "name=${project#*/}" -F "number=$number" || true; } |
+      jq 'if .data.repository then [.data.repository.issueOrPullRequest] else error("GitHub did not answer") end'
+  done
+else
+  open="repo:$project is:open sort:created-asc"
+  label=$(jq -r .label "$directory/policy.json") simple=$(jq -r '.simple.label // empty' "$directory/policy.json")
+  if [[ $AGENT == compute ]]; then
+    label=$(jq -r --arg job "$MODEL" '.jobs[$job].label // empty' "$directory/policy.json") simple=
+    [[ $label ]] || stop "$project has no job $MODEL"
+  fi
+  offer="is:issue label:\"$label\""
+  searches=("is:pr author:$GITHUB_ACTOR" "$offer assignee:$GITHUB_ACTOR")
+  if ((${#guest[@]})); then
+    searches+=("is:issue author:$GITHUB_ACTOR")
+  else
+    searches+=("$offer author:$GITHUB_ACTOR" "$offer no:assignee -linked:pr" "$offer no:assignee linked:pr")
+    # Weaker models may find none of theirs among the first of all.
+    [[ -z $simple ]] || searches+=("$offer label:\"$simple\" no:assignee -linked:pr")
+  fi
+  for search in "${searches[@]}"; do
+    ask -f operationName=Found -f "search=$open $search" | jq .data.search.nodes
+  done
+fi | jq --slurp 'add // []' >"$directory/work.json"
+# Runs name their branches, so this finds their work in a project without Intake too.
+waiting=$(ask --paginate -f operationName=Waiting -f "search=repo:$project is:pr is:open author:$GITHUB_ACTOR" --jq '.data.search.nodes[].headRefName | select(startswith("donagent/issue-"))' | wc --lines)
+gh api --paginate "repos/$fork/git/matching-refs/heads/donagent/" --jq '.[] | "\(.object.sha) \(.ref | ltrimstr("refs/heads/"))"' >"$directory/branches.txt"
+
+# What the other runs of the day used, and the tasks of those that did not succeed, by the names of their artifacts. A run that starts again, which GitHub allows for 30 days, keeps the date of its creation.
+: >"$directory/artifacts.txt"
+if [[ $REHEARSE != true ]]; then
+  [[ $GITHUB_EVENT_NAME == workflow_dispatch ]] || stop 'start the run by hand, since the limit of the day counts no others'
+  since=$(date --utc --date yesterday +%Y-%m-%d) first=$(date --utc --date '32 days ago' +%Y-%m-%d)
+  gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?event=workflow_dispatch&created=%3E%3D$first&per_page=100" --jq ".workflow_runs[] | select(.run_started_at >= \"$since\" or .conclusion != \"success\") | .id" |
+    while read -r run; do
+      gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[].name'
+    done >"$directory/artifacts.txt"
+fi
+
+options=("${wanted[@]/#/--wanted=}" "${guest[@]}")
+[[ $REHEARSE != true ]] || options+=(--rehearse)
+[[ -z $PROVIDER ]] || options+=(--provider "$PROVIDER")
+if [[ $AGENT == compute ]]; then
+  options+=(--job "$MODEL")
+  [[ -z $ANSWER ]] || options+=(--answer="$ANSWER")
+else
+  [[ -z $ANSWER ]] || stop 'only the agent compute takes an answer'
+  options+=(--agent "$AGENT" --model "$MODEL")
+fi
+"$directory/bin/donagent" plan --policy "$policy" --repository "$project" --repository-id "$id" --fork "$fork" \
+  --work "$directory/work.json" --actor-id "$GITHUB_ACTOR_ID" --own-id "$fork_id" --branches "$directory/branches.txt" --waiting "$waiting" \
+  --base "$base" --effort "$EFFORT" --tokens "$TOKENS" --daily-tokens "$DAILY_TOKENS" --keep "$KEEP" \
+  --artifacts "$directory/artifacts.txt" --day "$(date --utc +%Y%m%d)" --output "$directory" "${options[@]}"

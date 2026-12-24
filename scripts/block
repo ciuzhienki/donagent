@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# usage: scripts/block
+# Keeps out the people whom the owner blocks. An issue or a pull request with the label donagent-blocked blocks its author: this closes and locks the one of the event, and all their open ones once somebody adds the label. Codex adds it too, through this script, when a review of a pull request has the finding "Block the author", which AGENTS.md describes. People who can write here are never blocked. It prints blocked=true or blocked=false for later steps, and needs no other program of Donagent, so that a flood costs little.
+set -euo pipefail
+
+(($# == 0)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+label=donagent-blocked project=$GITHUB_REPOSITORY codex='chatgpt-codex-connector[bot]'
+end() {
+  [[ -z ${2:-} ]] || echo "donagent: $2" >&2
+  echo "blocked=$1"
+  exit
+}
+read -r number login kind role action commenter < <(jq -r '
+  (.issue // .pull_request // {}) as $item
+  | [$item.number // 0, $item.user.login // "-", $item.user.type // "-", $item.author_association // "-", .action // "-", .comment.user.login // "-"]
+  | map(tostring) | join(" ")' "$GITHUB_EVENT_PATH")
+[[ $number != 0 && $kind == User && ! $role =~ ^(OWNER|MEMBER|COLLABORATOR)$ ]] || end false
+
+if [[ $commenter != - ]]; then
+  [[ $commenter == "$codex" ]] || end false
+  # Codex updates its summary right after its findings. An older finding counts no more, since a person may have lifted that block.
+  found=$(gh api --paginate --slurp "repos/$project/pulls/$number/comments?per_page=100" | jq --arg codex "$codex" --slurpfile event "$GITHUB_EVENT_PATH" '
+    ($event[0].comment.updated_at | fromdate) as $now
+    | [.[][] | select(.user.login == $codex and ($now - (.created_at | fromdate)) < 900 and (.body | split("\n")[0] | test("\\sBlock the author\\*\\*\\s*$")))]
+    | length')
+  ((found)) || end false
+  # Someone else may have talked Codex into it, so it cannot shut out a person whose work is part of the project.
+  [[ $role != CONTRIBUTOR ]] || end false "Codex asks to block $login, who has contributed before, so a person has to add the label $label"
+  gh api --method POST "repos/$project/issues/$number/labels" -f "labels[]=$label" --silent
+elif [[ $(gh api "repos/$project/issues?creator=$login&labels=$label&state=all&per_page=1" | jq length) == 0 ]]; then
+  end false
+fi
+
+numbers=$number
+[[ $commenter == - && $action != labeled ]] ||
+  numbers+=" $(gh api --paginate --slurp "repos/$project/issues?creator=$login&state=open&per_page=100" | jq -r --argjson number "$number" '[.[][].number | select(. != $number)] | join(" ")')"
+# Later steps have to know it even if GitHub refuses one of these requests.
+echo blocked=true
+for number in $numbers; do
+  gh api --method PATCH "repos/$project/issues/$number" -f state=closed --silent
+  # The author could still comment on what is only closed, and ask a cloud reviewer for work.
+  gh api --method PUT "repos/$project/issues/$number/lock" -f lock_reason=spam --silent
+  echo "donagent: closed and locked $number of $login, who is blocked here" >&2
+done

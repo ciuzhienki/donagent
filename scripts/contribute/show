@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/show FILE...
+# Prints the end of files that an agent wrote, so that GitHub Actions takes no line for a command.
+set -euo pipefail
+
+(($#)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+for file in "$@"; do
+  echo "$(basename "$file"):"
+  tail --bytes 4000 "$file" | tr -d '\000-\010\013-\037\177' | sed 's/##\[/## [/g; s/^/| /'
+  echo
+done

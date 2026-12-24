@@ -1,0 +1,88 @@
+//! Runs a volunteer's agent behind a key proxy, and checks the evidence that the run leaves.
+#![forbid(unsafe_code)]
+
+mod board;
+mod change;
+mod content;
+mod gate;
+mod guard;
+mod job;
+mod key;
+mod ledger;
+mod meter;
+mod pack;
+mod policy;
+mod provider;
+mod proxy;
+mod quota;
+mod record;
+mod text;
+mod verify;
+
+use std::{path::PathBuf, process::ExitCode};
+
+use clap::Parser;
+
+#[derive(Parser)]
+#[command(version, about)]
+enum Command {
+    /// Check the text of the issue or pull request in a GitHub event, if the policy asks for that
+    Check {
+        #[arg(long)]
+        policy: PathBuf,
+        event: PathBuf,
+    },
+    /// Check the policy of a repository, and print it as JSON
+    Policy { file: PathBuf },
+    /// Choose the work for an agent or a job, and plan the run
+    Plan(Box<gate::Options>),
+    /// Hold an API key, read from standard input, and forward the requests of an agent within a budget
+    Proxy(proxy::Options),
+    /// Name the artifact that tells what a run may use or has used
+    Marker(ledger::Marker),
+    /// Check the files that an agent left, and save them as a patch
+    Pack(pack::Options),
+    /// Fail if a file holds the API key, read from standard input, or a part of it, also if encoded
+    Guard(guard::Options),
+    /// Join the facts of a run in one record
+    Record(record::Options),
+    /// List the commits of a pull request with the hashes that a record would have
+    Subjects(verify::Subjects),
+    /// Grade the evidence behind a pull request
+    Verify(verify::Options),
+    /// Print who helped with which agents, from the answers of GitHub to queries/board.graphql
+    Board(board::Options),
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let result = match Command::parse() {
+        Command::Check { policy, event } => policy::Policy::read(&policy).and_then(|policy| {
+            if policy.text {
+                text::check(&event)
+            } else {
+                Ok(())
+            }
+        }),
+        Command::Policy { file } => {
+            policy::Policy::read(&file).map(|policy| println!("{}", serde_json::json!(policy)))
+        }
+        Command::Plan(options) => gate::run(&options),
+        Command::Proxy(options) => proxy::run(options).await,
+        Command::Marker(marker) => {
+            println!("{marker}");
+            Ok(())
+        }
+        Command::Pack(options) => pack::run(&options),
+        Command::Guard(options) => guard::run(&options),
+        Command::Record(options) => record::run(options),
+        Command::Subjects(options) => verify::subjects(&options),
+        Command::Verify(options) => verify::run(&options),
+        Command::Board(options) => board::run(&options),
+    };
+    if let Err(error) = result {
+        eprintln!("donagent: {error:#}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}

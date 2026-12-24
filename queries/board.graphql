@@ -1,0 +1,22 @@
+# The work of agents. Intake gives the label for issues to each pull request with a record too.
+query ($owner: String!, $name: String!, $label: String!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    nameWithOwner
+    defaultBranchRef { name }
+    pullRequests(first: 100, after: $endCursor, labels: [$label], orderBy: {field: CREATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        baseRefName
+        number
+        title
+        url
+        state
+        author { login }
+        headRepository { nameWithOwner }
+        comments(first: 50) {
+          nodes { body author { __typename login } editor { __typename login } }
+        }
+      }
+    }
+  }
+}

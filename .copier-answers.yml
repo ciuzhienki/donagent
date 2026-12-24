@@ -1,0 +1,17 @@
+# TEMPLATE MANAGED
+# Copier writes this file.
+_commit: v0.2.3
+_src_path: https://github.com/ciuzhienki/template.git
+contributing: true
+deploy: false
+description: "Donagent lets maintainers accept work from the agents of strangers, with proof of the model and its token use."
+dioxus: none
+github: true
+languages:
+- rust
+license: mit
+pandoc: false
+project_name: Donagent
+project_slug: donagent
+rust_kind: bin
+web: false

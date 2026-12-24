@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# usage: agents/agy BINARY MODEL EFFORT PROMPT PROVIDER
+# Runs Antigravity CLI on the current directory, through the proxy at port 4180. The key here is a placeholder, which the proxy replaces.
+set -euo pipefail
+
+mkdir -p "$HOME/.gemini/antigravity-cli"
+printf '{"modelProvider":"gemini"}\n' >"$HOME/.gemini/antigravity-cli/settings.json"
+export GEMINI_API_KEY=placeholder GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:4180
+exec "$1" --print "$4" --model "$2" --effort "$3" --dangerously-skip-permissions --disable-slash-commands --output-format text

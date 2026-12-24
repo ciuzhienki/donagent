@@ -1,0 +1,95 @@
+# Checks what strangers send: the text of issues and pull requests, and the evidence behind the changes. Then it brings the board of contributors up to date. It runs from the default branch and never runs code of a pull request.
+name: Intake
+
+on:
+  issues:
+    types: [opened, reopened, edited, labeled]
+  # Only this trigger judges a pull request from a fork by the rules of the default branch.
+  # arbitre ignore=dangerous-triggers
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize, closed, labeled]
+  # Only for the reviews of Codex: the job checks who wrote the comment, and no code of the pull request runs.
+  # arbitre ignore=dangerous-triggers
+  issue_comment:
+    types: [created, edited]
+  # Only for the board.
+  workflow_dispatch:
+  workflow_call:
+
+permissions: {}
+
+concurrency:
+  # A comment or a label must not end the run that grades a push.
+  group: donagent-intake-${{ (github.event_name == 'issue_comment' || github.event.action == 'labeled') && github.run_id || github.event.issue.number || github.event.pull_request.number }}
+  # The end of a pull request waits for the grade of its last push.
+  cancel-in-progress: ${{ github.event.action != 'closed' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Someone added the label that blocks a person, or Codex reviewed a pull request and may ask for that.
+  block:
+    if: github.event.action == 'labeled' && github.event.label.name == 'donagent-blocked' || github.event.issue.pull_request && github.event.comment.user.login == 'chatgpt-codex-connector[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - &source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+      - run: tool/scripts/block
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  check:
+    if: github.event_name != 'issue_comment' && github.event.action != 'labeled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: read
+      attestations: read
+      statuses: write
+    steps:
+      - *source
+      - id: block
+        if: github.event.action != 'closed'
+        run: tool/scripts/block >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.block.outputs.blocked != 'true'
+        run: tool/scripts/contribute/build run/bin
+      - if: steps.block.outputs.blocked != 'true'
+        run: |
+          gh api --header 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/donagent.toml" >run/donagent.toml
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: github.event.action && github.event.action != 'closed' && steps.block.outputs.blocked != 'true'
+        run: run/bin/donagent check --policy run/donagent.toml "$GITHUB_EVENT_PATH"
+      - if: always() && github.event.issue && steps.block.outputs.blocked != 'true'
+        run: tool/scripts/remind run "$NUMBER"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+      # Edits count too, as they can change the base, and as this run ends one that was about to grade the last push. The grade of merged work stays, since GitHub deletes the runs behind it after some months.
+      - if: always() && github.event.pull_request.state == 'open' && steps.block.outputs.blocked != 'true'
+        run: tool/scripts/intake run "$NUMBER" >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      - if: always() && !github.event.issue && steps.block.outputs.blocked != 'true'
+        run: tool/scripts/board run >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}

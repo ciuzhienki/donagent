@@ -1,0 +1,136 @@
+//! Checks that no secret can leave a run: what the scripts do when an output holds the key, and which steps of the workflows get one.
+use std::{os::unix::fs::PermissionsExt as _, path::Path, process::Command};
+
+use serde_json::json;
+
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+const KEY: &str = "sk-ant-api03-Ab1_Cd2-Ef3Gh4Ij5Kl6Mn7Op8";
+
+/// Runs the script that starts an agent, with a stand-in for Docker that prints a text as the agent would.
+fn run_agent(home: &Path, says: &str) -> (bool, String) {
+    let plan = json!({
+        "agent": "claude", "provider": "anthropic", "model": "claude-sonnet-5-6", "effort": "low", "prompt": "Work", "keep": 5,
+        "limits": {"tokens": 1000, "requests": 1},
+        "policy": {"environment": {"image": "sample", "variables": {}}, "limits": {"minutes": 1}},
+    });
+    std::fs::create_dir_all(home.join("run/files")).unwrap();
+    std::fs::create_dir_all(home.join("run/bin")).unwrap();
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    std::fs::write(home.join("run/plan.json"), plan.to_string()).unwrap();
+    std::fs::write(home.join("run/files/README.md"), "A sample.\n").unwrap();
+    std::fs::write(home.join("key"), KEY).unwrap();
+    let docker = home.join("bin/docker");
+    std::fs::write(
+        &docker,
+        format!("#!/bin/sh\n[ \"$1\" != run ] || echo '{says}'\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(
+        env!("CARGO_BIN_EXE_donagent"),
+        home.join("run/bin/donagent"),
+    )
+    .unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let output = Command::new(format!("{ROOT}/scripts/contribute/agent"))
+        .args([home.join("run").to_str().unwrap(), "9"])
+        .env("PATH", format!("{}:{path}", home.join("bin").display()))
+        .stdin(std::fs::File::open(home.join("key")).unwrap())
+        .output()
+        .unwrap();
+    let printed = [output.stdout, output.stderr].concat();
+    (output.status.success(), String::from_utf8(printed).unwrap())
+}
+
+#[test]
+fn an_output_with_the_key_is_not_shown() {
+    // The image in which agents work has no jq. Their changes cannot reach these scripts, and CI has it.
+    if Command::new("jq").arg("--version").output().is_err() {
+        assert!(std::env::var_os("CI").is_none(), "jq is missing");
+        eprintln!("skipped, since jq is missing");
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let (passed, printed) = run_agent(home.path(), "All done.");
+    assert!(passed && printed.contains("| All done."), "{printed}");
+
+    let backwards: String = KEY.chars().rev().collect();
+    for says in [KEY, &backwards] {
+        let home = tempfile::tempdir().unwrap();
+        let (passed, printed) = run_agent(home.path(), says);
+        assert!(!passed && printed.contains("answer.txt holds the key"));
+        assert!(!printed.contains(says), "the log shows the key");
+    }
+}
+
+#[test]
+fn only_known_steps_get_a_secret() {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(format!("{ROOT}/.github/workflows")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for line in text.lines().map(str::trim) {
+            assert!(
+                line.starts_with('#') || !line.contains("secrets: inherit"),
+                "{name}: {line}"
+            );
+            // Any other way to name them, such as `toJSON(secrets)`, counts as well.
+            if line.contains("${{") && line.contains("secrets") {
+                let (key, _) = line.split_once(':').unwrap();
+                found.push(format!("{name} {key}"));
+            }
+        }
+    }
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            // The proxy and the check of its outputs, the push, and the check that the push can work.
+            "contribute.yml GH_TOKEN",
+            "contribute.yml KEY",
+            "contribute.yml TOKEN",
+            // What the form hands to the workflow.
+            "donagent.yml anthropic",
+            "donagent.yml claude-subscription",
+            "donagent.yml fork-token",
+            "donagent.yml gemini",
+            "donagent.yml openai",
+            "donagent.yml openrouter",
+        ],
+        "a new step gets a secret; check that it runs no code of the agent and prints nothing of it"
+    );
+    let workflow =
+        std::fs::read_to_string(format!("{ROOT}/.github/workflows/contribute.yml")).unwrap();
+    for line in workflow.lines().filter(|line| line.contains("$KEY")) {
+        assert!(
+            line.contains("run: printf '%s' \"$KEY\" | env --unset KEY "),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn no_script_prints_its_commands() {
+    let mut folders = vec![
+        format!("{ROOT}/scripts/contribute"),
+        format!("{ROOT}/agents"),
+    ];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path.to_str().unwrap().to_owned());
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for line in text.lines().map(str::trim) {
+                let tracing = line.contains("xtrace")
+                    || line
+                        .strip_prefix("set -")
+                        .is_some_and(|flags| flags.split(' ').next().unwrap().contains('x'));
+                assert!(!tracing, "{}: {line}", path.display());
+            }
+        }
+    }
+}

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/compute DIRECTORY
+# Gets the answer to the job of DIRECTORY/plan.json into DIRECTORY/files. Without a branch in the plan, the command of the job computes it here, in the container without network access. Otherwise another machine did, and only the paths of the job come from that branch of the fork. Unless the job takes any answer, the key of a machine in the plan must have signed the last commit of the branch. GH_TOKEN can read the fork.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$(realpath "$1")
+here=$(realpath "$(dirname "$0")")
+plan() { jq -r "$1" "$directory/plan.json"; }
+job=$(plan .job) branch=$(plan '.answer // empty')
+
+if [[ -z $branch ]]; then
+  code=0 start=$SECONDS
+  "$here/container" "$directory" none -- bash -c "$(plan .run)" >"$directory/compute.log" 2>&1 || code=$?
+  seconds=$((SECONDS - start))
+  "$here/show" "$directory/compute.log"
+  jq --null-input --argjson seconds "$seconds" '{$seconds}' >"$directory/ledger.json"
+  echo "A machine of GitHub computed this answer to the job $job in $seconds seconds." >"$directory/answer.txt"
+  exit "$code"
+fi
+
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=$directory/base.git GIT_WORK_TREE=$directory/files
+git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$(plan .fork).git" "refs/heads/$branch"
+commit=$(git rev-parse FETCH_HEAD)
+
+# One key at a time, so that a good signature also tells which machine made it.
+signer=
+while read -r name key; do
+  printf '%s namespaces="git" %s\n' "$name" "$key" >"$directory/signers"
+  if git -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=$directory/signers" -c gpg.minTrustLevel=fully verify-commit "$commit" 2>/dev/null; then
+    signer=$name
+    break
+  fi
+done < <(plan '.signers | to_entries[] | "\(.key) \(.value)"')
+[[ $signer || $(plan .elsewhere) == true ]] || {
+  echo "::error::None of your machines that the job $job accepts has signed commit $commit."
+  exit 1
+}
+
+cd "$directory/files"
+found=
+while IFS= read -r path; do
+  # Git reads the files from the commit, so a link in the branch cannot lead to other files of this machine.
+  git cat-file -e "$commit:${path%/}" 2>/dev/null || continue
+  rm -rf -- "${path%/}"
+  git -c core.hooksPath=/dev/null --literal-pathspecs checkout --quiet "$commit" -- "${path%/}"
+  found=1
+done < <(plan '.paths[]')
+[[ $found ]] || {
+  echo "::error::The branch $branch has none of the files that the job $job asks for."
+  exit 1
+}
+if [[ $signer ]]; then
+  jq --arg name "$signer" '{signer: {name: $name, key: .signers[$name]}}' "$directory/plan.json" >"$directory/ledger.json"
+  echo "The machine $signer, which a maintainer vouches for, computed this answer to the job $job and signed it in commit $commit." >"$directory/answer.txt"
+else
+  echo '{}' >"$directory/ledger.json"
+  echo "A machine of the contributor computed this answer to the job $job, and commit $commit brought it. Nothing is known about how it came about, only that it passes the check." >"$directory/answer.txt"
+fi
