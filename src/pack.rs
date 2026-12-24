@@ -265,7 +265,7 @@ mod tests {
             };
             git(&["init", "--quiet"]);
             git(&["add", "--all"]);
-            // A run gets no submodules, only the empty places for them.
+            // The place of a submodule is empty unless the policy asks for its files.
             let module = format!("160000,{MODULE},module");
             git(&["update-index", "--add", "--cacheinfo", &module]);
             std::fs::create_dir(files.join("module")).unwrap();
@@ -326,6 +326,8 @@ mod tests {
         sample.write("a.txt", "one\nthree\n");
         sample.write("src/lib.rs", "//! New\n");
         sample.write("target/out", "ignored");
+        // Only its commit is part of the project.
+        sample.write("module/lib.c", "int x;\n");
         // The settings of the agent are not those that Git uses here.
         sample.write(
             ".git/config",

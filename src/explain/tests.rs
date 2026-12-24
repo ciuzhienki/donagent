@@ -115,6 +115,17 @@ fn a_setting_needs_its_workflow() {
 }
 
 #[test]
+fn a_project_with_submodules_hears_that_they_are_empty() {
+    let mut policy = policy();
+    let files = names(&[".gitmodules", "a.txt"]);
+    let text = submodules(&policy, &files).unwrap();
+    assert!(text.contains("`submodules = true`"), "{text}");
+    assert!(submodules(&policy, &names(&["a.txt", "sub/.gitmodules"])).is_none());
+    policy.environment.submodules = true;
+    assert!(submodules(&policy, &files).is_none());
+}
+
+#[test]
 fn a_label_has_to_be_there_in_the_same_spelling() {
     let mut policy = policy();
     assert!(missing(&policy, &names(&["bug", "donagent"])).is_none());

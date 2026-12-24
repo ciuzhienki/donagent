@@ -42,6 +42,7 @@ pub fn run(options: &Options) -> Result<()> {
     if let Some(files) = &files {
         wrong.extend(patterns(&policy, files));
         wrong.extend(workflows(&policy, files));
+        wrong.extend(submodules(&policy, files));
     }
     if let Some(labels) = &labels {
         wrong.extend(missing(&policy, labels));
@@ -226,6 +227,12 @@ fn workflows(policy: &Policy, files: &[String]) -> Vec<String> {
         wrong.push("`submit` needs `submit.yml`. Without it, nobody answers a contributor who asks for a pull request.".into());
     }
     wrong
+}
+
+/// Tells that a run has none of the files of the submodules.
+fn submodules(policy: &Policy, files: &[String]) -> Option<String> {
+    let some = files.iter().any(|file| file == ".gitmodules");
+    (some && !policy.environment.submodules).then(|| "The places of the submodules are empty in a run. If the tests need their files, set `submodules = true` under `[environment]`.".into())
 }
 
 /// Names labels that the project does not have, so that nobody can offer such work.
