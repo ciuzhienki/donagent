@@ -4,7 +4,7 @@ You lend the quota of a model, and an agent works on an issue that a maintainer 
 
 ## Setup
 
-You do this once for all public projects, and choose one each time you start a run. One small public repository of yours holds your keys, your limit for the day, and all your runs.
+You do this once for all public projects. One small public repository of yours holds your keys, your limit for the day, and all your runs.
 
 1. **Create a key** at your provider, only for this purpose, with a low limit and a short life. Never use your everyday key.
 
@@ -34,9 +34,13 @@ Google may use what goes through the free tier of Gemini to improve its products
 
 Each run then waits for your approval before it can use the key. It stops at once if the environment has no reviewer, or if a key is outside of it.
 
+### Get a Newer Version
+
+Your workflow names Donagent by a full commit, so nothing changes without you. The plan of each run says when a newer version is out, and one with a known flaw stops before it gets a key. Read [what has changed](https://github.com/ciuzhienki/donagent/releases), and then start `join` again, which offers you the newest workflow. A fork has Sync fork for that. Some projects accept only another version. The run then stops before it costs tokens, and names the commit to put in your `donagent.yml`.
+
 ## Start a Run
 
-1. In your repository for runs, open Actions, choose Donagent, and select Run workflow. The script `join` also prints a command for this. Under `project`, enter the project as `owner/name`. Then choose the agent, the model, and the limits.
+1. In your repository for runs, open Actions, choose Donagent, and select Run workflow. Under `project`, enter the project as `owner/name`. Then choose the agent, the model, and the limits.
 2. The first job shows the plan in its summary. Read it, then approve the environment `donagent`. The agent starts only after that, from the newest commit of the project.
 3. If the tests pass, the summary shows the change. Read it, since you answer for it, and then [publish it](#publish-the-change).
 
@@ -119,7 +123,7 @@ Once the project adds a policy, that one applies, and runs under your rules no l
 
 ## Where Your Secrets Go
 
-Only the proxy in your run gets the key. It connects to the official address of the provider alone, and only lets requests through that generate or count tokens. It refuses what could leak content or raise the price, such as web searches, remote files, and priority service. Images may go along, but not documents and recordings, because even a small file can count for many tokens. The container of the agent has no network and only sees a placeholder.
+Only the proxy in your run gets the key. It connects to the official address of the provider alone, and only lets requests through that generate or count tokens. It refuses what could leak content or raise the price, such as web searches, remote files, and priority service. The container of the agent has no network and only sees a placeholder.
 
 At the end, the run compares your key with everything that it is about to publish. If it finds the key, it publishes nothing and asks you to revoke it. The [security notes](security.md#automatic-checks-for-leaks) list all these checks.
 
@@ -131,5 +135,4 @@ Keep these rules:
 - **Add no collaborators** to the repository that runs Donagent. They could change the workflow and read your secrets.
 - **Add no self-hosted runners** to it, and keep the runs until the pull request is merged. Otherwise the record does not count.
 - **Read before you approve.** Only approve a run that Donagent started and whose plan matches what you entered. A sync of a fork can bring new workflows.
-- **Watch the version.** The workflow names Donagent by a full commit. Dependabot can [propose a new one](setup.md#update-or-remove-donagent), so read the difference first. If a project accepts only another commit, the run stops before it costs tokens and tells you which one to put in your `donagent.yml`.
 - **Delete the key and the token** when you no longer need them.

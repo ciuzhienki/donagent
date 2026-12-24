@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: join PROVIDER [REPOSITORY]
-# Sets up a public repository in your account from which you can start runs. PROVIDER is gemini, anthropic, claude-subscription, openai, or openrouter, and REPOSITORY a name other than donagent-runs. It gets the workflow, and an environment that asks you before a run can use your key. GitHub CLI then asks for the key, which this script never sees. A second start only adds what is missing, such as the key for another provider. This one file is all that it takes, along with gh, so you can read it first and then run it without the rest of Donagent.
+# Sets up a public repository in your account from which you can start runs. PROVIDER is gemini, anthropic, claude-subscription, openai, or openrouter, and REPOSITORY a name other than donagent-runs. It gets the workflow, and an environment that asks you before a run can use your key. GitHub CLI then asks for the key, which this script never sees. A second start only adds what is missing, such as the key for another provider, and offers you the newest workflow. This one file is all that it takes, along with gh, so you can read it first and then run it without the rest of Donagent.
 set -euo pipefail
 
 usage() {
@@ -35,14 +35,26 @@ environment=repos/$repository/environments/donagent
 gh api --method PUT "$environment" --silent --input - <<<"{\"reviewers\": [{\"type\": \"User\", \"id\": $id}], \"deployment_branch_policy\": {\"protected_branches\": false, \"custom_branch_policies\": true}}"
 [[ $(gh api "$environment/deployment-branch-policies" --jq ".branch_policies[] | select(.name == \"$branch\") | .name") ]] ||
   gh api --method POST "$environment/deployment-branch-policies" --silent -f "name=$branch" -f type=branch
-gh api "repos/$repository/contents/$workflow" --silent 2>/dev/null || {
-  text=$(gh api "repos/ciuzhienki/donagent/contents/$workflow" --jq .content)
-  gh api --method PUT "repos/$repository/contents/$workflow" --silent -f message='Add Donagent' -f "content=$text" || {
+# No answer means no.
+agree() {
+  local answer=
+  read -r -p "$1 [y/N] " answer || echo
+  [[ $answer == [yY]* ]]
+}
+# The same content has the same hash everywhere.
+form=$(gh api "repos/ciuzhienki/donagent/contents/$workflow" --jq '"\(.sha) \(.content | gsub("\n"; ""))"')
+read -r newest text <<<"$form"
+there=$(gh api "repos/$repository/contents/$workflow" --jq .sha 2>/dev/null) || there=
+if [[ ! $there ]] || { [[ $there != "$newest" ]] && agree "The workflow in $repository differs from the newest one. Replace it?"; }; then
+  gh api --method PUT "repos/$repository/contents/$workflow" --silent -f message='Get the newest Donagent' -f "content=$text" ${there:+-f "sha=$there"} || {
     echo "GitHub CLI may not add workflows yet, so allow it with: gh auth refresh --scopes workflow" >&2
     exit 1
   }
-}
-gh secret set "$secret" --env donagent --repo "$repository"
+fi
+found=$(gh secret list --env donagent --repo "$repository" --json name --jq ".[] | select(.name == \"$secret\") | .name")
+if [[ ! $found ]] || agree "$repository has $secret already. Replace it?"; then
+  gh secret set "$secret" --env donagent --repo "$repository"
+fi
 
 echo "
 You can now start runs at https://github.com/$repository/actions/workflows/donagent.yml, or with this command:

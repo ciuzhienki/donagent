@@ -1,7 +1,7 @@
 //! Checks what a run asks of the settings of a contributor before it uses anything.
 use std::{os::unix::fs::PermissionsExt as _, process::Command};
 
-use scripts::{ready, script};
+use scripts::{HEAD, command, ready, script};
 use serde_json::{Value, json};
 
 mod scripts;
@@ -94,6 +94,56 @@ fn a_key_needs_a_person_who_approves_its_use() {
 }
 
 #[test]
+fn nobody_lends_a_key_to_a_version_with_a_flaw() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let list = "*contents/src/withdrawn.txt*) cat list.txt ;;\n";
+    let none = "*contents/src/withdrawn.txt*) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;\n";
+    let broken =
+        "*contents/src/withdrawn.txt*) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;\n";
+    let newer = |status: &str| {
+        format!("*releases/latest*) echo v9.0.0 ;;\n*compare/{HEAD}...v9.0.0*) echo {status} ;;\n")
+    };
+    let other = format!("# A word\n{} is not this one\n", "d".repeat(40));
+    let flawed = format!("{other}{HEAD} a project can read the key\n");
+    for (cases, versions, passes, says) in [
+        (
+            format!("{list}{}", newer("ahead")),
+            &other,
+            true,
+            "Donagent [v9.0.0](",
+        ),
+        (
+            format!("{none}{}", newer("ahead")),
+            &other,
+            true,
+            "is out, and this run",
+        ),
+        (format!("{list}{}", newer("identical")), &other, true, ""),
+        (format!("{list}{}", newer("behind")), &other, true, ""),
+        (list.to_owned(), &other, true, ""),
+        (
+            list.to_owned(),
+            &flawed,
+            false,
+            "any more: a project can read the key. Get",
+        ),
+        (broken.to_owned(), &other, false, "does not tell whether"),
+    ] {
+        std::fs::write(home.join("list.txt"), versions).unwrap();
+        let facts = [("WORKFLOW_SHA", HEAD)];
+        let output = script(home, "contribute/current", &[], &cases, &facts);
+        assert_eq!(output.status.success(), passes, "{cases} {output:?}");
+        // The summary gets the first of these, and the page of the run the second.
+        let printed = if passes { output.stdout } else { output.stderr };
+        let printed = String::from_utf8(printed).unwrap();
+        assert!(printed.contains(says), "{printed}");
+        assert!(!says.is_empty() || printed.is_empty(), "{printed}");
+        assert_eq!(printed.starts_with("::error::"), !passes);
+    }
+}
+
+#[test]
 fn one_command_sets_up_a_repository_for_runs() {
     if !ready() {
         return;
@@ -104,18 +154,25 @@ fn one_command_sets_up_a_repository_for_runs() {
 'repo create'*) echo "$*" >>calls.txt; echo false main >about.txt ;;
 'api repos/me/donagent-runs --jq'*) cat about.txt || exit 1 ;;
 *'--input -') echo "$* $(cat)" >>calls.txt ;;
+'secret list'*) cat secrets.txt ;;
 'api repos/me/donagent-runs/environments/donagent/deployment-branch-policies --jq'*) cat rules.txt ;;
-'api repos/me/donagent-runs/contents/'*' --silent') cat form.txt || exit 1 ;;
-'api repos/ciuzhienki/donagent/contents/.github/workflows/donagent.yml --jq .content') printf 'eA==\n' ;;
+'api repos/me/donagent-runs/contents/'*' --jq .sha') cat form.txt || exit 1 ;;
+'api repos/ciuzhienki/donagent/contents/.github/workflows/donagent.yml --jq'*) echo hash eA== ;;
 'secret set'*) echo "$*" >>calls.txt ;;
 "#;
-    let join = |arguments: &[&str]| {
-        let output = script(home, "join", arguments, cases, &[]);
+    let write = |name: &str, text: &str| std::fs::write(home.join(name), text).unwrap();
+    let answer = |arguments: &[&str], answers: &str| {
+        write("answers", answers);
+        let output = command(home, "join", arguments, cases, &[])
+            .stdin(std::fs::File::open(home.join("answers")).unwrap())
+            .output()
+            .unwrap();
         let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
         (output, calls)
     };
-    let write = |name: &str, text: &str| std::fs::write(home.join(name), text).unwrap();
+    let join = |arguments: &[&str]| answer(arguments, "");
     write("rules.txt", "");
+    write("secrets.txt", "");
     let (output, calls) = join(&["gemini"]);
     assert!(output.status.success(), "{output:?}");
     let calls: Vec<_> = calls.lines().collect();
@@ -127,7 +184,7 @@ fn one_command_sets_up_a_repository_for_runs() {
         "api --method POST {place}/environments/donagent/deployment-branch-policies --silent -f name=main -f type=branch"
     );
     let form = format!(
-        "api --method PUT {place}/contents/.github/workflows/donagent.yml --silent -f message=Add Donagent -f content=eA=="
+        "api --method PUT {place}/contents/.github/workflows/donagent.yml --silent -f message=Get the newest Donagent -f content=eA=="
     );
     // The person comes first, and the key last.
     assert_eq!(
@@ -145,12 +202,30 @@ fn one_command_sets_up_a_repository_for_runs() {
 
     // Another key later changes nothing else.
     write("rules.txt", "main\n");
-    write("form.txt", "");
+    write("form.txt", "hash\n");
     let (output, calls) = join(&["claude-subscription"]);
     let secret = "secret set DONAGENT_CLAUDE_TOKEN --env donagent --repo me/donagent-runs";
     assert_eq!(calls, format!("{environment}\n{secret}\n"));
     let printed = String::from_utf8(output.stdout).unwrap();
     assert!(printed.contains("-f agent=claude -f provider=claude-subscription"));
+
+    // Nothing that is there goes without an answer.
+    write("form.txt", "old\n");
+    write("secrets.txt", "DONAGENT_GEMINI_KEY\n");
+    let newer = format!("{form} -f sha=old");
+    let key = "secret set DONAGENT_GEMINI_KEY --env donagent --repo me/donagent-runs";
+    for (answers, more) in [
+        ("", vec![]),
+        ("n\nno\n", vec![]),
+        ("y\n\n", vec![newer.as_str()]),
+        ("n\nyes\n", vec![key]),
+        ("Y\ny\n", vec![&newer, key]),
+    ] {
+        let (output, calls) = answer(&["gemini"], answers);
+        assert!(output.status.success(), "{output:?}");
+        let calls: Vec<_> = calls.lines().skip(1).collect();
+        assert_eq!(calls, more, "{answers:?}");
+    }
 
     // GitHub signs nothing for a private one.
     write("about.txt", "true main\n");

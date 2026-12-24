@@ -1,0 +1,1 @@
+# The versions of Donagent that nobody should use any more, since someone could use a flaw in them against the owner of a key. On each line is a commit, and then the reason, without a full stop. Runs read this file from the default branch before they get a key, so a new line stops the runs of a version at once, and this file has to keep its name.

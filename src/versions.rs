@@ -40,4 +40,14 @@ mod tests {
         }
         assert!(accept(&mut policy, "main").is_err());
     }
+
+    #[test]
+    fn a_version_with_a_flaw_does_not_count() {
+        let withdrawn = include_str!("withdrawn.txt");
+        for line in withdrawn.lines().filter(|line| !line.starts_with('#')) {
+            let (commit, reason) = line.split_once(' ').unwrap();
+            assert!(hex(commit, 40) && !reason.ends_with('.'), "{line}");
+            assert!(!earlier().any(|(good, _)| good == commit), "{line}");
+        }
+    }
 }

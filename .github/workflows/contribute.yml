@@ -98,6 +98,11 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: tool
           persist-credentials: false
+      - name: Check that this version is still safe
+        run: tool/scripts/contribute/current >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
       # A job for a machine needs no key.
       - name: Check the protection of the keys
         if: "!inputs.rehearse && inputs.agent != 'compute'"

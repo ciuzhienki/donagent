@@ -21,7 +21,6 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Contributor | Have the project open a pull request for the run of someone else, or with another change | Submit asks for a signed record of the same person, computes the files again, and compares their hash with the record |
 | Contributor | Make Submit push something else, or to another branch | The job that reads what the contributor sent cannot push. The one that pushes runs only Git, makes new branches, and adds only to those that it made for the same person. Nothing is ever forced |
 | Contributor | Keep a grade from before the policy became stricter | A change of the policy makes every grade pending until Intake has judged the work again. If that fails, nothing passes |
-| Contributor | Send two submissions at once to get around `pulls` | Submit counts again once the pull request is open, and closes the later one |
 | Stranger | Instruct the agent in a comment | Only the author, maintainers, and installed apps are heard. The words of others count once one of these has replied after them |
 | Agent, or an issue that misleads it | Steal the key, spend too much, or send data out | The container has no network and no privileges. The proxy is the only way out, and it limits the address, the requests, the model, the fields, the kinds of content, and the total use |
 | Agent | Attack the machine that reads its files | Repositories among them are deleted, since their settings can name commands, and Git computes the change with one that the agent never saw. Links, hidden characters, likely credentials, and closed paths are refused |
@@ -32,9 +31,10 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Agent | Harm the machine from which the contributor sends the change | The script `send` shows the change and asks first. It runs nothing of it, and never puts its files into a folder |
 | Project | Change its workflow to read the keys of contributors | The keys are in an environment that asks the contributor first, as the [guide](contributors.md) explains |
 | Project, or a package that it installs | Leave a trap for the machine with the key | `setup` runs in the same container, before the key is there. A repository that it leaves is deleted before Git runs outside |
+| Anyone | Use a flaw of an old version against those who still have it | Each run first asks if its version was withdrawn, and then stops before it gets a key. The plan also says when a newer one is out |
 | Anyone who can change a release of Donagent, or the network on the way | Put other programs in the place of those that check and hold keys | A run only takes programs that GitHub signed for exactly the commit that it runs from. Without them, it compiles that commit itself |
 | Anyone | Wear out maintainers and reviewers with useless work | GitHub limits open pull requests, Intake keeps out blocked people before it checks anything, and people decide when a cloud review runs. See the [guide to abuse](moderation.md) |
-| Anyone | Talk Codex into blocking someone else | Codex can only block the author of the pull request that it reviews, and nobody with write access or merged work. Removing a label lifts the block |
+| Anyone | Talk Codex into blocking someone else | Codex can only block the author of the pull request that it reviews, and nobody with write access or merged work |
 
 The Rehearsal workflow lets a hostile setup and a hostile agent try these attacks on the container, the proxy, and the machine. It also runs the three real agents against a stand-in for the provider.
 
@@ -72,7 +72,6 @@ A record belongs to a change, not to a commit. Its name is a hash of the number 
 - **Known machines.** The key proves which machine signed, not what it did. Whoever can read the key can sign, and a maintainer vouches for the rest.
 - **Workflows of forks.** A push starts those that are enabled, and they would run code from the agent. Leave Actions disabled there, as they are at first.
 - **Branches of Submit.** They are in the project, so once a maintainer approves its checks, these run code of an agent beside the secrets of the project. Leave out `submit.yml` if that is not enough for you.
-- **Words of Submit.** Nobody checks if the summary in such a pull request is true.
 - **Evidence that disappears.** Contributors can delete their signatures and runs, and GitHub keeps runs for only 90 days by default. Check the evidence before the merge. The comment on the pull request stays.
 - **Undeclared agents.** A pull request without a record looks like any other. Set `ordinary = false` to accept only work with a record.
 - **Limits on pull requests.** `limits.pulls` counts what is open when a run starts, so someone can first collect several runs. The limit of GitHub stops that, and Submit counts again each time.

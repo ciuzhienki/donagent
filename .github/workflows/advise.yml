@@ -96,6 +96,11 @@ jobs:
       comment: ${{ steps.advice.outputs.comment }}
     steps:
       - *source
+      - name: Check that this version is still safe
+        run: tool/scripts/contribute/current >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
       - name: Check the protection of the keys
         if: "!inputs.rehearse"
         run: tool/scripts/contribute/settings
