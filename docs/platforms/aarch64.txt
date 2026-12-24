@@ -1,0 +1,5 @@
+architecture: aarch64
+system: Linux 7.0.0-1017-oracle
+compiler: rustc 1.100.1 (20ddd0171 2026-11-25)
+commit: 56f437ef35712c6de10a8beb817c02c4b537a9b0
+tests: 87 passed, 0 failed
