@@ -9,12 +9,14 @@ on:
         description: look needs nothing else; review and split only work if the policy allows them
         type: choice
         options: [look, review, split]
+        default: look
       number:
         description: The pull request to review, or the issue to split
         type: string
       agent:
         type: choice
         options: [claude, agy, codex]
+        default: claude
       model:
         description: The name of the model at the provider
         type: string
@@ -22,6 +24,7 @@ on:
         description: usual is the API of the maker of the agent
         type: choice
         options: [usual, openrouter, claude-subscription]
+        default: usual
 
 permissions: {}
 
