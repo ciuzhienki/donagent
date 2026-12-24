@@ -75,6 +75,10 @@ fn advice_waits_for_the_policy() {
     assert!(found["comment"] == false && found["limits"]["tokens"] == 200_000);
     let prompt = found["prompt"].as_str().unwrap();
     assert!(prompt.contains("pull request 7 of") && prompt.contains("# Fix it\n"));
+    assert!(
+        prompt.contains(&"b".repeat(40)) && !prompt.contains('{'),
+        "{prompt}"
+    );
     policy.duty.comment = true;
     assert_eq!(plan(&policy, Task::Review, false).unwrap()["comment"], true);
     assert_eq!(plan(&policy, Task::Split, true).unwrap()["comment"], false);

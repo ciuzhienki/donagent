@@ -244,6 +244,7 @@ pub fn advise(options: &Advise) -> Result<()> {
         .replace("{number}", &item.number.to_string())
         .replace("{repository}", &options.repository)
         .replace("{patch}", PATCH)
+        .replace("{base}", &options.base)
         .replace("{files}", &policy.limits.files.to_string())
         .replace("{lines}", &policy.limits.lines.to_string());
     let plan = Plan {
