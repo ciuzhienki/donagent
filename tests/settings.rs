@@ -226,6 +226,12 @@ fn one_command_sets_up_a_repository_for_runs() {
     assert!(output.status.code() == Some(1) && calls.is_empty());
     let (output, calls) = join(&["mistral"]);
     assert!(output.status.code() == Some(2) && calls.is_empty());
+    // Without a login, nobody knows whose repository it would be.
+    let strange = "'api user'*) exit 4 ;;\n*) echo \"$*\" >>calls.txt ;;\n";
+    let output = script(home, "join", &["gemini"], strange, &[]);
+    assert!(!output.status.success(), "{output:?}");
+    let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
+    assert!(calls.is_empty(), "{calls}");
 }
 
 #[test]

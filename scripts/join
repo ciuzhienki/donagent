@@ -17,7 +17,9 @@ openrouter) secret=DONAGENT_OPENROUTER_KEY choice='agent=codex -f provider=openr
 *) usage ;;
 esac
 
-read -r login id <<<"$(gh api user --jq '"\(.login) \(.id)"')"
+# Without a login, this ends with the advice of GitHub CLI.
+me=$(gh api user --jq '"\(.login) \(.id)"')
+read -r login id <<<"$me"
 repository=$login/${2:-donagent-runs} workflow=.github/workflows/donagent.yml
 about() { gh api "repos/$repository" --jq '"\(.private) \(.default_branch)"'; }
 facts=$(about 2>/dev/null) || {

@@ -27,7 +27,7 @@ const CASES: &str = r#"'api user --jq'*) echo you 3 ;;
   for word; do case $word in ref=*) ref=${word#ref=} ;; sha=*) sha=${word#sha=} ;; esac; done
   ! git --git-dir=github/you/sample.git show-ref --quiet --verify "$ref" || { echo 'gh: Reference already exists (HTTP 422)' >&2; exit 1; }
   git --git-dir=github/you/sample.git update-ref "$ref" "$sha" ;;
-*'repos/example/sample/pulls/9'*) echo you/sample fix ;;
+*'repos/example/sample/pulls/9'*) [ -e gone ] && echo null fix || echo you/sample fix ;;
 'pr create'*) printf '%s|' "$@" >>calls.txt; echo https://github.com/example/sample/pull/8 ;;
 'auth git-credential'*) ;;
 "#;
@@ -182,6 +182,12 @@ fn a_contributor_adds_a_run_to_their_pull_request() {
     let (sent, printed, _) = send(home, &[RUN], "y\n");
     assert!(!sent && printed.contains("start a new run"), "{printed}");
     assert_eq!(git(&fork, &["rev-parse", "fix"]), other);
+    write(&home.join("gone"), "");
+    let (sent, printed, _) = send(home, &[RUN], "y\n");
+    assert!(
+        !sent && printed.ends_with("request 9 is gone.\n"),
+        "{printed}"
+    );
 }
 
 #[test]
@@ -220,4 +226,9 @@ fn only_the_signed_change_of_an_own_run_is_sent() {
     );
     let output = script(home, "send", &[], CASES, &[]);
     assert_eq!(output.status.code(), Some(2));
+    // Without a login, the advice of GitHub CLI is all that anyone needs.
+    let strange = "'api user'*) echo 'log in first' >&2; exit 4 ;;\n";
+    let output = script(home, "send", &[RUN], strange, &[]);
+    assert!(!output.status.success());
+    assert_eq!(output.stderr, b"log in first\n");
 }

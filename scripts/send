@@ -13,7 +13,9 @@ stop() {
   echo "$*" >&2
   exit 1
 }
-read -r login id <<<"$(gh api user --jq '"\(.login) \(.id)"')"
+# Without a login, this ends with the advice of GitHub CLI.
+me=$(gh api user --jq '"\(.login) \(.id)"')
+read -r login id <<<"$me"
 [[ ${runs%/*} == "$login" ]] || stop "$runs does not belong to $login, and you can only answer for your own runs."
 
 directory=$(mktemp -d)
@@ -44,7 +46,9 @@ commit=$(own commit-tree "$tree" -p "$base" -F "$directory/message")
 if [[ $kind == issue ]]; then
   question="Open a pull request with this change in $project, in your name?"
 else
-  read -r place branch <<<"$(gh api "repos/$project/pulls/$number" --jq '"\(.head.repo.full_name) \(.head.ref)"')"
+  head=$(gh api "repos/$project/pulls/$number" --jq '"\(.head.repo.full_name) \(.head.ref)"')
+  read -r place branch <<<"$head"
+  [[ $place == */* ]] || stop "The repository with the branch of your pull request $number is gone."
   question="Add this change to your pull request $number, on the branch $branch of $place?"
 fi
 read -r -p "$question [y/N] " answer
