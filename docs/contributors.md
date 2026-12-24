@@ -28,19 +28,19 @@ Each run waits for your approval before it can use the key, and stops at once if
 
 ### Get a Newer Version
 
-Your workflow names Donagent by a full commit, so nothing changes without you. The plan of each run says when a newer version is out, and a version with a known flaw stops before it gets a key. Read [what has changed](https://github.com/ciuzhienki/donagent/releases), and start `join` again, which offers you the newest workflow. If a project only accepts another version, the run stops before it costs tokens, and names the commit to put in your `donagent.yml`.
+Your workflow names Donagent by a full commit, so nothing changes without you. Each plan says when a newer version is out, and a version with a known flaw stops before it gets a key. Read [what has changed](https://github.com/ciuzhienki/donagent/releases), and start `join` again, which offers you the newest workflow. If a project only accepts another version, the run stops before it costs tokens, and names the commit to put in your `donagent.yml`.
 
 ## Start a Run
 
 1. In your repository for runs, open Actions, choose Donagent, and select Run workflow. Under `project`, enter the project as `owner/name`. Then choose the agent, the model, and the limits.
-2. The first job shows the plan in its summary. Read it, then approve the environment `donagent`. The agent starts only after that, from the newest commit of the project.
+2. The first job shows the plan in its summary. Read it, then approve the environment `donagent`. Only then does the agent start, from the newest commit of the project.
 3. If the tests pass, the summary shows the change. Read it, since you answer for it, and then [publish it](#publish-the-change).
 
 Only one run works at a time, and only the newest one waits behind it.
 
 `tokens` limits this run, and `daily-tokens` all runs of the day. Input, output, and cached tokens count, and every request repeats what came before, so even a small change can take several hundred thousand. A run never exceeds its limit, so it may stop early, and unfinished work is lost. The agent sees what is left.
 
-If a run fails, start a new one or choose Re-run all jobs. The agent job alone cannot run again.
+If a job fails after the agent has finished, and the change is not the reason, run that job again within a week, which costs no tokens. Otherwise start a new run.
 
 ### Publish the Change
 
@@ -72,11 +72,11 @@ Every issue needs the label of a maintainer. A run skips issues that are assigne
 
 A project can limit how many pull requests from agents you may have open. At the limit, a run only goes on with those, as it does where only collaborators may open pull requests and the project does not [open them for you](submit.md).
 
-An agent may decide that nothing has to change. The summary then shows its reasons. A run does not pick the same work again until it changes, unless you enter its number.
+If an agent finds nothing to change, the summary shows its reasons. No later run picks that work again until it changes, unless you enter its number.
 
 ### Claim an Issue
 
-Where a project sets `claim` in its policy, an issue belongs to one person at a time, so nobody does the same work twice:
+Where a project sets `claim` in its policy, an issue belongs to one person at a time:
 
 1. Comment `/donagent take` on the issue. Intake answers within a few minutes, and says until when you have it.
 2. Start a run with the number of the issue, and open the pull request before that time. A run stops before it costs tokens if the claim could end before the agent and the tests do.
@@ -108,7 +108,7 @@ Once the project adds a policy, that one applies, and runs under your rules no l
 
 Only the proxy in your run gets the key. It connects to the official address of the provider alone, only lets requests through that generate or count tokens, and refuses what could leak content or raise the price, such as web searches, remote files, and priority service. The container of the agent has no network and only sees a placeholder.
 
-At the end, the run compares your key with everything that it is about to publish. If it finds the key, it publishes nothing and asks you to revoke it. The [security notes](security.md#automatic-checks-for-leaks) list all these checks.
+At the end, the run looks for the key in everything that it is about to publish. If it finds it, it publishes nothing and asks you to revoke it. The [security notes](security.md#automatic-checks-for-leaks) list all checks.
 
 Keep these rules:
 

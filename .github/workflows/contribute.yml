@@ -151,7 +151,8 @@ jobs:
           # A name for each content, since a second attempt could get the file of the first one under the same name.
           name: donagent-programs-${{ steps.programs.outputs.programs }}
           path: run/programs.tar
-          retention-days: 1
+          # A later job can run again without a new plan.
+          retention-days: 7
 
   # The only job with the key. Give the environment a required reviewer, and each run waits here for a person who has seen the plan.
   agent:
@@ -361,7 +362,7 @@ jobs:
           path: run/record.json
       - name: Stop here if the tests failed
         if: needs.test.outputs.passed != 'true'
-        run: echo '::error::The tests failed, so nothing is published. The log of the job for tests shows why.' && exit 1
+        run: echo '::error::The tests failed, so nothing is published. The log of the job for tests shows why. If the change is not the reason, run that job again, which costs no tokens.' && exit 1
 
   # No job can write to this repository. The change goes to a fork with a token for it, or this only says how the contributor gets it to the project.
   publish:
