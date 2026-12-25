@@ -64,7 +64,7 @@ Work with a record gets a comment that lists the model, the tokens, and the test
 - The tests ran in another environment than that of the policy.
 - Preflight repeated the tests, and they failed.
 
-The comment answers two questions apart. **Origin** says whether the record is genuine, which stays true. **Policy** says whether the change fits your rules of today. The comment also names the files to look at first, such as a manifest, or one that GitHub folds away. After you change the policy, Intake holds all open pull requests until each has a new grade, and old evidence stays readable. Merged work keeps its grade. If only the environment has changed, [Preflight](preflight.md#repeat-the-tests-of-a-pull-request) repeats the tests without a model.
+The comment answers two questions apart. **Origin** says whether the record is genuine, which stays true. **Policy** says whether the change fits your rules of today. The comment also names what to look at first, such as a manifest, a file that GitHub folds away, or a word with letters that only look like others. After you change the policy, Intake holds all open pull requests until each has a new grade, and old evidence stays readable. Merged work keeps its grade. If only the environment has changed, [Preflight](preflight.md#repeat-the-tests-of-a-pull-request) repeats the tests without a model.
 
 Write your feedback in the pull request, and the contributor can let an agent go on with it. Each run leaves a record for its own commit. Commits by hand, and merges from the Update branch button, have none. With `evidence = "reported"`, the status then says how many commits have a record. With a higher grade, the whole pull request fails.
 

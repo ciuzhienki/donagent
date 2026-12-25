@@ -18,6 +18,7 @@ use crate::{
 mod changes;
 mod comment;
 mod facts;
+mod letters;
 mod proof;
 mod rules;
 

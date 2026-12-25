@@ -9,7 +9,7 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Who | What They Might Try | What Stops It |
 | --- | --- | --- |
 | Contributor | Lie about the model, the tokens, or the tests | The fixed workflow writes these facts, and GitHub signs them together with the commit of the workflow. Other commits do not count |
-| Contributor | Run a job on their own machine, or add one that replaces files | Intake asks GitHub about every job of the run, and refuses the record if one of them ran elsewhere. Facts pass through the outputs of jobs, and files are checked against their hash |
+| Contributor | Run a job on their own machine, or add one that replaces files | Intake asks GitHub about every job of the run, and refuses the record if one ran elsewhere. Facts pass through the outputs of jobs, and files are checked against their hash |
 | Contributor | Set easy rules for a project that has none | The record says so, and does not count once the project has its own |
 | Contributor | Make up the answer to a job, or slip other changes in | A clean machine of GitHub checks each answer, and takes only the paths of the job from it. Other machines are refused unless the policy has their key or allows any |
 | Contributor | Undo the work of others with a merge commit | A merge needs no record only if it keeps all the work that was there |
@@ -17,12 +17,12 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Author of an issue, or an agent | Turn off the checks of the project with words such as `[skip ci]` | The commit and the pull request get the words without their effect |
 | Contributor | Make Submit publish the run of someone else, another change, or on another branch | Submit asks for a signed record of the same person, and computes the files again to compare their hash. The job that reads what the contributor sent cannot push. The one that pushes runs only Git, and adds only to branches that it made for this person |
 | Contributor | Keep a grade from before the policy became stricter | A change of the policy makes every grade pending until Intake has judged the work again |
-| Stranger | Send code in a pull request that runs with the rights of the project | Intake and Evidence come from the default branch, and only read what a pull request brings. Their tokens cannot push, and no workflow of Donagent can reach the caches of the project. That is why you can [allow their trigger](setup.md#let-pull-requests-start-it) |
+| Stranger | Send code in a pull request that runs with the rights of the project | Intake and Evidence come from the default branch, and only read what a pull request brings. Their tokens cannot push, and no workflow of Donagent can reach the caches of the project. So you can [allow their trigger](setup.md#let-pull-requests-start-it) |
 | Stranger | Instruct the agent in a comment | Only the author, maintainers, and installed apps are heard. The words of others count once one of these has replied after them |
 | Agent, or an issue that misleads it | Steal the key, spend too much, or send data out | The container has no network and no privileges. The proxy is the only way out, and it limits the address, the requests, the model, the fields, the kinds of content, and the total use |
 | Agent | Attack the machine that reads its files | Repositories among them are deleted, since their settings can name commands, and Git uses one that the agent never saw. Links, hidden characters, credentials, and closed paths never get through |
 | Agent | Change what others download or run, as with `.npmrc`, `package.json`, or `AGENTS.md` | Such files are [closed](policy.md#what-it-may-change) unless the policy names them, and then the comment on the pull request does too |
-| Agent | Hide words in its summary, or a change in a file that looks generated | Whatever GitHub would not show loses its effect, and the comment names the files that it folds away |
+| Agent | Hide words in its summary, a change in a file that looks generated, or another name behind letters that look the same | Whatever GitHub would not show loses its effect. The comment names the files that it folds away, and words with such letters |
 | Agent | Send data out through the tests | `setup` has network access but runs before the change is there. The tests have the change but no network |
 | Agent | Write to a repository | No job of a run can, unless the contributor adds [a token for their fork](by-hand.md#let-a-run-push-to-your-fork). The two steps that get it run no code from the agent, and a person approves the push |
 | Agent | Harm the machine from which the contributor sends the change | The script `send` shows the change and asks first. It runs nothing of it, and never puts its files into a folder |
@@ -31,7 +31,7 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Anyone | Use a flaw of an old version | Once `src/withdrawn.txt` on `main` lists the version, its runs stop before they get a key, and Intake refuses its records |
 | Anyone who can change a release of Donagent, or the network on the way | Replace the programs that check evidence and hold keys | A run only takes programs that GitHub signed for exactly its commit. Without them, it compiles that commit itself |
 
-In the Rehearsal workflow, a hostile setup and a hostile agent try these attacks. The [guide to abuse](moderation.md) is about useless work, and about the power of Codex to block people.
+In the Rehearsal workflow, a hostile setup and a hostile agent try these attacks. The [guide to abuse](moderation.md) is about useless work and about blocking people.
 
 ## Automatic Checks for Leaks
 
@@ -61,7 +61,7 @@ A record belongs to a change, not to a commit. Its name is a hash of the number 
 - **Later changes.** A record proves the tests on the files that the run saw, not on the merge with later work. [Repeat the tests](preflight.md#repeat-the-tests-of-a-pull-request) before you merge, or let GitHub require that branches are up to date.
 - **Jobs.** An answer is as good as the `check` of the project. One that runs the answer as a program, or accepts an old answer, proves nothing. The key of a known machine proves which one signed, not what it did.
 - **Branches of Submit.** They are in the project, so once a maintainer approves its checks, these run code of an agent beside the secrets of the project. Leave out `submit.yml` if that is not enough for you.
-- **Evidence that disappears.** Contributors can delete their signatures and runs, and GitHub keeps runs for only 90 days by default. Check the evidence before the merge. The comment on the pull request stays.
+- **Evidence that disappears.** Contributors can delete their signatures and runs, and GitHub keeps runs for only 90 days by default. Check the evidence before the merge. Only the comment stays.
 - **Undeclared agents.** A pull request without a record looks like any other. Set `ordinary = false` to accept only work with a record.
 - **Limits on pull requests.** `limits.pulls` counts what is open when a run starts, so someone can first collect several runs. The limit of GitHub stops that.
-- **Private repositories.** `recorded` can be forged by anyone who can write to the repository, so use it only among people who trust each other.
+- **Private repositories.** Anyone who can write to the repository can forge `recorded`, so use it only among people who trust each other.

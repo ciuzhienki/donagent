@@ -65,6 +65,26 @@ fn files_with_power_come_first() {
 }
 
 #[test]
+fn words_that_look_like_others_are_named() {
+    let comment = shown(&json!([
+        file(
+            "src/a.rs",
+            "modified",
+            "@@ -1,3 +7,4 @@ fn a()\n one\n-p\u{430}ss\n+two\n+p\u{430}ss\n+p\u{430}ss\n\\ No newline at end of file\n@@ -30 +31 @@\n+is\u{410}dmin",
+        ),
+        file("src/\u{430}uth.rs", "added", "@@ -0,0 +1 @@\n+a"),
+        file("src/\u{43e}ld.rs", "modified", "@@ -1 +1 @@\n+a"),
+    ]));
+    let (_, words) = comment.split_once("### Look at these files first").unwrap();
+    let expected = "- `src/a.rs`, line 9: `p[U+0430]ss` looks like `pass`\n- `src/a.rs`, line 31: `is[U+0410]dmin` looks like `isAdmin`\n- The name `src/\u{430}uth.rs`: `[U+0430]uth` looks like `auth`\n\n";
+    assert!(words.contains(expected), "{words}");
+    let many: Vec<_> = (0..25)
+        .map(|n| file(&format!("{n}"), "modified", "@@ -1 +1 @@\n+p\u{430}ss"))
+        .collect();
+    assert!(shown(&json!(many)).contains("- and 5 more\n"));
+}
+
+#[test]
 fn what_github_leaves_out_is_named() {
     let mut large = file("tests/large.txt", "modified", "-one");
     large["deletions"] = json!(9);

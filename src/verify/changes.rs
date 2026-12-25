@@ -1,10 +1,13 @@
 //! Shows which files of a pull request deserve the first look, and what it does to the tests of the project. It only informs, as no program can tell a better test from a weaker one.
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use anyhow::Result;
 use serde::Deserialize;
 
-use super::{Retest, cell, comment::fold, quote};
+use super::{Retest, cell, comment::fold, letters::disguised, quote};
 use crate::{
     paths::{powerful, tested},
     policy::Policy,
@@ -56,6 +59,24 @@ impl File {
         patch
             .lines()
             .filter_map(move |line| line.strip_prefix(sign))
+    }
+
+    /// The lines that the change adds, each with its number in the new file.
+    fn numbered(&self) -> impl Iterator<Item = (usize, &str)> {
+        let patch = self.patch.as_deref().unwrap_or_default();
+        let mut next = 0;
+        patch.lines().filter_map(move |line| {
+            // The start of a part, as in `@@ -1,4 +7,4 @@`.
+            if let Some((_, place)) = line.strip_prefix("@@ -").and_then(|at| at.split_once(" +")) {
+                let number = place.split([',', ' ']).next();
+                next = number.and_then(|text| text.parse().ok()).unwrap_or(0);
+                return None;
+            }
+            let number = next;
+            // Neither a line that is gone nor a remark, as on the end of the file, is in the new one.
+            next += usize::from(!line.starts_with(['-', '\\']));
+            line.strip_prefix('+').map(|line| (number, line))
+        })
     }
 
     /// Whether GitHub shows each line of the change.
@@ -120,7 +141,7 @@ pub fn sections(policy: &Policy, proofs: &Path, retest: Option<&Retest>) -> Resu
     Ok(text)
 }
 
-/// Names the files that have power over people and programs that do not look at them, and those whose changes GitHub does not show at first.
+/// Names the files that have power over people and programs that do not look at them, those whose changes GitHub does not show at first, and words that look like others.
 fn first(files: &[File], folded: Option<Vec<String>>) -> String {
     let names = |title: &str, names: &[String]| {
         if names.is_empty() {
@@ -146,11 +167,43 @@ fn first(files: &[File], folded: Option<Vec<String>>) -> String {
         "GitHub takes them for generated files, and only shows their changes after a click. One line in a file can be enough for that:",
         &folded.unwrap_or_default(),
     );
+    text += &fake(files);
     if !text.is_empty() {
         text.insert_str(0, "\n### Look at these files first\n");
     }
     if !known {
         text += "\nGitHub did not say which files it takes for generated ones. It only shows their changes after a click, so look for such files yourself.\n";
+    }
+    text
+}
+
+/// Lists new words that look like others, each once for a file.
+fn fake(files: &[File]) -> String {
+    let (mut known, mut lines) = (HashSet::new(), Vec::new());
+    for file in files {
+        let name = quote(&file.filename);
+        let new = ["added", "copied", "renamed"].contains(&file.status.as_str());
+        let named = new.then(|| (format!("The name {name}"), file.filename.as_str()));
+        let added = file.numbered();
+        let added = added.map(|(number, line)| (format!("{name}, line {number}"), line));
+        for (place, text) in named.into_iter().chain(added) {
+            for (code, read) in disguised(text) {
+                if known.insert((&file.filename, code.clone())) {
+                    let (code, read) = (quote(&code), quote(&read));
+                    lines.push(format!("- {place}: {code} looks like {read}\n"));
+                }
+            }
+        }
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut text = String::from(
+        "\nThese words look like others, but some of their letters come from another alphabet. People cannot tell them apart, while programs do:\n\n",
+    );
+    text.extend(lines.iter().take(LINES).map(String::as_str));
+    if let Some(more) = lines.len().checked_sub(LINES).filter(|&more| more > 0) {
+        text += &format!("- and {more} more\n");
     }
     text
 }
