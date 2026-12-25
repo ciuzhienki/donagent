@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use anyhow::Result;
 
 use super::{Kind, Means, Plan, Way};
-use crate::provider::Provider;
+use crate::{provider::Provider, text};
 
 const PROMPT: &str = include_str!("../../agents/prompt.md");
 
@@ -124,12 +124,6 @@ pub fn summary(plan: &Plan, skipped: &[(u64, String)]) -> Result<String> {
             )
         }
     };
-    let longest = shown.split(|c| c != '`').map(str::len).max();
-    let fence = "`".repeat(longest.unwrap_or(0).max(2) + 1);
-    writeln!(
-        text,
-        "\n## Task\n\n{about}\n\n{fence}text\n{}\n{fence}",
-        shown.trim_end()
-    )?;
+    writeln!(text, "\n## Task\n\n{about}\n\n{}", text::fenced(&shown))?;
     Ok(text)
 }

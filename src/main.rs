@@ -9,6 +9,7 @@ mod duty;
 mod explain;
 mod gate;
 mod guard;
+mod guides;
 mod input;
 mod job;
 mod key;
@@ -46,6 +47,8 @@ enum Command {
     Explain(explain::Options),
     /// Print first rules for a project that has none, from its files. The image still needs its digest
     Suggest(suggest::Options),
+    /// Print what the guides of a project say about AI, from the answer of GitHub to queries/guides.graphql
+    Guides(guides::Options),
     /// Print the policy and the hash of its environment, to test a change without an agent
     Environment(policy::Tested),
     /// Print those paths of standard input that are tests, each with a zero byte at its end
@@ -107,6 +110,7 @@ async fn main() -> ExitCode {
         }
         Command::Explain(options) => explain::run(&options),
         Command::Suggest(options) => suggest::run(&options),
+        Command::Guides(options) => guides::run(&options),
         Command::Environment(options) => policy::tested(&options),
         Command::Tests(options) => paths::tests(&options),
         Command::Snapshot {

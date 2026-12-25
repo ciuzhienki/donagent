@@ -1,0 +1,17 @@
+# What a project tells people who want to help, and their agents. GitHub finds the first two wherever they are, also those that an organization has for all its projects. It fails if a query asks for the templates of pull requests besides, so this names their files.
+query ($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    contributing: contributingGuidelines { url body }
+    conduct: codeOfConduct { url body }
+    policy: object(expression: "HEAD:AI_POLICY.md") { ...File }
+    policyInGithub: object(expression: "HEAD:.github/AI_POLICY.md") { ...File }
+    policyInDocs: object(expression: "HEAD:docs/AI_POLICY.md") { ...File }
+    template: object(expression: "HEAD:PULL_REQUEST_TEMPLATE.md") { ...File }
+    templateInGithub: object(expression: "HEAD:.github/PULL_REQUEST_TEMPLATE.md") { ...File }
+    smallTemplate: object(expression: "HEAD:pull_request_template.md") { ...File }
+    smallTemplateInGithub: object(expression: "HEAD:.github/pull_request_template.md") { ...File }
+    agents: object(expression: "HEAD:AGENTS.md") { ...File }
+  }
+}
+
+fragment File on Blob { text }

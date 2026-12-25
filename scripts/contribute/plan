@@ -171,3 +171,10 @@ fi
   --work "$directory/work.json" --actor-id "$GITHUB_ACTOR_ID" --own-id "$fork_id" --branches "$directory/branches.txt" --waiting "$waiting" \
   --base "$base" --effort "$EFFORT" --tokens "$TOKENS" --daily-tokens "$DAILY_TOKENS" --keep "$KEEP" \
   --artifacts "$directory/artifacts.txt" --day "$(date --utc +%Y%m%d)" --attempt "$GITHUB_RUN_ATTEMPT" --output "$directory" "${options[@]}"
+
+# Such a project never said that it wants agents, so whoever approves the run first reads what it says about them.
+if ((${#guest[@]})); then
+  summary=$(<"$directory/summary.md")
+  "$(dirname "$0")/guides" "$directory" "$project" >"$directory/summary.md"
+  printf '\n%s\n' "$summary" >>"$directory/summary.md"
+fi

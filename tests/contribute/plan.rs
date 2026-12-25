@@ -57,7 +57,8 @@ fn a_project_without_rules_gets_some_to_start_from() {
         ];
         let output = script(home, "contribute/plan", &["run"], &cases, &facts);
         assert!(!output.status.success());
-        let first = script(home, "contribute/first", &["run"], "", &facts);
+        let guides = "*' graphql '*'name=project'*) echo '{\"data\": {\"repository\": {\"policy\": {\"text\": \"Ask us first.\"}}}}' ;;\n";
+        let first = script(home, "contribute/first", &["run"], guides, &facts);
         assert!(first.status.success(), "{first:?}");
         [output.stderr, first.stdout].map(|text| String::from_utf8(text).unwrap())
     };
@@ -72,7 +73,10 @@ fn a_project_without_rules_gets_some_to_start_from() {
         problem.contains("neither has you/runs for it, so see the summary"),
         "{problem}"
     );
-    assert!(text.starts_with("`other/project` has no rules for agents, so here are some"));
+    let (guides, rules) = text.split_once("\n## First rules\n\n").unwrap();
+    assert!(guides.starts_with("## What the project says about AI\n"));
+    assert!(guides.contains("\nAsk us first.\n"), "{guides}");
+    assert!(rules.starts_with("`other/project` has no rules for agents, so here are some"));
     assert!(
         text.contains(&format!("image = \"golang:1@sha256:{digest}\"")),
         "{text}"
@@ -323,6 +327,40 @@ fn a_link_names_the_work_and_its_project() {
             (found, _) => panic!("{asked} {work}: {found:?}"),
         }
     }
+}
+
+#[test]
+fn whoever_brings_the_rules_reads_first_what_the_project_says_about_ai() {
+    if !ready() {
+        return;
+    }
+    let mut sample = Sample::new();
+    sample.policy(true);
+    let home = sample.home.path().to_owned();
+    let summary = |sample: &Sample| {
+        let made = sample.plan("you/runs", "other/project", "").unwrap();
+        assert_eq!(made["way"], json!("send"));
+        assert!(!made["prompt"].to_string().contains("Ask us first"));
+        std::fs::read_to_string(home.join("run/summary.md")).unwrap()
+    };
+    // The policy moves from the project to the contributor.
+    std::fs::rename(home.join("donagent.toml"), home.join("rules.toml")).unwrap();
+    sample.cases = format!(
+        "*'repos/you/runs/contents/.github/donagent/other/project.toml?ref='*) cat rules.toml ;;\n\
+         *guides.graphql*' owner=other '*' name=project'*) cat guides.json ;;\n{}",
+        sample.cases
+    );
+    let guides = json!({"data": {"repository": {"policy": {"text": "Ask us first."}}}});
+    write(&home.join("guides.json"), &guides.to_string());
+    let text = summary(&sample);
+    let (guides, plan) = text.split_once("\n## Planned run\n").unwrap();
+    assert!(guides.contains("\nAsk us first.\n"), "{guides}");
+    assert!(plan.contains("\n## Task\n"), "{plan}");
+
+    // A run does not depend on them.
+    std::fs::remove_file(home.join("guides.json")).unwrap();
+    let text = summary(&sample);
+    assert!(text.contains("did not show the guides") && text.contains("\n## Planned run\n"));
 }
 
 #[test]

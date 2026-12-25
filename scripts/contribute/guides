@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/guides DIRECTORY PROJECT
+# Prints what the guides of PROJECT on GitHub say about AI, for people who want to run an agent for a project without rules for them. DIRECTORY has the program and gets the answer of GitHub. Only people get to see this, and no agent does. If GitHub has no answer, this says so, since a run does not depend on it.
+set -euo pipefail
+
+[[ $# == 2 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+directory=$1 project=$2
+gh api graphql -F "query=@$(dirname "$0")/../../queries/guides.graphql" -f "owner=${project%/*}" -f "name=${project#*/}" >"$directory/guides.json" ||
+  echo "donagent: GitHub did not show all guides of $project" >&2
+"$directory/bin/donagent" guides --project "$project" "$directory/guides.json"

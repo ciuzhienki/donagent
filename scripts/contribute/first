@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/first DIRECTORY
-# Prints first rules for the project that DIRECTORY/first.json names, and a link that keeps them in this repository. The plan leaves that file if neither the project nor the contributor has any rules. Without it, this prints nothing. When GitHub is busy, it can ask for a login even for a public project, and then gets GH_TOKEN.
+# Prints what the project that DIRECTORY/first.json names says about AI, first rules for it, and a link that keeps them in this repository. The plan leaves that file if neither the project nor the contributor has any rules. Without it, this prints nothing. When GitHub is busy, it can ask for a login even for a public project, and then gets GH_TOKEN.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -10,6 +10,8 @@ set -euo pipefail
 directory=$1 preflight=$(dirname "$0")/../preflight
 [[ -e $directory/first.json ]] || exit 0
 read -r project commit < <(jq -r '"\(.project) \(.commit)"' "$directory/first.json")
+"$(dirname "$0")/guides" "$directory" "$project"
+printf '\n%s\n\n' '## First rules'
 
 # No setting of this machine names a command for the files of a stranger.
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null

@@ -82,25 +82,23 @@ Where a project sets `claim` in its policy, an issue belongs to one person at a 
 2. Start a run with the number of the issue, and open the pull request before that time. A run stops before it costs tokens if the claim could end before the agent and the tests do.
 3. To give it back, comment `/donagent drop`.
 
-You cannot renew a claim. You can claim one issue at a time, and the same one again only a day after your last claim on it ended. Jobs, your own pull requests, and issues that a maintainer assigned to you need no claim.
+You can claim one issue at a time, and the same one again only a day after your last claim on it ended. Jobs, your own pull requests, and issues that a maintainer assigned to you need no claim.
 
 ### Go On with a Pull Request
 
 Start a run with the number of the pull request. The agent starts from the last commit and reads the title, the description, and the open feedback of you, of maintainers, and of apps that the project installed. The words of a stranger count once you or a maintainer have replied after them in the same thread. GitHub shows maintainers who hide their membership as strangers, so reply to them too. You can also comment your own wishes first.
 
-At the end, publish the change as before, which adds it to the pull request. Then resolve the threads that it answers.
+Publish the change as before, which adds it to the pull request, and resolve the threads that it answers.
 
 ## Help a Project without a Policy
 
 A project needs no file. You bring the rules yourself:
 
-1. Start a run for the project. It stops, since there are no rules, but its summary suggests some, with a link to a form that creates `.github/donagent/<owner>/<name>.toml` in your repository for runs.
+1. Start a run for the project. It stops, since there are no rules, but its summary shows what the guides of the project say about AI, and suggests rules, with a link to a form that creates `.github/donagent/<owner>/<name>.toml` in your repository for runs, and never in a pull request.
 2. In that form, set `label` to the label with which the project asks for help, such as `help wanted`.
 3. Start the run again. It tries the tests once before the agent starts, so rules that do not work cost no tokens.
 
-The file never shows up in a pull request.
-
-Such a project has not said that it welcomes agents, so first check whether its rules accept code that AI wrote. With an empty `work`, a run only picks your own pull requests, issues that you opened, and issues that have the label and are assigned to you. Any other issue needs both the label and its number under `work`.
+Such a project has not said that it welcomes agents, so respect what its guides say, which each plan shows again. With an empty `work`, a run only picks your own pull requests, issues that you opened, and issues that have the label and are assigned to you. Any other issue needs both the label and its number under `work`.
 
 Once the project adds a policy, that one applies, and runs under your rules no longer count.
 

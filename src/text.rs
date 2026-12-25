@@ -64,6 +64,13 @@ pub fn clean(text: &str) -> String {
     text.chars().filter(|c| !hidden(*c)).collect()
 }
 
+/// The words of others as a block of code, so that nothing in them is markup.
+pub fn fenced(text: &str) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max();
+    let fence = "`".repeat(longest.unwrap_or(0).max(2) + 1);
+    format!("{fence}text\n{}\n{fence}", text.trim_end())
+}
+
 /// Whether the text after the start of a token could be the rest of one. Nothing at all, as in the list above, words like those of `hf_hub_download`, and a row of the same letter could not.
 fn random(rest: &str) -> bool {
     let next: Vec<char> = rest.chars().take(12).collect();
