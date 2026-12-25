@@ -4,7 +4,7 @@ You lend the quota of a model, and an agent works on an issue that a maintainer 
 
 ## Setup
 
-You do this once for all public projects. A small public repository of yours holds your keys and runs.
+You do this once for all public projects, in a small public repository for your keys and runs.
 
 1. **Create a key** at your provider, with a low limit and a short life. Never use your everyday key.
 
@@ -24,7 +24,7 @@ You do this once for all public projects. A small public repository of yours hol
 | OpenAI | `openai` | `DONAGENT_OPENAI_KEY` | A monthly limit for a separate project or key |
 | OpenRouter | `openrouter` | `DONAGENT_OPENROUTER_KEY` | A limit, a reset period, and an expiry date for each key |
 
-Each run waits for your approval before it can use the key, and stops at once if the environment has no reviewer or if a key is outside of it. Google may use what goes through the free tier of Gemini to improve its products. With a Pro plan of Claude or higher, you can [use your subscription](claude-subscription.md) instead of an API key.
+Each run waits for your approval before it can use the key, and stops if the environment has no reviewer or if a key is outside of it. Google may use what goes through the free tier of Gemini to improve its products. With a Pro plan of Claude or higher, you can [use your subscription](claude-subscription.md) instead of an API key.
 
 ### Get a Newer Version
 
@@ -36,7 +36,7 @@ Your workflow names Donagent by a full commit, so nothing changes without you. E
 2. The first job shows the plan in its summary. Read it, then approve the environment `donagent`. The agent starts from the newest commit of the project, but only if the tests pass there.
 3. If the tests pass, the summary shows the change. Read it, since you answer for it, and [publish it](#publish-the-change).
 
-Only one run works at a time, and the others wait for their turn.
+Only one run works at a time, and the others wait.
 
 `tokens` limits this run, and `daily-tokens` all runs of the day. Input, output, and cached tokens count, and every request repeats what came before, so even a small change can take several hundred thousand. A run stops before a request that could pass its limit, and unfinished work is lost.
 
@@ -46,7 +46,7 @@ If a job fails after the agent has finished, and not because of the change, run 
 
 A run cannot reach your other repositories, so you publish the change yourself, as its summary says:
 
-- **From your machine,** with GitHub CLI, Git, and the short script `send`. It shows you the change, asks, and opens the pull request from your fork of the project, which it creates if you have none. Add `--draft` for a draft, `--title` for another title, or `--web` to edit the form in your browser first.
+- **From your machine,** with GitHub CLI, Git, and the short script `send`. It shows you the change, asks, and opens the pull request from your fork of the project, which it creates if you have none. It also asks for a sign-off and answers to a template where projects want them. Add `--draft`, `--title` for another title, or `--web` to edit the form in your browser.
 - **With a comment,** if the project has `submit = true` in its policy. Copy the one in the summary to the issue or the pull request that the run worked on, and the project [does the rest](submit.md).
 - **From the run itself,** if you have no machine for `send`. This needs [a token for your fork](by-hand.md#let-a-run-push-to-your-fork).
 
@@ -66,7 +66,7 @@ If you leave `work` empty, the run picks in this order:
 
 1. Your own pull requests with an open review thread, or with a comment of a maintainer after the last commit.
 2. Issues that you opened or that are assigned to you.
-3. Other issues, in an order that differs for each person, so that two people seldom do the same work.
+3. Other issues, in an order that differs for each person, so two people seldom do the same work.
 
 Every issue needs the label of a maintainer. A run skips issues that someone else is assigned to or that have a pull request.
 
@@ -96,7 +96,7 @@ A project needs no file. You bring the rules yourself:
 
 1. Start a run for the project. It stops, since there are no rules, but its summary shows what the guides of the project say about AI, and suggests rules, with a link to a form that creates `.github/donagent/<owner>/<name>.toml` in your repository for runs, and never in a pull request.
 2. In that form, set `label` to the label with which the project asks for help, such as `help wanted`.
-3. Start the run again. It tries the tests once before the agent starts, so rules that do not work cost no tokens.
+3. Start the run again. It tries the tests first, so rules that do not work cost no tokens.
 
 Such a project has not said that it welcomes agents, so respect what its guides say, which each plan shows again. With an empty `work`, a run only picks your own pull requests, issues that you opened, and issues that have the label and are assigned to you. Any other issue needs both the label and its number under `work`.
 

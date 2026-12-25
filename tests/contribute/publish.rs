@@ -80,10 +80,9 @@ fn a_run_ends_with_the_next_step() {
     // The branch of the project goes first, and then that of the fork.
     let link = "/example/sample/compare/release/1...you:sample:donagent/issue-7-5?quick_pull=1&title=Fix%20the%20%22sum%22%20%28skip%20ci%29%20%26%20more&body=";
     assert!(text.contains(link), "{text}");
-    assert!(
-        text.contains("attestations%2F1") && text.contains("%0A%0ACloses%20%237"),
-        "{text}"
-    );
+    assert!(text.contains("attestations%2F1"), "{text}");
+    let end = "%0A%0A%23%23%20Use%20of%20AI%0A%0Aclaude%201.0%20with%20claude-opus-5-6%20wrote%20this%20change%20and%20its%20summary.%0A%0ACloses%20%237)";
+    assert!(text.contains(end), "{text}");
     let message = git(
         &home.join("you/sample.git"),
         &["log", "-1", "--format=%an %ae%n%B", &commit],
@@ -94,6 +93,16 @@ fn a_run_ends_with_the_next_step() {
     // Neither the title nor the words of the agent turn off the checks.
     let words = ["%5Bskip", "%5Bci"].map(|word| text.contains(word));
     assert!(words == [false; 2] && !message.contains('['), "{text}");
+
+    // A job has no agent, and an issue can have many answers.
+    publish(home, json!({"way": "send", "job": "count"}));
+    let body = std::fs::read_to_string(home.join("run/send/body.md")).unwrap();
+    let end = "\n\nThis is an answer for #7.\n";
+    assert!(
+        body.contains(") of the job count. GitHub signed") && body.ends_with(end),
+        "{body}"
+    );
+    assert!(!body.contains("AI"), "{body}");
 
     // An answer to a review goes into the branch of the pull request.
     let task = json!({"kind": "pull", "number": 9});

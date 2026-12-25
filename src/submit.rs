@@ -1,5 +1,5 @@
 //! Lets the project open the pull request for a run, so that contributors need no fork.
-use std::{fmt::Write as _, path::PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Result, bail, ensure};
 use serde::Serialize;
@@ -203,23 +203,24 @@ pub fn run(options: &Options) -> Result<()> {
     } else {
         ""
     };
-    let mut body = format!(
-        "## Summary\n\n{answer}{changed}\n\n## Tests\n\n`{}` passed in [the run]({link}) of {what}.",
-        record.tests.command
-    );
-    if evidence == Evidence::Attested {
-        body.push_str(" GitHub signed the record.");
-    }
-    let end = match &record.means {
-        Means::Agent { .. } => format!("Closes #{number}"),
-        // A maintainer decides when there are enough answers.
-        Means::Job { .. } => format!("This is an answer for #{number}."),
+    let signed = if evidence == Evidence::Attested {
+        " GitHub signed the record."
+    } else {
+        ""
     };
-    write!(
-        body,
-        "\n\n@{} lent the quota or the machine, and asked for this pull request.\n\n{end}\n",
-        record.run.actor
-    )?;
+    let (tests, actor) = (&record.tests.command, &record.run.actor);
+    let head = format!(
+        "## Summary\n\n{answer}{changed}\n\n## Tests\n\n`{tests}` passed in [the run]({link})"
+    );
+    let body = match &record.means {
+        Means::Agent { .. } => format!(
+            "{head}.{signed}\n\n## Use of AI\n\n{what} wrote this change and its summary. @{actor} lent the quota, and asked for this pull request.\n\nCloses #{number}\n"
+        ),
+        // A maintainer decides when there are enough answers.
+        Means::Job { .. } => format!(
+            "{head} of {what}.{signed} @{actor} lent the machine, and asked for this pull request.\n\nThis is an answer for #{number}.\n"
+        ),
+    };
     let submission = Submission {
         kind,
         number,

@@ -22,7 +22,7 @@ directory=$(mktemp -d)
 trap 'rm -rf "$directory"' EXIT
 gh run download "$run" --repo "$runs" --name donagent-send --dir "$directory" ||
   stop 'The run left nothing to send. Either it has not ended, or its tests failed, or it was too long ago.'
-read -r project base tree kind number time <"$directory/facts"
+read -r project base tree kind number time guest <"$directory/facts"
 
 # Your own settings only count for the network, so that they cannot change the files.
 own() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git --git-dir="$directory/git" "$@"; }
@@ -37,13 +37,37 @@ own apply --cached --whitespace=nowarn "$directory/change.patch"
 # With the time of the run, a second start makes the same commit again, and so goes on where the first one stopped.
 export GIT_AUTHOR_NAME=$login GIT_AUTHOR_EMAIL=$id+$login@users.noreply.github.com GIT_AUTHOR_DATE="@$time +0000"
 export GIT_COMMITTER_NAME=$login GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL GIT_COMMITTER_DATE=$GIT_AUTHOR_DATE
-commit=$(own commit-tree "$tree" -p "$base" -F "$directory/message")
+make() { commit=$(own commit-tree "$tree" -p "$base" -F "$directory/message"); }
+make
 
 # Without control characters, which could hide a part of the change from you.
 {
   own --no-pager show --no-color --no-ext-diff --no-textconv --stat --patch "$commit"
   [[ $kind != issue ]] || printf '\nThe pull request will say:\n\n%s\n\n' "$(<"$directory/body.md")"
 } | LC_ALL=C tr -d '\000-\010\013-\037\177'
+
+# Some projects only take a commit if a person vouches for it, which their other commits show.
+line="Signed-off-by: $login <$GIT_AUTHOR_EMAIL>"
+vouched='[.[] | select((.parents | length) < 2).commit.message | contains("\nSigned-off-by: ")] | (map(select(.)) | length) * 2 > length'
+if [[ $(gh api "repos/$project/commits?per_page=30" --jq "$vouched") == true ]]; then
+  read -r -p "Commits of $project say who vouches for them, as https://developercertificate.org explains. Add '$line' to yours? [y/N] " answer
+  if [[ $answer == [yY]* ]]; then
+    printf '\n%s\n' "$line" >>"$directory/message"
+    make
+  fi
+fi
+# A project without a policy may still expect the answers to its own template, which GitHub CLI leaves out if it gets a text.
+template=''
+[[ $kind != issue || $guest != true ]] ||
+  template=$(gh repo view "$project" --json pullRequestTemplates --jq '.pullRequestTemplates | if length == 1 then .[0].body else empty end' || true)
+if [[ $template ]]; then
+  read -r -p "$project has a template for pull requests. Fill it in now, below the text above? [y/N] " answer
+  if [[ $answer == [yY]* ]]; then
+    editor=$(git var GIT_EDITOR)
+    printf '\n%s\n' "${template//$'\r'/}" >>"$directory/body.md"
+    bash -c "$editor \"\$1\"" editor "$directory/body.md"
+  fi
+fi
 
 if [[ $kind == issue ]]; then
   question="Open a pull request with this change in $project, in your name?"
@@ -69,7 +93,7 @@ if [[ $kind == issue ]]; then
   done
 fi
 hub push --quiet "https://github.com/$place.git" "$commit:refs/heads/$branch" ||
-  stop "GitHub did not take the change. If the branch $branch of $place has other commits by now, start a new run."
+  stop "GitHub did not take the change. If the branch $branch of $place has other commits by now, $([[ $kind == issue ]] && echo 'delete it and start this again' || echo 'start a new run')."
 if [[ $kind == issue ]]; then
   [[ $place == "$project" ]] || branch=$login:$branch
   gh pr create --repo "$project" --head "$branch" --title "$(head -n 1 "$directory/message")" --body-file "$directory/body.md" "$@"

@@ -60,20 +60,27 @@ else
 fi
 
 message="$agent worked on $work in $run"
+# Many projects want to know what people used AI for.
+by=" of $agent" ai=''
+[[ $(plan '.job // empty') ]] || by='' ai="## Use of AI
+
+$agent wrote this change and its summary.
+
+"
 body="## Summary
 
 $words
 
 ## Tests
 
-\`$(plan .policy.environment.test)\` passed in [the run]($run) of $agent.${PROOF:+ GitHub signed [the record of $facts]($PROOF).}
+\`$(plan .policy.environment.test)\` passed in [the run]($run)$by.${PROOF:+ GitHub signed [the record of $facts]($PROOF).}
 
-$end"
+$ai$end"
 
 if [[ $way == send ]]; then
   mkdir "$directory/send"
   cp "$directory/change.patch" "$directory/send"
-  echo "$project $(plan .base) $(jq -r .tree "$directory/change.json") $kind $number $(date +%s)" >"$directory/send/facts"
+  echo "$project $(plan .base) $(jq -r .tree "$directory/change.json") $kind $number $(date +%s) $(plan '.guest // false')" >"$directory/send/facts"
   printf '%s\n\n%s\n' "$title" "$message" >"$directory/send/message"
   printf '%s\n' "$body" >"$directory/send/body.md"
   echo "## Next step

@@ -2,7 +2,7 @@ use super::*;
 use crate::{job::tests::offering, provider::Provider};
 
 /// The record of a job, which a machine of GitHub computed unless the machine says otherwise.
-fn answer(machine: &str, seconds: Option<u64>) -> Value {
+pub fn answer(machine: &str, seconds: Option<u64>) -> Value {
     let mut record = record();
     let fields = record.as_object_mut().unwrap();
     for field in ["agent", "version", "effort", "use"] {

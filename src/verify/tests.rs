@@ -8,7 +8,7 @@ use crate::{
 };
 
 mod changes;
-mod jobs;
+pub mod jobs;
 mod models;
 mod ordinary;
 mod stale;

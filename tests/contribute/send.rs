@@ -28,7 +28,12 @@ const CASES: &str = r#"'api user --jq'*) echo you 3 ;;
   ! git --git-dir=github/you/sample.git show-ref --quiet --verify "$ref" || { echo 'gh: Reference already exists (HTTP 422)' >&2; exit 1; }
   git --git-dir=github/you/sample.git update-ref "$ref" "$sha" ;;
 *'repos/example/sample/pulls/9'*) [ -e gone ] && echo null fix || echo you/sample fix ;;
-'pr create'*) printf '%s|' "$@" >>calls.txt; echo https://github.com/example/sample/pull/8 ;;
+*'repos/example/sample/commits?per_page=30 --jq '*) [ ! -e commits.json ] || HOME=$OWN_HOME jq --raw-output "$4" commits.json ;;
+'repo view example/sample --json pullRequestTemplates --jq '*) HOME=$OWN_HOME jq --raw-output "$7" templates.json ;;
+'pr create'*)
+  printf '%s|' "$@" >>calls.txt
+  for word; do case $word in */body.md) cp "$word" body.md ;; esac; done
+  echo https://github.com/example/sample/pull/8 ;;
 'auth git-credential'*) ;;
 "#;
 
@@ -63,13 +68,15 @@ fn send(home: &Path, arguments: &[&str], answer: &str) -> (bool, String, String)
             home.display()
         ),
     );
-    let mut command = command(
-        home,
-        "send",
-        arguments,
-        CASES,
-        &[("HOME", home.to_str().unwrap())],
-    );
+    // A version manager may need its own settings to find jq.
+    let own = std::env::var("HOME").unwrap();
+    let editor = format!("{} --wait", home.join("editor").display());
+    let facts = [
+        ("HOME", home.to_str().unwrap()),
+        ("OWN_HOME", &own),
+        ("GIT_EDITOR", &editor),
+    ];
+    let mut command = command(home, "send", arguments, CASES, &facts);
     let output = command
         .stdin(File::open(home.join("answer")).unwrap())
         .output()
@@ -138,6 +145,47 @@ fn a_contributor_publishes_a_run_from_their_machine() {
     );
     assert!(first.contains(&text), "{first}");
     assert!(!trap.exists(), "a hook ran");
+}
+
+#[test]
+fn a_project_gets_what_it_expects_of_each_pull_request() {
+    if !ready() {
+        return;
+    }
+    let signed = json!({"parents": [{}], "commit": {"message": "Fix\n\nSigned-off-by: a <b>\n"}});
+    let merge = json!({"parents": [{}, {}], "commit": {"message": "Merge"}});
+    let other = json!({"parents": [{}], "commit": {"message": "Fix"}});
+    let few = json!([signed, other, other]);
+    let most = json!([signed, merge, merge, signed, other]);
+    let template = json!({"pullRequestTemplates": [{"body": "## Checklist\r\n\r\n- [ ] Tried"}]});
+    let vouched = "\n\nSigned-off-by: you <3+you@users.noreply.github.com>";
+    let filled = "\nCloses #7\n\n## Checklist\n\n- [ ] Tried\nI did.\n";
+    for (guest, commits, answers, message, body) in [
+        (true, &most, "y\ny\ny\n", vouched, filled),
+        (true, &most, "n\n\ny\n", "/runs/5", "\nCloses #7\n"),
+        // Nobody asks what the project does not need.
+        (true, &few, "y\ny\n", "/runs/5", filled),
+        (false, &few, "y\n", "/runs/5", "\nCloses #7\n"),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        finish(home, &json!({"kind": "issue", "number": 7}));
+        let facts = home.join("run/send/facts");
+        let text = std::fs::read_to_string(&facts).unwrap();
+        assert!(text.ends_with(" false\n"), "{text}");
+        write(&facts, &text.replace("false", &guest.to_string()));
+        write(&home.join("commits.json"), &commits.to_string());
+        write(&home.join("templates.json"), &template.to_string());
+        let editor = "#!/bin/sh\n[ \"$1\" = --wait ] && echo 'I did.' >>\"$2\"\n";
+        program(&home.join("editor"), editor);
+        let (sent, printed, _) = send(home, &[RUN], answers);
+        assert!(sent, "{printed}");
+        let fork = home.join("github/you/sample.git");
+        let log = ["log", "-1", "--format=%B", "donagent/issue-7-5"];
+        assert!(git(&fork, &log).trim_end().ends_with(message), "{printed}");
+        let text = std::fs::read_to_string(home.join("body.md")).unwrap();
+        assert!(text.ends_with(body), "{text}");
+    }
 }
 
 #[test]

@@ -4,6 +4,7 @@ use tempfile::TempDir;
 use super::{person as person_of, *};
 use crate::{
     change::{sha256, subject},
+    job::tests::offering,
     policy::tests::policy,
     verify::tests::{jobs, record, run_facts},
 };
@@ -138,12 +139,32 @@ fn a_run_on_an_issue_becomes_a_pull_request() {
     assert_eq!(submission["base"], BASE);
     for part in [
         "Fixed for (at)all, closes no. 3 (no ci).",
-        "Agy 1.6.2 with gemini-4-neon",
-        "@someone",
+        "passed in [the run](https://github.com/example/sample/actions/runs/9).",
+        "\n\n## Use of AI\n\nAgy 1.6.2 with gemini-4-neon wrote this change and its summary. @someone lent the quota",
         "Closes #7\n",
     ] {
         assert!(body.contains(part), "{body}");
     }
+}
+
+#[test]
+fn an_answer_to_a_job_says_nothing_of_ai() {
+    let mut case = Case::new();
+    let mut record = jobs::answer("github", Some(90));
+    for field in ["base", "change", "task", "run"] {
+        record[field] = case.record[field].clone();
+    }
+    case.record = record;
+    case.policy = offering();
+    case.policy.submit = true;
+    case.paths = "best.txt\n";
+    let label = json!({"name": "compute"});
+    case.work["labels"]["nodes"] = json!([label]);
+    case.work["timelineItems"]["nodes"][0]["label"] = label;
+    let (submission, body) = case.submit().unwrap();
+    assert_eq!(submission["single"], json!(false));
+    let end = " of the job search. @someone lent the machine, and asked for this pull request.\n\nThis is an answer for #7.\n";
+    assert!(body.ends_with(end) && !body.contains("AI"), "{body}");
 }
 
 #[test]
