@@ -10,6 +10,7 @@ fn shown(files: &Value) -> String {
     let mut case = Case::new();
     case.policy.tests = vec!["tests/".into(), "*_test.go".into()];
     case.write("files.json", files);
+    case.write("folded.json", &json!([]));
     let (state, _, comment) = case.grade();
     assert_eq!(state, "success");
     comment

@@ -42,6 +42,17 @@ done <"$directory/subjects.txt"
 gh api --paginate --slurp "repos/$project/pulls/$number/files?per_page=100" | jq 'add // []' >"$proofs/files.json" || rm "$proofs/files.json"
 
 commit=$(jq -r .data.repository.pullRequest.headRefOid "$directory/pull.json")
+# Asks GitHub about each changed file. It folds away the changes of those that it takes for generated ones, and one line in a file can be enough for that.
+folded() {
+  local names
+  while read -r names; do
+    jq --null-input --arg owner "${project%/*}" --arg name "${project#*/}" --arg commit "$commit" --argjson names "$names" '($names | to_entries) as $files | {
+      query: "query($owner: String!, $name: String!, $commit: GitObjectID!\($files | map(", $f\(.key): String!") | add)) { repository(owner: $owner, name: $name) { object(oid: $commit) { ... on Commit { \($files | map("f\(.key): file(path: $f\(.key)) { path isGenerated } ") | add) } } } }",
+      variables: ({$owner, $name, $commit} + ($files | map({key: "f\(.key)", value}) | from_entries))
+    }' | gh api graphql --input - || return
+  done < <(jq --compact-output '[.[] | select(.status != "removed").filename] | range(0; length; 50) as $start | .[$start:$start + 50]' "$proofs/files.json")
+}
+folded | jq --slurp '[.[].data.repository.object[]? | select(.isGenerated).path]' >"$proofs/folded.json" || rm "$proofs/folded.json"
 branch=$(jq -r .data.repository.defaultBranchRef.name "$directory/pull.json")
 base=$(jq -r .data.repository.pullRequest.baseRefName "$directory/pull.json")
 # The rules of the default branch count. In its queue, someone before may change them, and then the new ones do.

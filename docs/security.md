@@ -22,7 +22,7 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Agent, or an issue that misleads it | Steal the key, spend too much, or send data out | The container has no network and no privileges. The proxy is the only way out, and it limits the address, the requests, the model, the fields, the kinds of content, and the total use |
 | Agent | Attack the machine that reads its files | Repositories among them are deleted, since their settings can name commands, and Git uses one that the agent never saw. Links, hidden characters, credentials, and closed paths never get through |
 | Agent | Change what others download or run, as with `.npmrc`, `package.json`, or `AGENTS.md` | Such files are [closed](policy.md#what-it-may-change) unless the policy names them, and then the comment on the pull request does too |
-| Agent | Hide words in its summary that only other agents read | Whatever GitHub would not show loses its effect, so people see it |
+| Agent | Hide words in its summary, or a change in a file that looks generated | Whatever GitHub would not show loses its effect, and the comment names the files that it folds away |
 | Agent | Send data out through the tests | `setup` has network access but runs before the change is there. The tests have the change but no network |
 | Agent | Write to a repository | No job of a run can, unless the contributor adds [a token for their fork](by-hand.md#let-a-run-push-to-your-fork). The two steps that get it run no code from the agent, and a person approves the push |
 | Agent | Harm the machine from which the contributor sends the change | The script `send` shows the change and asks first. It runs nothing of it, and never puts its files into a folder |
@@ -31,7 +31,7 @@ Choose Report a vulnerability on the Security page of the repository. Do not ope
 | Anyone | Use a flaw of an old version | Once `src/withdrawn.txt` on `main` lists the version, its runs stop before they get a key, and Intake refuses its records |
 | Anyone who can change a release of Donagent, or the network on the way | Replace the programs that check evidence and hold keys | A run only takes programs that GitHub signed for exactly its commit. Without them, it compiles that commit itself |
 
-In the Rehearsal workflow, a hostile setup and a hostile agent try these attacks, and the three real agents work with a stand-in for the provider. The [guide to abuse](moderation.md) is about useless work, and about the power of Codex to block people.
+In the Rehearsal workflow, a hostile setup and a hostile agent try these attacks. The [guide to abuse](moderation.md) is about useless work, and about the power of Codex to block people.
 
 ## Automatic Checks for Leaks
 

@@ -113,27 +113,44 @@ pub fn sections(policy: &Policy, proofs: &Path, retest: Option<&Retest>) -> Resu
     if files.len() >= LISTED {
         text += "\nGitHub does not list all files of such a large change, so some may be missing here.\n";
     }
-    text += &first(&files);
+    text += &first(&files, read(&proofs.join("folded.json")).ok());
     if !policy.tests.is_empty() {
         text += &tests(policy, &files, retest)?;
     }
     Ok(text)
 }
 
-/// Names the files that have power over people and programs that do not look at them.
-fn first(files: &[File]) -> String {
-    let files: Vec<_> = files.iter().filter(|file| file.is(powerful)).collect();
-    if files.is_empty() {
-        return String::new();
-    }
-    let mut text = String::from(
-        "\n### Look at these files first\n\nThey decide what others download or run, or what other agents do:\n\n",
+/// Names the files that have power over people and programs that do not look at them, and those whose changes GitHub does not show at first.
+fn first(files: &[File], folded: Option<Vec<String>>) -> String {
+    let names = |title: &str, names: &[String]| {
+        if names.is_empty() {
+            return String::new();
+        }
+        let mut text = format!("\n{title}\n\n");
+        for name in names.iter().take(LINES) {
+            text += &format!("- {}\n", quote(name));
+        }
+        if let Some(more) = names.len().checked_sub(LINES).filter(|&more| more > 0) {
+            text += &format!("- and {more} more\n");
+        }
+        text
+    };
+    let powerful = files.iter().filter(|file| file.is(powerful));
+    let powerful: Vec<_> = powerful.map(|file| file.filename.clone()).collect();
+    let known = folded.is_some();
+    let mut text = names(
+        "They decide what others download or run, or what other agents do:",
+        &powerful,
     );
-    for file in files.iter().take(LINES) {
-        text += &format!("- {}\n", quote(&file.filename));
+    text += &names(
+        "GitHub takes them for generated files, and only shows their changes after a click. One line in a file can be enough for that:",
+        &folded.unwrap_or_default(),
+    );
+    if !text.is_empty() {
+        text.insert_str(0, "\n### Look at these files first\n");
     }
-    if let Some(more) = files.len().checked_sub(LINES).filter(|&more| more > 0) {
-        text += &format!("- and {more} more\n");
+    if !known {
+        text += "\nGitHub did not say which files it takes for generated ones. It only shows their changes after a click, so look for such files yourself.\n";
     }
     text
 }

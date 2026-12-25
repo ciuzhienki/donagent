@@ -247,6 +247,69 @@ fn a_check_that_can_only_read_changes_nothing() {
 }
 
 #[test]
+fn reviewers_hear_which_files_github_folds_away() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    std::fs::create_dir_all(home.join("run/bin")).unwrap();
+    std::os::unix::fs::symlink(
+        env!("CARGO_BIN_EXE_donagent"),
+        home.join("run/bin/donagent"),
+    )
+    .unwrap();
+    let policy = format!(
+        "evidence = \"reported\"\n[environment]\nimage = \"a@sha256:{}\"\ntest = \"true\"\n",
+        "a".repeat(64)
+    );
+    std::fs::write(home.join("policy.toml"), policy).unwrap();
+    let pull = serde_json::json!({"data": {"repository": {"databaseId": 1, "visibility": "PUBLIC", "defaultBranchRef": {"name": "main"}, "pullRequest": {
+        "headRefOid": HEAD, "headRefName": "donagent/issue-1-2", "baseRefName": "main", "labels": {"nodes": []}, "author": {"databaseId": 3},
+        "commits": {"totalCount": 1, "nodes": [{"commit": {"oid": HEAD, "tree": {"oid": "t"}, "parents": {"nodes": [{"oid": "b", "tree": {"oid": "s"}}]}}}]},
+    }}}});
+    std::fs::write(home.join("pull.json"), pull.to_string()).unwrap();
+    // More files than one question has, with a name that is no part of the question.
+    let file = |name: &str, status: &str| serde_json::json!({"filename": name, "status": status, "additions": 1, "deletions": 1, "patch": "+a\n-b"});
+    let mut files: Vec<_> = (0..70)
+        .map(|n| file(&format!("src/{n}.go"), "modified"))
+        .collect();
+    files.push(file("made/\") { x } $f0.go", "modified"));
+    files.push(file("made/gone.go", "removed"));
+    std::fs::write(
+        home.join("files.json"),
+        serde_json::json!([files]).to_string(),
+    )
+    .unwrap();
+    let answer = "*graphql*--input*) jq --compact-output '. as $all | .variables | with_entries(select(.key | test(\"^f[0-9]+$\"))) | [length, ([keys[] | . as $key | select($all.query | contains(\"$\\($key): String!\") and contains(\" \\($key): file(path: $\\($key)) \"))] | length), $all.variables.commit] | tostring' <<<\"$(tee asked.json)\" >>asked.txt; jq '{data: {repository: {object: (.variables | with_entries(select(.key | test(\"^f[0-9]+$\"))) | map_values({path: ., isGenerated: startswith(\"made/\")}))}}}' asked.json ;;\n";
+    let rest = "*graphql*) cat pull.json ;;\n*pulls/7/files*) cat files.json ;;\n*commits/main*) echo m ;;\n*donagent.toml*--jq*) cksum <policy.toml ;;\n*donagent.toml*) cat policy.toml ;;\n*/statuses?*) echo '[[]]' ;;\n";
+    let facts = [("WORKFLOW_SHA", HEAD)];
+    let intake = |cases: &str| {
+        let output = script(home, "intake", &["run", "7", "--read"], cases, &facts);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let comment = intake(&format!("{answer}{rest}"));
+    let asked = std::fs::read_to_string(home.join("asked.txt")).unwrap();
+    assert_eq!(
+        asked,
+        format!("\"[50,50,\\\"{HEAD}\\\"]\"\n\"[21,21,\\\"{HEAD}\\\"]\"\n")
+    );
+    let (_, list) = comment
+        .split_once("### Look at these files first\n")
+        .unwrap();
+    assert!(
+        list.contains("after a click. One line in a file can be enough for that:\n\n- `made/\") { x } $f0.go`\n\n"),
+        "{comment}"
+    );
+    let silent = intake(&format!("*graphql*--input*) exit 1 ;;\n{rest}"));
+    assert!(
+        silent.contains("GitHub did not say which files"),
+        "{silent}"
+    );
+}
+
+#[test]
 fn a_merge_queue_gets_the_grade_on_its_own_commit() {
     if !ready() {
         return;
