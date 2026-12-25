@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/prepare DIRECTORY
-# Gets the files in DIRECTORY/files ready for a command without network access: the repository moves out of reach to DIRECTORY/base.git, the submodules come if the policy wants them, and the setup of the policy runs beside a repository of its own. It may leave nothing that would look like the work of an agent. Nothing from an agent is there yet.
+# Gets the files in DIRECTORY/files ready for a command without network access: the repository moves out of reach to DIRECTORY/base.git, the submodules come if the policy wants them, for which GitHub may ask for GH_TOKEN, and the setup of the policy runs beside a repository of its own. It may leave nothing that would look like the work of an agent. Nothing from an agent is there yet.
 set -euo pipefail
 
 [[ $# == 1 ]] || {

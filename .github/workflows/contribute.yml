@@ -141,6 +141,8 @@ jobs:
       - name: Suggest rules
         if: failure() && steps.plan.outcome == 'failure'
         run: tool/scripts/contribute/first run >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Pack the programs for the other jobs
         id: programs
         run: |
@@ -206,6 +208,8 @@ jobs:
           persist-credentials: false
       - name: Run the setup, with network access
         run: tool/scripts/contribute/prepare run
+        env:
+          GH_TOKEN: ${{ github.token }}
       # An agent can hardly make other tests pass than those for its task, so this saves the tokens. A pull request may need its tests repaired, and so may an issue, for which a second attempt goes on.
       - name: Run the tests before an agent changes anything
         if: fromJSON(needs.plan.outputs.plan).tested
@@ -315,6 +319,8 @@ jobs:
       - *base
       - name: Run the setup, with network access
         run: tool/scripts/contribute/prepare run
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Apply the change
         run: tool/scripts/contribute/apply run
       - name: Run the tests, without network access

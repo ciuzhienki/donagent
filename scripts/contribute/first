@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/first DIRECTORY
-# Prints first rules for the project that DIRECTORY/first.json names, and a link that keeps them in this repository. The plan leaves that file if neither the project nor the contributor has any rules. Without it, this prints nothing.
+# Prints first rules for the project that DIRECTORY/first.json names, and a link that keeps them in this repository. The plan leaves that file if neither the project nor the contributor has any rules. Without it, this prints nothing. When GitHub is busy, it can ask for a login even for a public project, and then gets GH_TOKEN.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -16,7 +16,7 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 # A project on GitHub can use either hash, and so can Git by default.
 formats=([40]=sha1 [64]=sha256)
 git -c init.defaultBranch=main init --quiet --object-format="${formats[${#commit}]}" "$directory/files"
-git -C "$directory/files" fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$project.git" "$commit"
+git -C "$directory/files" -c credential.helper='!gh auth git-credential' fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$project.git" "$commit"
 git -C "$directory/files" checkout --quiet FETCH_HEAD
 if "$preflight/suggest" "$directory"; then
   "$preflight/offer" "$directory" "$project"

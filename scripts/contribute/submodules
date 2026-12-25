@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/submodules DIRECTORY
-# Puts the files of each submodule into its place in DIRECTORY/files, at the commit that the index of DIRECTORY/base.git names, and also those of the submodules in it. The files of the project only say where to fetch from, which happens over HTTPS and without an account. What is in these places never becomes part of a change, since Git only compares the commit of a submodule. It prints words of the project, so its output has to go through show.
+# Puts the files of each submodule into its place in DIRECTORY/files, at the commit that the index of DIRECTORY/base.git names, and also those of the submodules in it. The files of the project only say where to fetch from, which happens over HTTPS and without an account. When GitHub is busy, it can ask for one even then, and gets GH_TOKEN. What is in these places never becomes part of a change, since Git only compares the commit of a submodule. It prints words of the project, so its output has to go through show.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -17,6 +17,7 @@ stop() {
   echo "donagent: $*" >&2
   exit 1
 }
+get() { git --git-dir="$inner" -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --quiet --no-tags "$@"; }
 
 # Prints an address that needs no account. It can be relative to that of the repository around it.
 resolve() { # ADDRESS AROUND
@@ -58,8 +59,8 @@ fill() { # REPOSITORY FILES AROUND
     mkdir -p "$target"
     git init --quiet --bare --template= --object-format="${formats[${#commit}]}" "$inner"
     # Some servers only give out what a branch or a tag names.
-    git --git-dir="$inner" fetch --quiet --no-tags --depth 1 "$address" "$commit" 2>"$work/problem.txt" ||
-      git --git-dir="$inner" fetch --quiet --no-tags "$address" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' ||
+    get --depth 1 "$address" "$commit" 2>"$work/problem.txt" ||
+      get "$address" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' ||
       stop "cannot get the submodule $path from $address: $(<"$work/problem.txt")"
     git --git-dir="$inner" --work-tree="$target" read-tree -u --reset "$commit"
     echo "The submodule $path has commit $commit of $address"

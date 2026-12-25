@@ -159,7 +159,7 @@ This step lets a workflow push to your project, so read [what that means](submit
 | The workflow does not start, and GitHub says that it cannot find `ciuzhienki/donagent` | Check the commit. If your organization limits Actions, allow `ciuzhienki/donagent` |
 | GitHub says that a nested job asks for a permission | Copy the `permissions` of the example completely |
 | `unknown field` | Your commit of Donagent is older than that setting, so use a newer one |
-| A run says that the project accepts only another commit | The contributor has a newer version than you, so update yours, or let them write your commit in their `donagent.yml` |
+| A run says that the project accepts only another commit | The contributor has a newer version than you, so update yours, or let them write your commit in a copy of their `donagent.yml` |
 | A pull request starts nothing, or only a run with a startup failure | [Allow the trigger](#let-pull-requests-start-it), and then start Intake by hand |
 | Preflight fails, or the tests fail before an agent changed anything | See [above](#if-the-tests-fail) |
 

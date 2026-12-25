@@ -44,6 +44,6 @@ if [[ $pins$approved && ! $pins =~ [^0-9a-f[:space:]] ]]; then
     echo "donagent: $project checks evidence with a version of Donagent that was withdrawn, so its maintainers have to update first: $flaw" >&2
     exit 1
   }
-  echo "donagent: $project accepts no runs of the workflow commit $commit, so write another one in your donagent.yml: ${pins:-$approved}" >&2
+  echo "donagent: $project does not accept the version of your donagent.yml. Write this commit there, or in a copy of the file if other projects need yours: ${pins:-$approved}" >&2
   exit 1
 fi

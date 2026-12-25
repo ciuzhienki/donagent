@@ -89,6 +89,8 @@ jobs:
         run: tool/scripts/preflight/suggest run
       - name: Run the setup, with network access
         run: tool/scripts/contribute/prepare run
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Merge the change
         id: change
         run: tool/scripts/preflight/change run "$HEAD" >>"$GITHUB_OUTPUT"
@@ -147,6 +149,8 @@ jobs:
       - *files
       - name: Run the setup, with network access
         run: tool/scripts/contribute/prepare run
+        env:
+          GH_TOKEN: ${{ github.token }}
       # If the tests of the branch below fail by themselves, a failure of the changed ones says nothing.
       - name: Run the tests of the default branch
         id: main

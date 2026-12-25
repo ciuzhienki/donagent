@@ -28,7 +28,7 @@ Each run waits for your approval before it can use the key, and stops at once if
 
 ### Get a Newer Version
 
-Your workflow names Donagent by a full commit, so nothing changes without you. Each plan says when a newer version is out, and a version with a known flaw stops before it gets a key. Read [what has changed](https://github.com/ciuzhienki/donagent/releases), and start `join` again, which offers you the newest workflow. If a project only accepts another version, the run stops before it costs tokens, and names the commit to put in your `donagent.yml`.
+Your workflow names Donagent by a full commit, so nothing changes without you. Each plan says when a newer version is out, and a version with a known flaw stops before it gets a key. Read [what changed](https://github.com/ciuzhienki/donagent/releases), and start `join` again, which offers the newest. If a project only accepts another version, the run stops before it costs tokens, and names the commit to put in your `donagent.yml`, or in a copy of it.
 
 ## Start a Run
 
@@ -92,7 +92,7 @@ At the end, publish the change as before, which adds it to the pull request. The
 
 ## Help a Project without a Policy
 
-A project does not have to add any file. You bring the rules yourself:
+A project needs no file. You bring the rules yourself:
 
 1. Start a run for the project. It stops, since there are no rules, but its summary suggests some, with a link to a form that creates `.github/donagent/<owner>/<name>.toml` in your repository for runs.
 2. In that form, set `label` to the label with which the project asks for help, such as `help wanted`.

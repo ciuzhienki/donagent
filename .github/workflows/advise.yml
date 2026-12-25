@@ -133,6 +133,8 @@ jobs:
           persist-credentials: false
       - name: Run the setup, with network access
         run: tool/scripts/contribute/prepare run
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Get the agent
         run: tool/scripts/contribute/fetch run
       - name: Add the change to read
