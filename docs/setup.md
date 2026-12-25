@@ -18,7 +18,7 @@ The policy `.github/donagent.toml` says how to test your project and what to acc
 2. Open Actions → Preflight → Run workflow, and enter your project as `owner/name`.
 3. Open the summary of the run. It shows the policy, and says if your tests pass with it. A link leads to a form of GitHub that holds the new file. Change what does not fit, and commit it.
 
-Preflight knows projects in Rust, Go, Python, and JavaScript. For any other, write the file yourself, and let Preflight try it afterwards:
+Preflight knows [many languages](preflight.md#get-a-first-policy). For any other, write the file yourself, and let Preflight try it afterwards:
 
 ```toml
 allow = ["src/", "test/", "docs/", "README.md"]

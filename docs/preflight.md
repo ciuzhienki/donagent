@@ -13,7 +13,7 @@ The workflow Preflight runs the tests of a project the way a contribution would,
 
 ## Get a First Policy
 
-If the project has no `.github/donagent.toml`, Preflight looks at the names of its files, writes a policy for its language, and tries that one. It knows Rust, Go, Python with `pip`, `uv`, or `poetry`, and JavaScript with `npm`, `pnpm`, `yarn`, or `bun`. The policy opens only the directories that usually hold code, tests, and documents.
+If the project has no `.github/donagent.toml`, Preflight looks at the names of its files, writes a policy for its language, and tries that one. It knows Rust, Go, Java and Kotlin with Maven or Gradle, .NET, PHP with Composer, Ruby with Bundler, Python with `pip`, `uv`, or `poetry`, JavaScript with `npm`, `pnpm`, `yarn`, or `bun`, and C++ with CMake. The policy opens only the directories that usually hold code, tests, and documents.
 
 The summary shows the policy, and whether the tests pass with it. Its links lead to forms of GitHub that hold the new files, so nobody has to copy anything, and nothing changes before a person commits. Maintainers put the policy into the project. To change it a few times first, keep it in the fork of Donagent as `.github/donagent/<owner>/<name>.toml`, where Preflight finds it the next time. Contributors need no Preflight for this, since [a run without a policy](contributors.md#help-a-project-without-a-policy) suggests one too.
 
