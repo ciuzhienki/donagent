@@ -5,6 +5,7 @@ use super::*;
 use crate::policy::tests::{policy, simple};
 
 mod feedback;
+mod guest;
 mod pulls;
 
 const ME: u64 = 3;
@@ -435,35 +436,4 @@ fn work_that_waits_for_someone_is_left_alone() {
             "{line}"
         );
     }
-}
-
-#[test]
-fn a_project_without_rules_gets_no_work_that_nobody_wanted() {
-    let mut own = issue(8);
-    own["author"] = person("me", ME);
-    own["labels"]["nodes"] = json!([]);
-    let mut waiting = issue(9);
-    waiting["assignees"]["nodes"] = json!([person("me", ME)]);
-    // An offer to anyone, one without an offer, one of the contributor, and one that waits for them.
-    let mut plain = issue(6);
-    plain["labels"]["nodes"] = json!([]);
-    for (wanted, item, picked) in [
-        (&[][..], issue(7), Err("only its number")),
-        (&[7][..], issue(7), Ok(7)),
-        (&[6][..], plain, Err("no label")),
-        (&[][..], own.clone(), Ok(8)),
-        (&[][..], waiting, Ok(9)),
-        (&[][..], pull(5), Ok(5)),
-    ] {
-        let mut setup = Setup::new(wanted);
-        setup.contributor.guest = true;
-        match (setup.pick(&[item]), picked) {
-            (Ok(number), Ok(expected)) => assert_eq!(number, expected),
-            (Err(error), Err(reason)) => assert!(error.contains(reason), "{error}"),
-            (result, _) => panic!("{result:?} instead of {picked:?}"),
-        }
-    }
-    // A project with rules decides about the issues of the contributor too.
-    let refused = Setup::new(&[]).pick(&[own]);
-    assert!(refused.unwrap_err().contains("no label"));
 }

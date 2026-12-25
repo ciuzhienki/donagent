@@ -10,7 +10,6 @@ set -euo pipefail
 directory=$1
 policy=$("$directory/bin/donagent" suggest "$directory/files")
 image=$(sed -n 's/^image = "\(.*\)"$/\1/p' <<<"$policy")
-docker pull --quiet "$image" >&2
-digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
-echo "${policy/"image = \"$image\""/"image = \"$image@${digest#*@}\""}" >"$directory/donagent.toml"
+digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image")
+echo "${policy/"image = \"$image\""/"image = \"$image@$digest\""}" >"$directory/donagent.toml"
 "$directory/bin/donagent" environment --policy "$directory/donagent.toml" >"$directory/plan.json"

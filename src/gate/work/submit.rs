@@ -109,6 +109,7 @@ impl Contributor {
                     head: Some((pull.head_ref_oid.clone(), pull.head_ref_name.clone())),
                     simple: task.simple,
                     way: self.way,
+                    rivals: Vec::new(),
                 })
             }
         }

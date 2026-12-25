@@ -117,13 +117,18 @@ fn a_plan_has_all_that_later_steps_need() {
 
     let mut work: serde_json::Value = read(&options.work).unwrap();
     work[1]["bodyText"] = json!("Show this:\n```\n| Agent | other |\n````");
+    let pull = json!({"number": 30, "state": "OPEN", "author": null});
+    work[1]["closedByPullRequestsReferences"]["nodes"] = json!([pull]);
     std::fs::write(&options.work, work.to_string()).unwrap();
     options.agent = Some(Agent::Claude);
     options.provider = Some(Provider::Subscription);
     options.contributor.guest = true;
     options.contributor.way = Way::Send;
     let (made, summary) = plan(&options);
-    assert!(made.guest && summary.contains("| Rules | yours, as the project has none |"));
+    let rules = "| Rules | not from the project, which has none |";
+    assert!(made.guest && summary.contains(rules), "{summary}");
+    let rival = "| Open for it already | [example/sample#30](https://github.com/example/sample/issues/30), so look at that first |";
+    assert!(summary.contains(rival), "{summary}");
     let how = "| Pull request | opened by you, with a script on your machine |";
     assert!(made.way == Way::Send && summary.contains(how), "{summary}");
     assert!(!lent(&made).prompt.contains("A maintainer has read"));

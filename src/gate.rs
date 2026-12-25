@@ -344,6 +344,7 @@ pub fn run(options: &Options) -> Result<()> {
         head,
         simple,
         way,
+        rivals,
     } = work;
     let (base, branch) = head.map_or((options.base.clone(), None), |(base, branch)| {
         (base, Some(branch))
@@ -383,7 +384,7 @@ pub fn run(options: &Options) -> Result<()> {
         lent.prompt = prompt;
     }
     let write = |name: &str, text: String| std::fs::write(options.output.join(name), text);
-    write("summary.md", words::summary(&plan, &skipped)?)?;
+    write("summary.md", words::summary(&plan, &rivals, &skipped)?)?;
     write("plan.json", serde_json::to_string(&plan)?)?;
     Ok(())
 }

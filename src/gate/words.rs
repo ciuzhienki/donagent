@@ -52,17 +52,25 @@ pub fn prompt(plan: &Plan, text: &str) -> String {
 }
 
 /// Tells the contributor what a run will do, before the key is used.
-pub fn summary(plan: &Plan, skipped: &[(u64, String)]) -> Result<String> {
+pub fn summary(plan: &Plan, rivals: &[u64], skipped: &[(u64, String)]) -> Result<String> {
     let mut text = String::new();
     writeln!(text, "## Planned run\n\n| Item | Value |\n| --- | --- |")?;
     let (name, number) = (&plan.repository.name, plan.task.number);
     // GitHub leads from here to the pull request, if it is one.
-    let link = format!("[{name}#{number}](https://github.com/{name}/issues/{number})");
+    let link = |number| format!("[{name}#{number}](https://github.com/{name}/issues/{number})");
     let item = match plan.task.kind {
         Kind::Issue => "Issue",
         Kind::Pull => "Pull request",
     };
-    let mut rows = vec![(item, link)];
+    let mut rows = vec![(item, link(number))];
+    if !rivals.is_empty() {
+        let all: Vec<_> = rivals.iter().copied().map(link).collect();
+        let more = "so look at that first";
+        rows.push((
+            "Open for it already",
+            format!("{}, {more}", all.join(" and ")),
+        ));
+    }
     match &plan.means {
         Means::Agent(lent) => {
             let host = lent.provider.base().trim_start_matches("https://");
@@ -95,7 +103,7 @@ pub fn summary(plan: &Plan, skipped: &[(u64, String)]) -> Result<String> {
     };
     rows.push(("Pull request", how));
     if plan.guest {
-        rows.push(("Rules", "yours, as the project has none".to_owned()));
+        rows.push(("Rules", "not from the project, which has none".to_owned()));
     }
     for (item, value) in rows {
         writeln!(text, "| {item} | {value} |")?;

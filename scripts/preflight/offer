@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/preflight/offer DIRECTORY PROJECT [BRANCH COMMIT [PASSED]]
-# Prints how to put the rules in DIRECTORY/donagent.toml to use, which PROJECT does not have on its default BRANCH. Each link opens a form of GitHub that holds a new file, so nobody has to copy one, and nothing changes before a person commits it. The workflows are those of the guides, with this COMMIT of Donagent, which can have a comment behind it. PASSED is true if the tests of the project have passed with these rules. With only two arguments, nobody has tried them, and a contributor wants to.
+# Prints how to put the rules in DIRECTORY/donagent.toml to use, which PROJECT does not have on its default BRANCH. Each link opens a form of GitHub that holds a new file, so nobody has to copy one, and nothing changes before a person commits it. The workflows are those of the guides, with this COMMIT of Donagent, which can have a comment behind it. PASSED is true if the tests of the project have passed with these rules. With only two arguments, a run is about to try them for a contributor.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -34,24 +34,27 @@ example() { # NAME
 }
 
 if [[ ! $commit ]]; then
-  echo "\`$project\` has no rules for agents, so here are some for a project of its kind. Nobody has tried them yet."
+  echo "## Rules of this run
+
+Neither \`$project\` nor \`$GITHUB_REPOSITORY\` has rules for this project, so these are for one of its kind. Nobody has tried them yet, so the run tries the tests before the agent starts."
 elif [[ $passed == true ]]; then
   echo "These rules work for \`$project\`: the image starts, the setup succeeds, and the tests pass without network. Nothing in the project has changed."
 else
   echo "With these rules, the setup or the tests of \`$project\` fail, and the log of this job shows why. Often the image lacks a tool, or a test needs the network. Change the commands, and start Preflight again."
 fi
-[[ $passed == true || ! -e $directory/files/.gitmodules ]] || printf '\n%s\n' 'This project has submodules, and a run does not get their files.'
+[[ $passed == true || ! -e $directory/files/.gitmodules || $rules == *'submodules = true'* ]] ||
+  printf '\n%s\n' 'This project has submodules, whose files a run only gets with the setting "submodules = true".'
 printf '\n~~~~toml\n%s\n~~~~\n' "$rules"
 
+link=$(form "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" ".github/donagent/$project.toml" "$rules")
+[[ $commit ]] || {
+  printf '\n%s\n' "If they do not fit, [change and keep them in \`$GITHUB_REPOSITORY\`]($link), and start a new run. The label \`donagent\` stands for all that ask for help there, such as \`help wanted\`. The file never becomes part of the project."
+  exit
+}
 here() {
   [[ ${project,,} != "${GITHUB_REPOSITORY,,}" ]] || return 0
   printf '\n## %s\n\n' "$1"
-  echo "[Keep the rules in \`$GITHUB_REPOSITORY\`]($(form "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" ".github/donagent/$project.toml" "$rules")), $2"
-}
-mine='The file never becomes part of the project.'
-[[ $commit ]] || {
-  here 'Next Step' "write the label by which the project asks for help, such as \"help wanted\", and start the run again. It first tries the tests without an agent. $mine"
-  exit
+  echo "[Keep the rules in \`$GITHUB_REPOSITORY\`]($link), $2"
 }
 [[ $passed == true ]] || here 'Try Again' 'where you can change them as often as you like. Preflight reads that file as long as the project has none.'
 cat <<END
@@ -66,4 +69,4 @@ Each link opens a form of GitHub with the new file in it. Nothing changes before
 
 The [setup guide](${allow%#*}) explains all of this, and what else there is.
 END
-[[ $passed != true ]] || here 'If You Want to Contribute' 'write the label by which the project asks for help, such as "help wanted", and start a run for the project. '"$mine"
+[[ $passed != true ]] || here 'If You Want to Contribute' 'where you can change them, and start a run for the project. The file never becomes part of it.'

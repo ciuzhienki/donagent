@@ -23,90 +23,75 @@ fn event(home: &Path, private: bool) {
 }
 
 #[test]
-fn a_project_without_rules_gets_some_to_start_from() {
+fn a_project_without_rules_gets_some_for_the_run() {
     if !ready() {
         return;
     }
-    let home = tempfile::tempdir().unwrap();
-    let home = home.path();
-    prepare(home);
+    let mut sample = Sample::new();
+    sample.work = "https://github.com/other/project/issues/7";
+    let home = sample.home.path().to_owned();
     let project = home.join("other/project.git");
     write(&project.join("go.mod"), "module x\n\ngo 1.26\n");
     git(&project, &["init", "--quiet", "--initial-branch=main"]);
-    git(&project, &["add", "--all"]);
-    git(&project, &["commit", "--quiet", "--no-verify", "-m", "x"]);
-    let commit = git(&project, &["rev-parse", "HEAD"]);
-    let digest = "b".repeat(64);
-    let docker = format!("#!/bin/sh\n[ \"$1\" != image ] || echo golang@sha256:{digest}\n");
-    program(&home.join("docker"), &docker);
-    let cases = format!(
-        "*'api repos/you/runs --jq .parent'*) echo you/runs ;;\n\
-         *'api repos/you/runs --jq'*) echo you/runs 2 all main you/runs 2 all ;;\n\
-         *'api repos/other/project --jq'*) echo other/project 9 all main other/project 9 all ;;\n\
-         *'api repos/other/project/commits/main'*) echo {commit} ;;\n"
-    );
-    let plan = |project: &str| {
-        let facts = [
-            ("GITHUB_REPOSITORY", "you/runs"),
-            ("GITHUB_REF_NAME", "main"),
-            ("PROJECT", project),
-            ("WORK", "7"),
-            ("ANSWER", ""),
-            ("REHEARSE", "false"),
-            ("GITHUB_EVENT_PATH", "event.json"),
-        ];
-        let output = script(home, "contribute/plan", &["run"], &cases, &facts);
-        assert!(!output.status.success());
-        let guides = "*' graphql '*'name=project'*) echo '{\"data\": {\"repository\": {\"policy\": {\"text\": \"Ask us first.\"}}}}' ;;\n";
-        let first = script(home, "contribute/first", &["run"], guides, &facts);
-        assert!(first.status.success(), "{first:?}");
-        [output.stderr, first.stdout].map(|text| String::from_utf8(text).unwrap())
+    let commit = |project: &Path| {
+        git(project, &["add", "--all"]);
+        git(project, &["commit", "--quiet", "--no-verify", "-m", "x"]);
+        git(project, &["rev-parse", "HEAD"])
     };
-    // The repository for the runs is no project itself.
-    let [problem, text] = plan("");
-    assert!(
-        problem.contains("enter the project") && text.is_empty(),
-        "{problem} {text}"
+    let digest = "b".repeat(64);
+    let docker = format!("#!/bin/sh\n[ \"$1\" != buildx ] || echo sha256:{digest}\n");
+    program(&home.join("docker"), &docker);
+    // Its maintainers know no label for agents.
+    let named = std::fs::read_to_string(home.join("named.json")).unwrap();
+    write(
+        &home.join("named.json"),
+        &named.replace("donagent", "Help Wanted"),
     );
-    let [problem, text] = plan("https://github.com/other/project/");
-    assert!(
-        problem.contains("neither has you/runs for it, so see the summary"),
-        "{problem}"
+    let usual = sample.cases.clone();
+    let cases = |commit: &str| {
+        format!(
+            "*'repos/other/project/commits/main'*) echo {commit} ;;\n\
+             *'api repos/you/runs --jq def'*) echo you/runs 2 all main you/runs 2 all ;;\n\
+             *guides.graphql*) echo '{{\"data\": {{\"repository\": {{}}}}}}' ;;\n{usual}"
+        )
+    };
+    sample.cases = cases(&commit(&project));
+    let made = sample.plan("you/runs", "", "").unwrap();
+    assert_eq!(
+        (&made["guest"], &made["way"]),
+        (&json!(true), &json!("send"))
     );
-    let (guides, rules) = text.split_once("\n## First rules\n\n").unwrap();
-    assert!(guides.starts_with("## What the project says about AI\n"));
-    assert!(guides.contains("\nAsk us first.\n"), "{guides}");
-    assert!(rules.starts_with("`other/project` has no rules for agents, so here are some"));
-    assert!(
-        text.contains(&format!("image = \"golang:1@sha256:{digest}\"")),
-        "{text}"
-    );
+    let image = format!("golang:1@sha256:{digest}");
+    assert_eq!(made["policy"]["environment"]["image"], json!(image));
+    let summary = std::fs::read_to_string(home.join("run/summary.md")).unwrap();
+    let headings: Vec<_> = summary
+        .lines()
+        .filter(|line| line.starts_with("## "))
+        .collect();
+    let expected = [
+        "## What the project says about AI",
+        "## Rules of this run",
+        "## Planned run",
+        "## Task",
+    ];
+    assert_eq!(headings, expected);
     let link = "/you/runs/new/main?filename=.github%2Fdonagent%2Fother%2Fproject.toml&value=";
-    assert!(text.contains(link) && !text.contains("If You Maintain"));
+    assert!(summary.contains(link) && !summary.contains("If You Maintain"));
 
+    // The repository for the runs is no project itself.
+    sample.work = "7";
+    let problem = sample.plan("you/runs", "", "").unwrap_err();
+    assert!(problem.contains("enter the project"), "{problem}");
     // Some projects give nothing away.
-    git(&project, &["rm", "--quiet", "go.mod"]);
-    git(
-        &project,
-        &[
-            "commit",
-            "--quiet",
-            "--no-verify",
-            "--allow-empty",
-            "-m",
-            "y",
-        ],
-    );
-    let commit = git(&project, &["rev-parse", "HEAD"]);
     std::fs::remove_dir_all(home.join("run/files")).unwrap();
-    let first = json!({"project": "other/project", "commit": commit}).to_string();
-    write(&home.join("run/first.json"), &first);
-    let output = script(home, "contribute/first", &["run"], "", &[]);
-    let text = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        output.status.success() && text.contains("none to suggest"),
-        "{text}"
-    );
+    std::fs::rename(project.join("go.mod"), project.join("x")).unwrap();
+    sample.cases = cases(&commit(&project));
+    let problem = sample.plan("you/runs", "other/project", "").unwrap_err();
+    let parts = [
+        "nothing in the root",
+        "keep them in you/runs as .github/donagent/other/project.toml",
+    ];
+    assert!(parts.iter().all(|part| problem.contains(part)), "{problem}");
 }
 
 /// What GitHub knows about a project with an issue for agents and for machines, and about a fork of it.
@@ -412,5 +397,5 @@ fn no_run_starts_where_nobody_could_open_the_pull_request() {
     std::fs::remove_file(sample.home.path().join("donagent.toml")).unwrap();
     let problem = sample.plan("you/runs", project, "").unwrap_err();
     assert!(problem.contains("lets only its collaborators"), "{problem}");
-    assert!(!sample.home.path().join("run/first.json").exists());
+    assert!(!sample.home.path().join("run/files").exists());
 }

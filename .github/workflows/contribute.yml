@@ -119,7 +119,7 @@ jobs:
       - name: Choose the work
         id: plan
         run: |
-          tool/scripts/contribute/plan run
+          tool/scripts/contribute/plan run 2> >(tee run/problem.log >&2)
           echo "plan=$(<run/plan.json)" >>"$GITHUB_OUTPUT"
           echo "provider=$(jq -r '.provider // empty' run/plan.json)" >>"$GITHUB_OUTPUT"
           cat run/summary.md >>"$GITHUB_STEP_SUMMARY"
@@ -137,12 +137,12 @@ jobs:
           DAILY_TOKENS: ${{ inputs.daily-tokens }}
           KEEP: ${{ inputs.keep }}
           REHEARSE: ${{ inputs.rehearse }}
-      # There is no run without rules, but this one can say how the next one gets them.
-      - name: Suggest rules
+      # Few people open the log of a step.
+      - name: Say why there is no run
         if: failure() && steps.plan.outcome == 'failure'
-        run: tool/scripts/contribute/first run >>"$GITHUB_STEP_SUMMARY"
-        env:
-          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '## No Run\n\nNothing has used your key or any tokens.\n\n' >>"$GITHUB_STEP_SUMMARY"
+          sed 's/^/    /' run/problem.log >>"$GITHUB_STEP_SUMMARY"
       - name: Pack the programs for the other jobs
         id: programs
         run: |

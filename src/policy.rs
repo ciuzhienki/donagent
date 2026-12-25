@@ -163,8 +163,11 @@ fn yes() -> bool {
     true
 }
 
+/// The label of a policy that names none.
+pub const LABEL: &str = "donagent";
+
 fn label() -> String {
-    "donagent".into()
+    LABEL.into()
 }
 
 fn everything() -> Vec<String> {

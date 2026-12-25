@@ -163,7 +163,7 @@ fn tests_that_fail_anyway_stop_a_run_before_it_costs_tokens() {
     for (code, guest, says) in [
         (0, false, ""),
         (1, false, "Tell the maintainers"),
-        (1, true, "Change the rules"),
+        (1, true, "Change your rules"),
     ] {
         plan(guest);
         let passes = code == 0;

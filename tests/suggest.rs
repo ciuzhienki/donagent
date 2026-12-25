@@ -101,7 +101,7 @@ fn an_image_gets_the_digest_of_today() {
     std::fs::write(
         &docker,
         format!(
-            "#!/bin/sh\ncase \"$*\" in\n'pull --quiet golang:1') echo pulled ;;\n'image inspect '*' golang:1') echo golang@sha256:{digest} ;;\n*) exit 1 ;;\nesac\n"
+            "#!/bin/sh\ncase \"$*\" in\n'buildx imagetools inspect '*' golang:1') echo sha256:{digest} ;;\n*) exit 1 ;;\nesac\n"
         ),
     )
     .unwrap();

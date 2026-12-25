@@ -13,7 +13,7 @@ mkdir "$1/try"
 cp --archive "$1/files" "$1/home" "$1/plan.json" "$1/try"
 [[ $("$(dirname "$0")/test" "$1/try") == passed=true ]] || {
   jq --raw-output '"::error::The tests of \(.repository.name) fail before any change, so no agent started, and the run used no tokens. Often a test needs the network, or the image lacks a tool. " +
-    if .guest then "Change the rules that you brought." else "Tell the maintainers of the project, who can check it with Preflight." end +
+    if .guest then "Change your rules for the project. If you have none yet, the summary of the plan has a link that creates them." else "Tell the maintainers of the project, who can check it with Preflight." end +
     " If the issue is about these tests, run all jobs again, and the agent starts."' "$1/plan.json"
   exit 1
 }

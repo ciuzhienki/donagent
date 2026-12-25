@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
-# usage: scripts/contribute/first DIRECTORY
-# Prints what the project that DIRECTORY/first.json names says about AI, first rules for it, and a link that keeps them in this repository. The plan leaves that file if neither the project nor the contributor has any rules. Without it, this prints nothing. When GitHub is busy, it can ask for a login even for a public project, and then gets GH_TOKEN.
+# usage: scripts/contribute/first DIRECTORY PROJECT COMMIT
+# Writes first rules for PROJECT, from the names of its files at COMMIT, to DIRECTORY/donagent.toml, and prints them with a link that keeps them in this repository. A run uses them if neither the project nor the contributor has any. This fails if Donagent knows none for a project of this kind. When GitHub is busy, it can ask for a login even for a public project, and then gets GH_TOKEN.
 set -euo pipefail
 
-[[ $# == 1 ]] || {
+[[ $# == 3 ]] || {
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }
-directory=$1 preflight=$(dirname "$0")/../preflight
-[[ -e $directory/first.json ]] || exit 0
-read -r project commit < <(jq -r '"\(.project) \(.commit)"' "$directory/first.json")
-"$(dirname "$0")/guides" "$directory" "$project"
-printf '\n%s\n\n' '## First rules'
+directory=$1 project=$2 commit=$3 preflight=$(dirname "$0")/../preflight
 
 # No setting of this machine names a command for the files of a stranger.
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
@@ -20,8 +16,5 @@ formats=([40]=sha1 [64]=sha256)
 git -c init.defaultBranch=main init --quiet --object-format="${formats[${#commit}]}" "$directory/files"
 git -C "$directory/files" -c credential.helper='!gh auth git-credential' fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$project.git" "$commit"
 git -C "$directory/files" checkout --quiet FETCH_HEAD
-if "$preflight/suggest" "$directory"; then
-  "$preflight/offer" "$directory" "$project"
-else
-  echo "\`$project\` has no rules for agents, and Donagent has none to suggest for a project of this kind. Write them as the [guide]($GITHUB_SERVER_URL/ciuzhienki/donagent/blob/main/docs/setup.md#1-write-the-policy) shows, keep them here as \`.github/donagent/$project.toml\`, and start the run again."
-fi
+"$preflight/suggest" "$directory"
+"$preflight/offer" "$directory" "$project"

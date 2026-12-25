@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/plan DIRECTORY
-# Plans a run in DIRECTORY/plan.json. PROJECT names the project. Without it, that is the one of the links in WORK, the parent of this repository if this one is a fork, or this repository. The run pushes nothing: if the policy of the project has "submit", a workflow there opens the pull request, and otherwise the contributor does with scripts/send. If PROJECT names a fork of the contributor instead, the run pushes a branch to it with a token. It reads the work and the policy from the project. The contributor can bring the policy for a project without one. WORK has the numbers of issues and pull requests, or links to them, the most wanted first. Without one, searches find what the contributor may do. The agent compute stands for no agent but for the job that MODEL names, and ANSWER for the branch of the fork with an answer from another machine. PROJECT, WORK, ANSWER, AGENT, PROVIDER, MODEL, EFFORT, TOKENS, DAILY_TOKENS, KEEP, and REHEARSE come from the environment, as people type them into a form. WORKFLOW_SHA is the commit of this workflow.
+# Plans a run in DIRECTORY/plan.json. PROJECT names the project. Without it, that is the one of the links in WORK, the parent of this repository if this one is a fork, or this repository. The run pushes nothing: if the policy of the project has "submit", a workflow there opens the pull request, and otherwise the contributor does with scripts/send. If PROJECT names a fork of the contributor instead, the run pushes a branch to it with a token. It reads the work and the policy from the project. The contributor can bring the policy for a project without one, and otherwise gets one that fits its files. WORK has the numbers of issues and pull requests, or links to them, the most wanted first. Without one, searches find what the contributor may do. The agent compute stands for no agent but for the job that MODEL names, and ANSWER for the branch of the fork with an answer from another machine. PROJECT, WORK, ANSWER, AGENT, PROVIDER, MODEL, EFFORT, TOKENS, DAILY_TOKENS, KEEP, and REHEARSE come from the environment, as people type them into a form. WORKFLOW_SHA is the commit of this workflow.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -82,9 +82,8 @@ if ! file "$project" "$reference" .github/donagent.toml >"$policy"; then
     :
   elif [[ $project == "$fork" ]] || ! file "$fork" "$branch" .github/donagent.toml >"$policy"; then
     ((! ${#closed[@]})) || stop "$project lets only its collaborators open pull requests"
-    # A later step suggests some.
-    jq --null-input --arg project "$project" --arg commit "$base" '{$project, $commit}' >"$directory/first.json"
-    stop "$project has no rules in .github/donagent.toml, and neither has $GITHUB_REPOSITORY for it, so see the summary of this run for some to start from"
+    "$(dirname "$0")/first" "$directory" "$project" "$base" >"$directory/first.md" ||
+      stop "$project has no rules for agents, so write some as in $GITHUB_SERVER_URL/ciuzhienki/donagent/blob/main/docs/setup.md#1-write-the-policy, and keep them in $GITHUB_REPOSITORY as .github/donagent/$project.toml"
   fi
 fi
 "$directory/bin/donagent" policy "$policy" >"$directory/policy.json"
@@ -125,6 +124,8 @@ else
     [[ $label ]] || stop "$project has no job $MODEL"
   fi
   offer="is:issue label:\"$label\""
+  # Projects without a policy have labels of their own.
+  [[ ${#guest[@]} == 0 || $label != donagent ]] || offer=is:issue
   searches=("is:pr author:$GITHUB_ACTOR" "is:pr author:app/github-actions head:donagent/$GITHUB_ACTOR_ID/" "$offer assignee:$GITHUB_ACTOR")
   if ((${#guest[@]})); then
     searches+=("is:issue author:$GITHUB_ACTOR")
@@ -172,9 +173,10 @@ fi
   --base "$base" --effort "$EFFORT" --tokens "$TOKENS" --daily-tokens "$DAILY_TOKENS" --keep "$KEEP" \
   --artifacts "$directory/artifacts.txt" --day "$(date --utc +%Y%m%d)" --attempt "$GITHUB_RUN_ATTEMPT" --output "$directory" "${options[@]}"
 
-# Such a project never said that it wants agents, so whoever approves the run first reads what it says about them.
+# Such a project never said that it wants agents, so whoever approves the run first reads what it says about them, and then the rules, if nobody has seen them before.
 if ((${#guest[@]})); then
   summary=$(<"$directory/summary.md")
   "$(dirname "$0")/guides" "$directory" "$project" >"$directory/summary.md"
+  [[ ! -e $directory/first.md ]] || printf '\n%s\n' "$(<"$directory/first.md")" >>"$directory/summary.md"
   printf '\n%s\n' "$summary" >>"$directory/summary.md"
 fi
