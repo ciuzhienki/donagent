@@ -1,10 +1,10 @@
-//! The most input tokens that a request can have, since only its reply tells how many it had. A token of text is at least one byte, but mostly about four, so the size alone would stop a run long before its limit. An agent repeats what it sent before, and the replies to that told the real number.
+//! The most input tokens that a request can have, since only its reply tells how many it had. A token of text is at least one byte, but mostly about four, so the size alone would stop a run long before its limit. An agent mostly sends its last request again with more at the end, and the reply to that one told its real number.
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::VecDeque,
     hash::{BuildHasher as _, RandomState},
 };
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::provider::Wire;
 
@@ -12,21 +12,27 @@ use crate::provider::Wire;
 const OVERHEAD: u64 = 1024;
 /// How many requests to compare the next one with, as an agent can have more than one conversation at a time.
 const KEPT: usize = 4;
+/// The bytes between two parts, and the tokens that providers put there.
+const JOINT: u64 = 32;
 /// The most bytes of a mark for the cache.
 const MARK: usize = 100;
 
-/// A part of a request, such as a block of a message, that later requests repeat as a whole.
+/// A block of the system prompt, or an item of the conversation.
+#[derive(Eq, PartialEq)]
 struct Part {
+    hash: u64,
     size: u64,
-    times: u64,
 }
 
 /// What a request consists of.
 pub struct Request {
-    model: String,
     size: u64,
-    /// The parts by their hash, unless the provider may count one of them in this request and not in another.
-    parts: Option<HashMap<u64, Part>>,
+    /// The hash of all else, such as the model and the tools. With one setting, a provider can leave out what it counts with another.
+    settings: u64,
+    system: Vec<Part>,
+    talk: Vec<Part>,
+    /// Whether a later request that only adds to this one can cost no more than this one and what it adds.
+    steady: bool,
 }
 
 /// The last requests, with the input tokens that the provider counted for each. An agent cannot know the keys of the hashes, and so cannot make two parts look the same.
@@ -37,45 +43,44 @@ pub struct History {
 }
 
 impl History {
-    pub fn read(&self, wire: Wire, model: &str, body: &Map<String, Value>) -> Request {
-        let mut parts = steady(wire, body).then(HashMap::new);
-        if let Some(parts) = &mut parts {
-            for (place, value) in body {
-                match value {
-                    Value::Array(items) => {
-                        for item in items {
-                            self.split(parts, place, item);
-                        }
-                    }
-                    item => self.split(parts, place, item),
-                }
-            }
-        }
-        Request {
-            model: model.to_owned(),
-            size: size(body),
-            parts,
-        }
-    }
-
-    /// Adds the blocks of a message one by one, and any other item as a whole. A block only counts as the same with the same role.
-    fn split(&self, parts: &mut HashMap<u64, Part>, place: &str, item: &Value) {
-        let mut add = |head: &str, value: &Value| {
-            let hash = self.keys.hash_one((place, head, unmarked(value)));
-            let size = size(value);
-            let new = Part { size, times: 0 };
-            parts.entry(hash).or_insert(new).times += 1;
+    /// Reads a request to a route, which stands for all that the provider gets besides the body.
+    pub fn read(&self, wire: Wire, route: &str, body: &Map<String, Value>) -> Request {
+        let (system, talk) = match wire {
+            Wire::Gemini => ("systemInstruction", "contents"),
+            Wire::Messages => ("system", "messages"),
+            Wire::Responses => ("instructions", "input"),
         };
-        let mut head = item.clone();
-        let blocks = head.as_object_mut().and_then(|item| {
-            let name = ["content", "parts"]
-                .into_iter()
-                .find(|name| item.get(*name).is_some_and(Value::is_array))?;
-            item.remove(name)
-        });
-        add("", &head);
-        for block in blocks.iter().filter_map(Value::as_array).flatten() {
-            add(&head.to_string(), block);
+        let part = |item: &Value| {
+            let text = plain(item);
+            Part {
+                hash: self.keys.hash_one(&text),
+                size: text.len() as u64 + JOINT,
+            }
+        };
+        let parts = |place: &str| match body.get(place) {
+            Some(Value::Array(items)) => items.iter().map(part).collect(),
+            Some(item) => vec![part(item)],
+            None => Vec::new(),
+        };
+        let settings = body
+            .iter()
+            .filter(|(place, _)| ![system, talk].contains(&place.as_str()));
+        let settings: Vec<_> = settings
+            .map(|(place, value)| {
+                let mut value = value.clone();
+                // Codex writes these in another order each time.
+                if place == "client_metadata" {
+                    value.sort_all_objects();
+                }
+                (place, value.to_string())
+            })
+            .collect();
+        Request {
+            size: json!(body).to_string().len() as u64,
+            settings: self.keys.hash_one((route, settings)),
+            system: parts(system),
+            talk: parts(talk),
+            steady: steady(wire, body) && body.get(talk).is_some_and(asks),
         }
     }
 
@@ -83,7 +88,6 @@ impl History {
     pub fn most(&self, request: &Request) -> u64 {
         self.last
             .iter()
-            .filter(|(before, _)| before.model == request.model)
             .filter_map(|(before, tokens)| Some(tokens.saturating_add(request.beyond(before)?)))
             .fold(request.size, u64::min)
             .saturating_add(OVERHEAD)
@@ -91,7 +95,7 @@ impl History {
 
     /// Remembers what the provider counted. Some count nothing, which says nothing.
     pub fn learn(&mut self, request: Request, tokens: u64) {
-        if tokens > 0 && request.parts.is_some() {
+        if tokens > 0 && request.steady {
             self.last.push_front((request, tokens));
             self.last.truncate(KEPT);
         }
@@ -99,35 +103,62 @@ impl History {
 }
 
 impl Request {
-    /// The bytes of what an earlier request did not have.
+    /// The bytes that this request has besides an earlier one, if it only adds to the end of that conversation.
     fn beyond(&self, before: &Self) -> Option<u64> {
-        let (now, before) = (self.parts.as_ref()?, before.parts.as_ref()?);
-        let new = now.iter().map(|(hash, part)| {
-            let known = before.get(hash).map_or(0, |part| part.times);
-            part.size * part.times.saturating_sub(known)
-        });
-        Some(new.sum())
+        let new = self.talk.strip_prefix(before.talk.as_slice())?;
+        // A line of the system prompt can change each time.
+        let system = self.system.iter().enumerate();
+        let system = system.filter(|(place, part)| before.system.get(*place) != Some(part));
+        let parts = new.iter().chain(system.map(|(_, part)| part));
+        (self.settings == before.settings).then(|| parts.map(|part| part.size).sum())
     }
 }
 
-/// The bytes of a value in JSON, with the comma or the name in front of it.
-fn size(value: &impl serde::Serialize) -> u64 {
-    serde_json::to_string(value).map_or(u64::MAX, |text| text.len() as u64 + 32)
-}
-
-/// The text of a block without its mark for the cache, which is no text for the model, and which agents move from request to request.
-fn unmarked(block: &Value) -> String {
-    let marked = block
-        .get("cache_control")
-        .is_some_and(|mark| mark.to_string().len() <= MARK);
-    let mut block = block.clone();
-    if marked && let Some(block) = block.as_object_mut() {
-        block.remove("cache_control");
+/// An item without the marks for the cache, which are no text for the model. Agents move them from request to request, and a message that is only a text becomes a list of blocks to have one.
+fn plain(item: &Value) -> String {
+    let unmark = |block: &mut Value| {
+        if let Some(block) = block.as_object_mut()
+            && let Some(mark) = block.get("cache_control")
+            && mark.to_string().len() <= MARK
+        {
+            block.remove("cache_control");
+        }
+    };
+    let mut item = item.clone();
+    unmark(&mut item);
+    if let Some(content) = item.get_mut("content") {
+        if content.is_string() {
+            *content = json!([{"type": "text", "text": content.take()}]);
+        }
+        content
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .for_each(unmark);
     }
-    block.to_string()
+    item.to_string()
 }
 
-/// Whether a provider counts what is in a request the same way each time. Anthropic does not if it leaves out results of tools, or shows a tool only once the agent has found it. With OpenAI, a tool that was found is there once more.
+/// Whether a conversation ends with words for the model. Its own thoughts may only count once something follows them.
+fn asks(talk: &Value) -> bool {
+    let last = talk.as_array().and_then(|items| items.last());
+    last.is_some_and(|item| {
+        let word = |key| item.get(key).and_then(Value::as_str);
+        let kind = word("type").unwrap_or("message");
+        // To `agy`, the results of tools are words of the model too.
+        let results = item
+            .get("parts")
+            .and_then(Value::as_array)
+            .is_some_and(|parts| {
+                let mut parts = parts.iter();
+                parts.all(|part| part.get("functionResponse").is_some())
+            });
+        (kind == "message" || kind.ends_with("_output"))
+            && (results || !matches!(word("role"), Some("assistant" | "model")))
+    })
+}
+
+/// Whether a provider goes on to count what it counted before. Anthropic can leave out results of tools, and shows some tools only once the agent has found them. With OpenAI, a tool that was found is there once more.
 fn steady(wire: Wire, body: &Map<String, Value>) -> bool {
     let each = |value: Option<&Value>, test: fn(&Value) -> bool| {
         value
@@ -147,159 +178,4 @@ fn steady(wire: Wire, body: &Map<String, Value>) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    fn read(history: &History, wire: Wire, body: &Value) -> Request {
-        history.read(wire, "m", body.as_object().unwrap())
-    }
-
-    /// The most tokens of a request after another one for which the provider counted ten.
-    fn after(wire: Wire, first: &Value, second: &Value) -> u64 {
-        let mut history = History::default();
-        let request = read(&history, wire, first);
-        history.learn(request, 10);
-        history.most(&read(&history, wire, second)) - OVERHEAD
-    }
-
-    #[test]
-    fn what_was_there_before_costs_what_it_did() {
-        let text = "x".repeat(5000);
-        for (wire, first, second) in [
-            (
-                Wire::Messages,
-                json!({
-                    "system": [{"type": "text", "text": text}], "tools": [{"name": "Bash", "description": text}],
-                    "context_management": {"edits": [{"type": "clear_thinking_20251015", "keep": "all"}]},
-                    "messages": [{"role": "user", "content": [
-                        {"type": "text", "text": text},
-                        {"type": "text", "text": text, "cache_control": {"type": "ephemeral"}},
-                    ]}],
-                }),
-                json!({
-                    "system": [{"type": "text", "text": text}], "tools": [{"name": "Bash", "description": text}],
-                    "context_management": {"edits": [{"type": "clear_thinking_20251015", "keep": "all"}]},
-                    "messages": [
-                        {"role": "user", "content": [{"type": "text", "text": text}, {"type": "text", "text": text}]},
-                        {"role": "assistant", "content": [{"type": "tool_use", "id": "1", "name": "Bash", "input": {}}]},
-                        {"role": "user", "content": [
-                            {"type": "tool_result", "tool_use_id": "1", "content": "ok", "cache_control": {"type": "ephemeral"}},
-                        ]},
-                    ],
-                }),
-            ),
-            (
-                Wire::Responses,
-                json!({
-                    "instructions": text, "tools": [{"type": "function", "name": "wait", "defer_loading": true}],
-                    "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}],
-                }),
-                json!({
-                    "instructions": text, "tools": [{"type": "function", "name": "wait", "defer_loading": true}],
-                    "input": [
-                        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]},
-                        {"type": "function_call", "call_id": "1", "name": "wait", "arguments": "{}"},
-                        {"type": "function_call_output", "call_id": "1", "output": "ok"},
-                    ],
-                }),
-            ),
-            (
-                Wire::Gemini,
-                json!({
-                    "systemInstruction": {"parts": [{"text": text}]},
-                    "contents": [{"role": "user", "parts": [{"text": text}]}],
-                }),
-                json!({
-                    "systemInstruction": {"parts": [{"text": text}]},
-                    "contents": [
-                        {"role": "user", "parts": [{"text": text}]},
-                        {"role": "model", "parts": [{"functionCall": {"name": "wait"}}]},
-                        {"role": "user", "parts": [{"functionResponse": {"name": "wait", "response": {}}}]},
-                    ],
-                }),
-            ),
-        ] {
-            assert_eq!(after(wire, &first, &first), 10);
-            let most = after(wire, &first, &second);
-            assert!((100..700).contains(&most), "{wire:?} {most}");
-            // Without anything to compare it with, only the size is sure.
-            let history = History::default();
-            assert!(history.most(&read(&history, wire, &second)) > 10_000);
-        }
-    }
-
-    #[test]
-    fn what_could_count_for_more_counts_with_its_size() {
-        let text = "x".repeat(5000);
-        let block =
-            |kind: &str| json!([{"role": "user", "content": [{"type": kind, "text": text}]}]);
-        let messages = block("text");
-        let first = json!({"messages": messages});
-        for (what, second) in [
-            (
-                "another role",
-                json!({"messages": [{"role": "assistant", "content": [{"type": "text", "text": text}]}]}),
-            ),
-            ("another type", json!({"messages": block("thinking")})),
-            (
-                "another place",
-                json!({"system": [{"type": "text", "text": text}]}),
-            ),
-            (
-                "a mark that is none",
-                json!({"messages": [{"role": "user", "content": [{"type": "text", "text": "", "cache_control": text}]}]}),
-            ),
-        ] {
-            assert!(after(Wire::Messages, &first, &second) > 5000, "{what}");
-        }
-        let twice = json!({"messages": [messages[0], messages[0]]});
-        let most = after(Wire::Messages, &first, &twice);
-        assert!((5000..6000).contains(&most), "{most}");
-
-        // Anthropic may have left a part of these out the first time.
-        for field in [
-            json!({"context_management": {"edits": [{"type": "clear_tool_uses_20250919"}]}}),
-            json!({"tools": [{"name": "Bash"}, {"name": "Read", "defer_loading": true}]}),
-        ] {
-            let mut body = first.clone();
-            body.as_object_mut()
-                .unwrap()
-                .extend(field.as_object().unwrap().clone());
-            assert!(after(Wire::Messages, &body, &body) > 5000, "{field}");
-        }
-    }
-
-    #[test]
-    fn only_the_last_requests_of_the_same_model_count() {
-        let mut history = History::default();
-        let body =
-            |text: &str| json!({"input": [{"type": "message", "content": text.repeat(5000)}]});
-        let most = |history: &History, model: &str, body: &Value| {
-            history.most(&history.read(Wire::Responses, model, body.as_object().unwrap()))
-                - OVERHEAD
-        };
-        let texts = ["a", "b", "c", "d", "e"].map(body);
-        for (text, tokens) in texts.iter().zip([1000, 0, 30, 40, 50]) {
-            let request = read(&history, Wire::Responses, text);
-            history.learn(request, tokens);
-        }
-        let [a, b, c, _, e] = &texts;
-        assert_eq!(most(&history, "m", a), 1000);
-        // A provider that counts nothing does not make a request free.
-        assert!(most(&history, "m", b) > 5000 && most(&history, "other", c) > 5000);
-        assert_eq!((most(&history, "m", c), most(&history, "m", e)), (30, 50));
-        let request = read(&history, Wire::Responses, b);
-        history.learn(request, 20);
-        assert!(most(&history, "m", a) > 5000);
-
-        // A short request after a long one costs no more than its size.
-        let short = json!({"input": "hello"});
-        assert!(
-            most(&history, "m", &short) < 60,
-            "{}",
-            most(&history, "m", &short)
-        );
-    }
-}
+mod tests;

@@ -347,6 +347,10 @@ async fn what_an_agent_repeats_does_not_count_for_more_than_before() {
         assert_eq!(setup.send(PATH, &body).await.status(), 200, "{letter}");
     }
     assert!(body.to_string().len() > 9000);
+    // With another header, the provider could count what it left out before.
+    let other = setup.client.post(format!("http://localhost{PATH}"));
+    let other = other.header("anthropic-beta", "x").body(body.to_string());
+    assert_eq!(other.send().await.unwrap().status(), 403);
     // Nobody knows how much something new counts for.
     body["system"] = json!("e".repeat(9000));
     assert_eq!(setup.send(PATH, &body).await.status(), 403);

@@ -246,7 +246,9 @@ impl Proxy {
             }
             let turn = self.turns.clone().acquire_owned().await;
             let turn = turn.map_err(|_| "the proxy stops")?;
-            let request = self.history().read(route.wire, &model, &body);
+            let headers = FORWARDED.map(|name| parts.headers.get(name));
+            let target = format!("{model} {} {headers:?}", route.target);
+            let request = self.history().read(route.wire, &target, &body);
             let input = self.history().most(&request).saturating_add(images);
             let hold = self.ledger().reserve(input, wanted)?;
             provider::cap(route.wire, &mut body, hold.output);
