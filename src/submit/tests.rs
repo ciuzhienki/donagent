@@ -184,7 +184,6 @@ fn work_that_does_not_fit_is_refused() {
     };
     change("/run/actor_id", json!(4)).refuses("another run or person");
     change("/tests/passed", json!(false)).refuses("the tests failed");
-    change("/task/sha256", json!("other")).refuses("has changed since the run");
     change("/task/number", json!(8)).refuses("write the comment there");
     change("/change/tree", json!("t")).refuses("another change");
     change("/change/patch", json!("../p")).refuses("names no commit");
@@ -211,6 +210,27 @@ fn work_that_does_not_fit_is_refused() {
         {"number": 9, "state": "OPEN", "author": robot(), "headRefName": "donagent/3/issue-7-1", "isCrossRepository": false},
     ]);
     case.refuses("your pull request 9 is open");
+}
+
+#[test]
+fn a_new_text_of_the_issue_does_not_waste_the_run() {
+    let note = "The issue has changed since the run";
+    let mut case = Case::new();
+    assert!(!case.submit().unwrap().1.contains(note));
+    case.work["bodyText"] = json!("The parser fails on an empty line.");
+    let (submission, body) = case.submit().unwrap();
+    assert!(body.contains(note), "{body}");
+    assert_eq!(submission["tree"], TREE);
+    // A maintainer has to offer the new text too.
+    case.work["lastEditedAt"] = json!("2026-01-01T13:00:00Z");
+    case.refuses("the label must be removed and added again");
+    case.work["timelineItems"]["nodes"][0]["createdAt"] = json!("2026-01-01T14:00:00Z");
+    assert!(case.submit().unwrap().1.contains(note));
+    // What a run on a pull request read is no issue.
+    let mut case = Case::new();
+    case.work = pull();
+    case.record["task"]["kind"] = json!("pull");
+    assert!(!case.submit().unwrap().1.contains(note));
 }
 
 #[test]

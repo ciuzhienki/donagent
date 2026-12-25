@@ -185,6 +185,8 @@ pub fn run(options: &Options) -> Result<()> {
 
     let (kind, number) = (work.kind, work.number);
     let work_name = format!("{} {number}", kind.words());
+    // A maintainer offered the new text too, and can tell best whether the change still fits it.
+    let changed = kind == Kind::Issue && work.sha256() != task.sha256;
     let (title, branch) = match work.head {
         Some((_, branch)) => (format!("Answer the feedback on {work_name}"), branch),
         None => (
@@ -194,8 +196,13 @@ pub fn run(options: &Options) -> Result<()> {
     };
     let answer = std::fs::read(&options.answer)?;
     let answer = harmless(&pack::answer(&String::from_utf8_lossy(&answer), &[]));
+    let changed = if changed {
+        "\n\nThe issue has changed since the run started, so check whether this still fits."
+    } else {
+        ""
+    };
     let mut body = format!(
-        "## Summary\n\n{answer}\n\n## Tests\n\n`{}` passed in [the run]({link}) of {what}.",
+        "## Summary\n\n{answer}{changed}\n\n## Tests\n\n`{}` passed in [the run]({link}) of {what}.",
         record.tests.command
     );
     if evidence == Evidence::Attested {

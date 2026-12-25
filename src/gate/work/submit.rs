@@ -93,12 +93,7 @@ impl Contributor {
                         .is_some_and(|claim| claim.holder != self.actor_id);
                     ensure!(!other, "your claim has ended, and someone else has one now");
                 }
-                let work = self.issue(issue, &policy.label, true)?;
-                ensure!(
-                    work.sha256() == task.sha256,
-                    "the issue has changed since the run"
-                );
-                Ok(work)
+                self.issue(issue, &policy.label, true)
             }
             Item::PullRequest(pull) => {
                 self.goes_on(pull, self.way)?;

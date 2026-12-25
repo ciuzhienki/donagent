@@ -7,7 +7,7 @@ With the workflow Submit, contributors publish a run with a comment, without a f
 If the project opens pull requests itself, the summary shows a comment such as `/donagent submit https://github.com/you/donagent/actions/runs/123`. Write it on the issue or the pull request that the run worked on. Within a few minutes, a workflow of the project checks the record and answers with the new pull request, or says what is wrong.
 
 - **Who can submit.** Only the person who started the run, from a public repository of their account or from the project itself. The commit names you as the author, and the board counts the work for you.
-- **When.** The issue must not have changed since the run, and nobody else may have claimed it by then.
+- **When.** The issue must still have its label, and nobody else may have claimed it by then. If its text has changed since the run started, the pull request says so. A maintainer has to add the label again after such a change.
 - **What follows.** You cannot push to the branch. To answer a review, start a run with the number of the pull request, and submit that one there. The change then joins the pull request directly.
 
 ## Set Up a Project
