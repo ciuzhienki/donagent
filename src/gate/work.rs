@@ -14,8 +14,9 @@ mod submit;
 
 use feedback::{Comment, Review, Thread};
 
-/// The most characters that an agent reads about its work.
+/// The most characters that an agent reads about a pull request, and about an issue that nobody wrote for it. Each request sends them again.
 const LONGEST: usize = 20_000;
+const LONGEST_ISSUE: usize = 8000;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -127,6 +128,7 @@ pub struct Issue {
     #[serde(rename = "closedByPullRequestsReferences")]
     solutions: Nodes<Solution>,
     timeline_items: Nodes<Event>,
+    comments: Nodes<Comment>,
 }
 
 #[derive(Deserialize)]
@@ -212,8 +214,8 @@ fn maintains(association: &str) -> bool {
 }
 
 /// Cuts a text that is too long for an agent.
-fn short(mut text: String) -> String {
-    if let Some((end, _)) = text.char_indices().nth(LONGEST) {
+fn short(mut text: String, longest: usize) -> String {
+    if let Some((end, _)) = text.char_indices().nth(longest) {
         text.truncate(end);
         text.push_str("\n\nThe rest is too long for this run.");
     }
@@ -332,10 +334,12 @@ impl Contributor {
             }
             self.first(&format!("issue-{}", issue.number), |_| false)?;
         }
-        // Nobody writes the issues of such a project for agents, or corrects them.
+        // Nobody writes the issues of such a project for agents, or adds to them what came up later.
         let readable = |text: &str| text::redact(&text::clean(text));
         let (title, text) = if self.guest {
-            (readable(&issue.title), short(readable(&issue.body)))
+            let said = issue.said(self.actor_id);
+            let text = short(readable(&issue.body), LONGEST_ISSUE);
+            (readable(&issue.title), text + &readable(&said))
         } else {
             (issue.title.clone(), issue.body.clone())
         };
@@ -379,7 +383,7 @@ impl Contributor {
             kind: Kind::Pull,
             number: pull.number,
             title: text::clean(&pull.title),
-            text: short(text),
+            text: short(text, LONGEST),
             head: Some((pull.head_ref_oid.clone(), pull.head_ref_name.clone())),
             simple: false,
             way,

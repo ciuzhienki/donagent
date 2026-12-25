@@ -29,6 +29,7 @@ fn issue() -> Value {
         "labels": {"nodes": [{"name": "donagent"}]}, "assignees": {"nodes": []},
         "closedByPullRequestsReferences": {"nodes": []},
         "timelineItems": {"nodes": [{"createdAt": "2026-01-01T12:00:00Z", "actor": someone("maintainer", 5), "label": {"name": "donagent"}}]},
+        "comments": {"nodes": []},
     })
 }
 

@@ -1,8 +1,11 @@
-//! Collects what a pull request still has to answer, and from whom an agent hears it.
+//! Collects what a pull request still has to answer, or what else there is to know about an issue, and from whom an agent hears it.
 use serde::Deserialize;
 
-use super::{Actor, Nodes, Pull, maintains};
+use super::{Actor, Issue, LONGEST, Nodes, Pull, maintains, short};
 use crate::text;
+
+/// The most characters that an agent reads from below an issue.
+pub const BELOW: usize = 4000;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +51,52 @@ pub struct Words {
     author: Option<Actor>,
     author_association: String,
     body_text: String,
+}
+
+impl Words {
+    /// Whether they say something to people. Programs answer to a word or two.
+    fn talk(&self) -> bool {
+        let text = self.body_text.trim();
+        let call = text.starts_with(['@', '/']) && text.split_whitespace().count() <= 2;
+        !call && !text.is_empty()
+    }
+
+    fn quote(&self, role: &str, longest: usize) -> String {
+        let login = self.author.as_ref().map_or("someone", |actor| &actor.login);
+        let text = short(text::clean(self.body_text.trim()), longest);
+        format!("{login}, {role}, wrote:\n\n{text}\n")
+    }
+}
+
+impl Issue {
+    /// What maintainers and the contributor wrote below the issue, or only the newest of it if that is long. The words of all others stay out, since nobody stands behind them.
+    pub fn said(&self, contributor: u64) -> String {
+        let mut left = BELOW;
+        let mut quotes = Vec::new();
+        for Comment { words, .. } in self.comments.nodes.iter().rev() {
+            let own = |actor: &Actor| actor.database_id == Some(contributor);
+            let role = if maintains(&words.author_association) {
+                "a maintainer"
+            } else if words.author.as_ref().is_some_and(own) {
+                "who started this run"
+            } else {
+                continue;
+            };
+            if words.talk() {
+                let quote = words.quote(role, BELOW / 2);
+                let Some(rest) = left.checked_sub(quote.chars().count()) else {
+                    break;
+                };
+                left = rest;
+                quotes.push(quote);
+            }
+        }
+        if quotes.is_empty() {
+            return String::new();
+        }
+        quotes.reverse();
+        format!("\n\n# Comments below the issue\n\n{}", quotes.join("\n"))
+    }
 }
 
 /// Something on a pull request that needs an answer. Not all of it is reason enough for a run that nobody asked for.
@@ -98,15 +147,7 @@ impl Pull {
     }
 
     fn quote(&self, words: &Words) -> String {
-        let login = words
-            .author
-            .as_ref()
-            .map_or("someone", |actor| &actor.login);
-        let role = self.role(words).unwrap_or("someone else");
-        format!(
-            "{login}, {role}, wrote:\n\n{}\n",
-            text::clean(words.body_text.trim())
-        )
+        words.quote(self.role(words).unwrap_or("someone else"), LONGEST)
     }
 
     /// Collects the open threads, and what came after the last commit. GitHub shows some maintainers as strangers, whose words count once the author answers.
@@ -143,10 +184,8 @@ impl Pull {
             ("## Comment", &comment.words, asks)
         });
         for (heading, words, asks) in reviews.chain(comments) {
-            // Programs write their reports here, and others call them with a word or two.
-            let text = words.body_text.trim();
-            let call = text.starts_with(['@', '/']) && text.split_whitespace().count() <= 2;
-            if self.person(words) && !call && !text.is_empty() {
+            // Programs write their reports here too.
+            if self.person(words) && words.talk() {
                 remarks.push(Remark {
                     text: format!("{heading}\n\n{}", self.quote(words)),
                     asks,

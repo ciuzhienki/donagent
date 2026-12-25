@@ -106,11 +106,11 @@ if ((hours && ! ${#guest[@]})) && [[ $REHEARSE != true && $AGENT != compute ]]; 
   claimed=(--claims "$directory/claims.json" --now "$now")
 fi
 
-# The issues and pull requests to choose from. GitHub answers with an error and with null if a number does not exist.
+# The issues and pull requests to choose from. GitHub answers with an error and with null if a number does not exist, and takes too long for many comments of many issues.
 ask() { gh api graphql -F "query=@$queries/work.graphql" "$@"; }
 named() {
   for number in "$@"; do
-    { ask -f operationName=Named -f "owner=${project%/*}" -f "name=${project#*/}" -F "number=$number" || true; } |
+    { ask -f operationName=Named -f "owner=${project%/*}" -f "name=${project#*/}" -F "number=$number" -F "talk=$((${#guest[@]} * 50))" || true; } |
       jq 'if .data.repository then [.data.repository.issueOrPullRequest] else error("GitHub did not answer") end'
   done
 }
@@ -139,7 +139,7 @@ else
     [[ -z $simple ]] || searches+=("$offer label:\"$simple\" no:assignee -linked:pr")
   fi
   for search in "${searches[@]}"; do
-    ask -f operationName=Found -f "search=$open $search" | jq .data.search.nodes
+    ask -f operationName=Found -f "search=$open $search" -F "talk=$((${#guest[@]} * 20))" | jq .data.search.nodes
   done
 fi | jq --slurp 'add // []' >"$directory/work.json"
 waiting=$("$(dirname "$0")/../waiting" "$project" "$GITHUB_ACTOR" "$GITHUB_ACTOR_ID")

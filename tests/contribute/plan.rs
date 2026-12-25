@@ -52,6 +52,7 @@ fn a_project_without_rules_gets_some_for_the_run() {
         format!(
             "*'repos/other/project/commits/main'*) echo {commit} ;;\n\
              *'api repos/you/runs --jq def'*) echo you/runs 2 all main you/runs 2 all ;;\n\
+             *'operationName=Named'*' talk=50'*) cat named.json ;;\n\
              *guides.graphql*) echo '{{\"data\": {{\"repository\": {{}}}}}}' ;;\n{usual}"
         )
     };
@@ -131,7 +132,7 @@ impl Sample {
              *'repos/other/project/commits/main'*) echo {newest} ;;\n\
              *'repos/other/project/compare/main...you:project:main'*) echo {shared} ;;\n\
              *'repos/other/project/contents/.github/donagent.toml?ref='*) [ ! -e donagent.toml ] && echo 'HTTP 404' >&2 && exit 1; cat donagent.toml ;;\n\
-             *'operationName=Named'*) cat named.json ;;\n\
+             *'operationName=Named'*' talk=0'*) cat named.json ;;\n\
              *'operationName=Waiting'*|*matching-refs*|*'actions/runs?event='*) ;;\n"
         );
         let work = "7";
@@ -332,6 +333,7 @@ fn whoever_brings_the_rules_reads_first_what_the_project_says_about_ai() {
     std::fs::rename(home.join("donagent.toml"), home.join("rules.toml")).unwrap();
     sample.cases = format!(
         "*'repos/you/runs/contents/.github/donagent/other/project.toml?ref='*) cat rules.toml ;;\n\
+         *'operationName=Named'*' talk=50'*) cat named.json ;;\n\
          *guides.graphql*' owner=other '*' name=project'*) cat guides.json ;;\n{}",
         sample.cases
     );

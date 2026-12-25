@@ -25,6 +25,7 @@ fn issue(number: u64) -> Value {
         "author": person("reporter", 4), "authorAssociation": "NONE", "lastEditedAt": "2026-01-01T11:00:00Z",
         "labels": {"nodes": [{"name": "bug"}, {"name": "donagent"}]},
         "assignees": {"nodes": []}, "closedByPullRequestsReferences": {"nodes": []},
+        "comments": {"nodes": []},
         "timelineItems": {"nodes": [
             {"createdAt": "2026-01-01T10:00:00Z", "actor": person("reporter", 4)},
             {"createdAt": "2026-01-01T11:30:00Z", "actor": person("triager", 6), "label": {"name": "bug"}},

@@ -24,7 +24,7 @@ You do this once for all public projects, in a small public repository for your 
 | OpenAI | `openai` | `DONAGENT_OPENAI_KEY` | A monthly limit for a separate project or key |
 | OpenRouter | `openrouter` | `DONAGENT_OPENROUTER_KEY` | A limit, a reset period, and an expiry date for each key |
 
-Each run waits for your approval before it can use the key, and stops if the environment has no reviewer or if a key is outside of it. Google may use what goes through the free tier of Gemini to improve its products. With a Pro plan of Claude or higher, you can [use your subscription](claude-subscription.md) instead of an API key.
+Each run waits for your approval before it can use the key. Google may use what goes through the free tier of Gemini to improve its products. With a Pro plan of Claude or higher, you can [use your subscription](claude-subscription.md) instead of an API key.
 
 ### Get a Newer Version
 
@@ -92,7 +92,7 @@ Publish the change as before, which adds it to the pull request, and resolve the
 
 ## Help a Project without a Policy
 
-A project needs no file. Start a run with the link of an issue there that you opened, or that has a label such as `help wanted` or `good first issue`. The plan then shows rules that fit the files of the project, what its guides say about AI, and the text for the agent, which no maintainer has checked. Respect the guides, since such a project has not said that it welcomes agents. The run tries the tests before the agent starts, so rules that do not work cost no tokens.
+A project needs no file. Start a run with the link of an issue there that you opened, or that has a label such as `help wanted` or `good first issue`. The plan then shows rules that fit the files of the project, what its guides say about AI, and the text for the agent, with what maintainers and you wrote below the issue. No maintainer has checked that text for agents, so read it. Respect the guides, since such a project has not said that it welcomes agents. The run tries the tests before the agent starts, so rules that do not work cost no tokens.
 
 If the rules do not fit, follow the link below them. It keeps them in your repository for runs, as `.github/donagent/<owner>/<name>.toml`, and never in a pull request. Change them there, and start a new run. A `label` of your own then replaces the usual ones.
 
@@ -102,7 +102,7 @@ Once the project adds a policy, only that one counts.
 
 ## Where Your Secrets Go
 
-Only the proxy in your run gets the key. It connects to the official address of the provider alone, only lets requests through that generate or count tokens, and refuses what could leak content or raise the price, such as web searches, remote files, and priority service. The container of the agent has no network and only sees a placeholder.
+Only the proxy in your run gets the key. It connects to the official address of the provider alone, and refuses what could leak content or raise the price, such as web searches and priority service. The container of the agent has no network and only sees a placeholder.
 
 At the end, the run looks for the key in everything that it is about to publish. If it finds it, it publishes nothing and asks you to revoke it. The [security notes](security.md#automatic-checks-for-leaks) list all checks.
 

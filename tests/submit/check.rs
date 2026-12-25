@@ -50,6 +50,7 @@ fn a_run_needs_its_own_record_and_its_own_change() {
         "author": person("reporter", 4), "authorAssociation": "NONE", "labels": {"nodes": [{"name": "donagent"}]},
         "assignees": none, "closedByPullRequestsReferences": none,
         "timelineItems": {"nodes": [{"createdAt": "2026-01-01T12:00:00Z", "actor": person("maintainer", 5), "label": {"name": "donagent"}}]},
+        "comments": {"nodes": []},
     }}}});
     write("named.json", &issue.to_string());
     let jobs = json!({"total_count": 1, "jobs": [{"conclusion": "success", "runner_id": 1, "runner_group_id": 0}]});
