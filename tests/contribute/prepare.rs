@@ -50,9 +50,16 @@ fn a_setup_leaves_nothing_that_could_do_harm() {
     }
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
-    let (code, printed) = prepare(home, "echo All good; touch cache");
+    let (code, printed) = prepare(home, "echo All good; git ls-files >cache");
     assert_eq!((code, printed.as_str()), (Some(0), "| All good\n"));
-    assert!(home.join("run/base.git/HEAD").exists() && !home.join("run/files/.git").exists());
+    // Builds that ask Git get an answer, but from a repository of their own.
+    let listed = std::fs::read_to_string(home.join("run/files/cache")).unwrap();
+    assert_eq!(listed, ".gitignore\n.gitmodules\n");
+    let commit = |name: &str| git(&home.join("run").join(name), &["log", "--format=%s"]);
+    assert_eq!(
+        (commit("base.git"), commit("files")),
+        ("x".into(), "Start".into())
+    );
 
     // No line of its output is a command for GitHub Actions.
     let loud =
@@ -89,6 +96,39 @@ fn a_setup_leaves_nothing_that_could_do_harm() {
     );
     let (code, printed) = prepare(home, &hostile);
     assert!(code == Some(0) && !trap.exists(), "{printed}");
+}
+
+#[test]
+fn tests_see_the_change_as_a_commit() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let plan = json!({"policy": {
+        "environment": {"image": "a", "test": "make test", "variables": {}},
+        "limits": {"minutes": 1},
+    }});
+    write(&home.join("run/plan.json"), &plan.to_string());
+    write(&home.join("run/files/new.txt"), "a change\n");
+    // What a setup may have left there names a command, which must not run on this machine.
+    let trap = home.join("trap");
+    let command = format!("touch {}", trap.display());
+    write(
+        &home.join("run/files/.git/config"),
+        &format!("[core]\n\tfsmonitor = \"{command}\"\n"),
+    );
+    program(
+        &home.join("run/files/.git/hooks/post-commit"),
+        &format!("#!/bin/sh\n{command}\n"),
+    );
+    let text = "#!/bin/sh\n[ \"$1\" = run ] || exit 0\ncd run/files && git ls-files && git status --porcelain && git diff --exit-code\n";
+    program(&home.join("docker"), text);
+    let output = script(home, "contribute/test", &["run"], "", &[]);
+    let printed = [output.stdout, output.stderr].concat();
+    let printed = String::from_utf8(printed).unwrap();
+    assert_eq!(printed, "passed=true\ntest.log:\n| new.txt\n\n");
+    assert!(!trap.exists());
 }
 
 #[test]

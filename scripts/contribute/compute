@@ -13,6 +13,7 @@ plan() { jq -r "$1" "$directory/plan.json"; }
 job=$(plan .job) branch=$(plan '.answer // empty')
 
 if [[ -z $branch ]]; then
+  "$here/repository" "$directory"
   code=0 start=$SECONDS
   "$here/container" "$directory" none -- bash -c "$(plan .run)" >"$directory/compute.log" 2>&1 || code=$?
   seconds=$((SECONDS - start))

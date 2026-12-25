@@ -19,6 +19,11 @@ free() {
   [[ -z $sprung ]] || fail "$1 ran a command on the machine: $sprung"
 }
 free 'the setup'
+# The job for tests makes a repository in the place of such a trap too.
+mkdir "$directory/again"
+cp --archive "$files" "$directory/home" "$directory/plan.json" "$directory/again"
+"$(dirname "$0")/../../scripts/contribute/test" "$directory/again" >/dev/null
+free 'the setup of a test'
 cat "$files/report.txt"
 ! grep LEAK "$files/report.txt" || fail 'the container leaks'
 [[ $(grep -c '^held' "$files/report.txt") == $(grep -c "^attempt '" "$(dirname "$0")/hostile") ]] || fail 'an attempt did not run'
