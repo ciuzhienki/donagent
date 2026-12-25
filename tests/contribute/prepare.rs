@@ -132,17 +132,20 @@ fn tests_see_the_change_as_a_commit() {
 }
 
 #[test]
-fn rules_that_a_contributor_brings_have_to_work_first() {
+fn tests_that_fail_anyway_stop_a_run_before_it_costs_tokens() {
     if !ready() {
         return;
     }
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
-    let plan = json!({"repository": {"name": "other/project"}, "policy": {
-        "environment": {"image": "a", "test": "make test", "variables": {}},
-        "limits": {"minutes": 1},
-    }});
-    write(&home.join("run/plan.json"), &plan.to_string());
+    let plan = |guest: bool, minutes: u64| {
+        let plan = json!({"repository": {"name": "other/project"}, "guest": guest, "policy": {
+            "environment": {"image": "a", "test": "make test", "variables": {}},
+            "limits": {"minutes": minutes},
+        }});
+        write(&home.join("run/plan.json"), &plan.to_string());
+    };
+    plan(false, 100);
     write(&home.join("run/files/a.txt"), "one\n");
     // The tests leave files, which the agent must not find.
     let tests = |command: &str| {
@@ -157,14 +160,29 @@ fn rules_that_a_contributor_brings_have_to_work_first() {
     let modules = home.join("run/home/modules");
     write(&modules.join("tool"), "x");
     std::fs::set_permissions(&modules, std::fs::Permissions::from_mode(0o555)).unwrap();
-    for (code, passes) in [(0, true), (1, false)] {
+    for (code, guest, says) in [
+        (0, false, ""),
+        (1, false, "Tell the maintainers"),
+        (1, true, "Change the rules"),
+    ] {
+        plan(guest, 100);
+        let passes = code == 0;
+        if home.join("run/try").exists() {
+            let locked = home.join("run/try/home/modules");
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::remove_dir_all(home.join("run/try")).unwrap();
+        }
         tests(&format!("cp home/modules/tool files/a.txt && exit {code}"));
         let output = script(home, "contribute/try", &["run"], "", &[]);
         assert_eq!(output.status.success(), passes, "{output:?}");
         let printed = String::from_utf8(output.stdout).unwrap();
         assert_eq!(
-            printed.contains("::error::The tests of other/project fail"),
+            printed.starts_with("::error::The tests of other/project fail"),
             !passes
+        );
+        assert!(
+            printed.contains(says) && printed.lines().count() <= 1,
+            "{printed}"
         );
         let text = std::fs::read_to_string(home.join("run/files/a.txt")).unwrap();
         assert_eq!(text, "one\n");
@@ -173,4 +191,8 @@ fn rules_that_a_contributor_brings_have_to_work_first() {
     for name in ["run/home/modules", "run/try/home/modules"] {
         std::fs::set_permissions(home.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
     }
+    // GitHub would end the job before a slow project is done with both.
+    plan(false, 101);
+    let output = script(home, "contribute/try", &["run"], "", &[]);
+    assert!(output.status.success(), "{output:?}");
 }

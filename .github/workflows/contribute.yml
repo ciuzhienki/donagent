@@ -205,8 +205,9 @@ jobs:
           persist-credentials: false
       - name: Run the setup, with network access
         run: tool/scripts/contribute/prepare run
-      - name: Try the rules that the contributor brought
-        if: needs.plan.outputs.provider && fromJSON(needs.plan.outputs.plan).guest
+      # An agent can hardly make other tests pass than those for its task, so this saves the tokens. A pull request may need its tests repaired, and so may an issue, for which a second attempt goes on.
+      - name: Run the tests before an agent changes anything
+        if: needs.plan.outputs.provider && fromJSON(needs.plan.outputs.plan).task.kind == 'issue' && github.run_attempt == 1
         run: tool/scripts/contribute/try run
       - name: Get the agent
         if: needs.plan.outputs.provider

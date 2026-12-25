@@ -33,12 +33,12 @@ Your workflow names Donagent by a full commit, so nothing changes without you. E
 ## Start a Run
 
 1. In your repository for runs, open Actions, choose Donagent, and select Run workflow. Under `project`, enter the project as `owner/name`. Then choose the agent, the model, and the limits.
-2. The first job shows the plan in its summary. Read it, then approve the environment `donagent`. Only then does the agent start, from the newest commit of the project.
+2. The first job shows the plan in its summary. Read it, then approve the environment `donagent`. The agent starts from the newest commit of the project, but only if the tests pass there.
 3. If the tests pass, the summary shows the change. Read it, since you answer for it, and then [publish it](#publish-the-change).
 
 Only one run works at a time, and only the newest one waits behind it.
 
-`tokens` limits this run, and `daily-tokens` all runs of the day. Input, output, and cached tokens count, and every request repeats what came before, so even a small change can take several hundred thousand. A run stops before a request that could pass its limit, and unfinished work is lost. The agent sees what is left.
+`tokens` limits this run, and `daily-tokens` all runs of the day. Input, output, and cached tokens count, and every request repeats what came before, so even a small change can take several hundred thousand. A run stops before a request that could pass its limit, and unfinished work is lost.
 
 If a job fails after the agent has finished, and the change is not the reason, run that job again within a week, which costs no tokens. Otherwise start a new run.
 
