@@ -23,6 +23,17 @@ show() {
 
 $(head -c 500000 "$directory/change.patch" | tr -d '\r' | sed 's/^/    /')"
 }
+# Neither the author of the issue nor the agent may turn off the checks of the project, here or in the message of a merge, which can repeat the title and the text of the pull request.
+harmless() {
+  sed -E 's/\[(skip ci|ci skip|no ci|skip actions|actions skip)\]/(\1)/gi'
+}
+[[ $kind == issue ]] || title="Answer the feedback on pull request $number"
+title=$(harmless <<<"$title") words=$(jq --raw-output . "$directory/answer.json" | harmless)
+# The agent may have found a better name for its change.
+if [[ $words == 'Title: '* ]]; then
+  title=${words%%$'\n'*} title=${title#Title: }
+  words=${words#*$'\n'} words=${words#$'\n'}
+fi
 if [[ $way == submit ]]; then
   echo "## Next step
 
@@ -32,7 +43,11 @@ Read the change below, since you answer for it. If it is right, write this comme
 /donagent submit $run
 \`\`\`
 
-A workflow of the project then checks this run and $([[ $kind == issue ]] && echo 'opens the pull request' || echo 'adds the change to your pull request') for you. Do this soon, since others may get the issue once your claim ends."
+A workflow of the project then checks this run and $([[ $kind == issue ]] && echo 'opens the pull request' || echo 'adds the change to your pull request') for you. Do this soon, since others may get the issue once your claim ends.
+
+## $title
+
+$words"
   show
   exit
 fi
@@ -41,17 +56,13 @@ if [[ $kind == issue ]]; then
   # A job can have many answers, and a maintainer decides when there are enough.
   [[ $(plan '.job // empty') == '' ]] || end="This is an answer for #$number."
 else
-  work="pull request $number" title="Answer the feedback on pull request $number" end="This adds to pull request $number of $project."
+  work="pull request $number" end="This adds to pull request $number of $project."
 fi
 
-# Neither the author of the issue nor the agent may turn off the checks of the project, here or in the message of a merge, which can repeat the title and the text of the pull request.
-harmless() {
-  sed -E 's/\[(skip ci|ci skip|no ci|skip actions|actions skip)\]/(\1)/gi'
-}
-title=$(harmless <<<"$title") message="$agent worked on $work in $run"
+message="$agent worked on $work in $run"
 body="## Summary
 
-$(jq --raw-output . "$directory/answer.json" | harmless)
+$words
 
 ## Tests
 

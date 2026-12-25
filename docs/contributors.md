@@ -24,7 +24,7 @@ You do this once for all public projects. One small public repository of yours h
 | OpenAI | `openai` | `DONAGENT_OPENAI_KEY` | A monthly limit for a separate project or key |
 | OpenRouter | `openrouter` | `DONAGENT_OPENROUTER_KEY` | A limit, a reset period, and an expiry date for each key |
 
-Each run waits for your approval before it can use the key, and stops at once if the environment has no reviewer or if a key is outside of it. Google may use what goes through the free tier of Gemini to improve its products. With a Pro plan of Claude or a higher one, you can [use your subscription](claude-subscription.md) instead of an API key.
+Each run waits for your approval before it can use the key, and stops at once if the environment has no reviewer or if a key is outside of it. Google may use what goes through the free tier of Gemini to improve its products. With a Pro plan of Claude or higher, you can [use your subscription](claude-subscription.md) instead of an API key.
 
 ### Get a Newer Version
 
@@ -34,7 +34,7 @@ Your workflow names Donagent by a full commit, so nothing changes without you. E
 
 1. In your repository for runs, open Actions, choose Donagent, and select Run workflow. Under `project`, enter the project as `owner/name`. Then choose the agent, the model, and the limits.
 2. The first job shows the plan in its summary. Read it, then approve the environment `donagent`. The agent starts from the newest commit of the project, but only if the tests pass there.
-3. If the tests pass, the summary shows the change. Read it, since you answer for it, and then [publish it](#publish-the-change).
+3. If the tests pass, the summary shows the change. Read it, since you answer for it, and [publish it](#publish-the-change).
 
 Only one run works at a time, and only the newest one waits behind it.
 
@@ -44,9 +44,9 @@ If a job fails after the agent has finished, and the change is not the reason, r
 
 ### Publish the Change
 
-A run has no access to your other repositories, so you publish the change yourself, as its summary says:
+A run cannot reach your other repositories, so you publish the change yourself, as its summary says:
 
-- **From your machine,** with GitHub CLI, Git, and the short script `send`. It shows you the change, asks, and opens the pull request from your fork of the project, which it creates if you have none. Add `--draft` for a draft, or `--web` to edit the form in your browser first.
+- **From your machine,** with GitHub CLI, Git, and the short script `send`. It shows you the change, asks, and opens the pull request from your fork of the project, which it creates if you have none. Add `--draft` for a draft, `--title` for another title, or `--web` to edit the form in your browser first.
 - **With a comment,** if the project has `submit = true` in its policy. Copy the one in the summary to the issue or the pull request that the run worked on, and the project [does the rest](submit.md).
 - **From the run itself,** if you have no machine for `send`. This needs [a token for your fork](by-hand.md#let-a-run-push-to-your-fork).
 

@@ -102,6 +102,7 @@ else
   expected='.use.simulated and .use.tokens == 2000 and .use.requests == 2 and .use.models[0].served == $model'
 fi
 "$directory/bin/donagent" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$directory/files" --answer "$directory/answer.txt" --output "$directory"
+[[ $agent =~ ^(compute|elsewhere|known)$ || $(head -n 1 "$directory/answer.md") == 'Title: Do what the rehearsal asks' ]]
 
 # As in the job for tests, which starts from the base again.
 facts() { PLAN=$(<"$directory/plan.json") CHANGE=$(<"$directory/change.json") LEDGER=$(<"$directory/ledger.json") "$@"; }

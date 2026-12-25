@@ -47,6 +47,7 @@ struct Case {
     work: Value,
     claims: Value,
     waiting: usize,
+    answer: &'static str,
     paths: &'static str,
     withdrawn: &'static str,
 }
@@ -69,6 +70,7 @@ impl Case {
             work: issue(),
             claims: json!([]),
             waiting: 0,
+            answer: "Fixed for @all, closes #3 [no ci].",
             paths: "src/a.rs\n",
             withdrawn: "",
         }
@@ -88,7 +90,7 @@ impl Case {
         write("claims.json", self.claims.to_string());
         write("branches.txt", String::new());
         write("withdrawn.txt", self.withdrawn.into());
-        write("answer.md", "Fixed for @all, closes #3 [no ci].".into());
+        write("answer.md", self.answer.into());
         run(&Options {
             policy: path("donagent.toml"),
             workflow: WORKFLOW.into(),
@@ -141,6 +143,32 @@ fn a_run_on_an_issue_becomes_a_pull_request() {
         "Closes #7\n",
     ] {
         assert!(body.contains(part), "{body}");
+    }
+}
+
+#[test]
+fn the_agent_can_name_the_change() {
+    for (work, answer, title) in [
+        (
+            issue(),
+            "Title: Parse empty input for @all [no ci]\n\nFixed.",
+            "Parse empty input for (at)all (no ci)",
+        ),
+        (pull(), "Title: Use a constant\n\nFixed.", "Use a constant"),
+        // Nobody could tell what this one does.
+        (issue(), "Title: x\n\nFixed.", "Fix empty input (skip ci)"),
+    ] {
+        let mut case = Case::new();
+        if work["__typename"] == "PullRequest" {
+            case.record["task"]["kind"] = json!("pull");
+        }
+        (case.work, case.answer) = (work, answer);
+        let (submission, body) = case.submit().unwrap();
+        assert_eq!(submission["title"], title);
+        assert!(
+            body.contains("Fixed.") && !body.contains("Title:"),
+            "{body}"
+        );
     }
 }
 

@@ -19,7 +19,7 @@ use crate::{
 mod nested;
 mod words;
 
-pub use words::{answer, shown};
+pub use words::{answer, named, shown};
 
 #[derive(clap::Args)]
 pub struct Options {

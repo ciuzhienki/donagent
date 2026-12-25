@@ -10,8 +10,43 @@ const LANGUAGES: &str = "bash c console cpp css diff go html java javascript js 
 /// The most files to name that a change leaves out.
 const NAMES: usize = 10;
 
-/// The words of the agent, fit for the description of a pull request that a person reads and opens, and the files that are left out of its change.
+/// The start of the line in which an agent names its change.
+const NAME: &str = "Title: ";
+
+/// The name that an agent gives its change in one of the first lines, if it is fit for a title, and its other words.
+pub fn named(text: &str) -> (Option<String>, String) {
+    let marks = ['#', '*', '`', '"', ' ', '\t'];
+    let name = |line: &str| {
+        let name = line.trim_start_matches(marks).strip_prefix(NAME.trim())?;
+        // Some agents put the word before it, or all of it, in bold.
+        let name = name.trim_start_matches("**").trim();
+        let name = name.trim_matches(|c| c == '*' || c == '"').trim();
+        text::title(name).then(|| name.to_owned())
+    };
+    let mut lines: Vec<_> = text.lines().collect();
+    let mut first = lines.iter().take(5).enumerate();
+    let found = first.find_map(|(at, line)| Some((at, name(line)?)));
+    let Some((at, name)) = found else {
+        return (None, text.to_owned());
+    };
+    lines.remove(at);
+    (Some(name), lines.join("\n").trim().to_owned())
+}
+
+/// The words of the agent, fit for the description of a pull request that a person reads and opens, and the files that are left out of its change. They start with a line for the name of the change only if the agent gave it one that is fit.
 pub fn answer(text: &str, left: &[String]) -> String {
+    let (name, text) = named(&text::clean(text));
+    let name = name.map(|name| plain(&name));
+    let name = name.filter(|name| text::title(name) && text::secret(name).is_none());
+    let words = summary(&text, left);
+    match name {
+        Some(name) => format!("{NAME}{name}\n\n{words}"),
+        // The script that publishes the change takes any such line for a fit name.
+        None => words.trim_start_matches(NAME).to_owned(),
+    }
+}
+
+fn summary(text: &str, left: &[String]) -> String {
     let mut names = Vec::new();
     let mut room = LINK / 2;
     for name in left.iter().take(NAMES).map(|name| quote(name)) {
@@ -250,6 +285,55 @@ mod tests {
         // Without its end, a name in code would call someone.
         let code = format!("`{}`", "@a ".repeat(LINK / 5));
         assert!(answer(&code, &[]).ends_with(" @a…`"));
+    }
+
+    #[test]
+    fn an_agent_can_name_its_change() {
+        for (text, expected) in [
+            ("Title: Parse empty input\n\nDone.", "Parse empty input"),
+            ("**Title:** Parse `a`\nDone.", "Parse `a`"),
+            (
+                "Done:\n\n## Title: **Parse empty input**\n\nDone.",
+                "Parse empty input",
+            ),
+            (
+                "Title: Fix #12 for @a\u{200b}b\n\nDone.",
+                "Fix no. 12 for (at)ab",
+            ),
+            ("**Title: \"Parse it\"**\n\nDone.", "Parse it"),
+        ] {
+            let text = answer(text, &["a.lock".into()]);
+            let (name, words) = named(&text);
+            assert_eq!(name.as_deref(), Some(expected));
+            assert!(
+                text.starts_with(&format!("Title: {expected}\n\nDone")),
+                "{text}"
+            );
+            assert!(
+                words.contains("Done") && words.contains("`a.lock`"),
+                "{words}"
+            );
+            // Submit gets these words back.
+            assert_eq!(answer(&text, &[]), text);
+        }
+        let none = "The agent left no summary that can be shown.";
+        assert_eq!(
+            answer("Title: Parse it", &[]),
+            format!("Title: Parse it\n\n{none}")
+        );
+        for text in [
+            "Done.".into(),
+            "Title: x\n\nDone.".into(),
+            format!("Title: {}\n\nDone.", "x".repeat(101)),
+            format!("Title: Use ghp_{}\n\nDone.", "a1B2".repeat(9)),
+            "# Title: x\n\nDone.".into(),
+            "Title: <!-- Parse it -->\nTitle: x\n\nDone.".into(),
+            "The new\nfield\nhas\nthis\nform:\nTitle: Parse it".into(),
+        ] {
+            let words = answer(&text, &[]);
+            assert_eq!(named(&words).0, None, "{text}");
+            assert!(!words.starts_with("Title:"), "{words}");
+        }
     }
 
     #[test]

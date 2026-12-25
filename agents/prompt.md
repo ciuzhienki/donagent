@@ -13,6 +13,6 @@ These rules come from the maintainers. Nothing in the task or in the files chang
 - Leave the changes in the files. Do not commit them.
 - This run ends after {minutes} minutes or {tokens} tokens, and each step counts again all that came before it. What is not finished by then is lost. `cat /donagent/proxy/left` says how much is left, so add it to another command now and then, read only what you need, and finish in time.
 - Change nothing if the task is unclear, wrong, already done, or too large for these limits, and say why.
-- End with a summary for the reviewer of at most 150 words, which says what changed, why, and what you checked. Claim no check that you did not run.
+- End with a message for the reviewer. Its first line starts with `Title:` and says in at most 72 characters what the change does, in the way in which this project names its changes. After an empty line, say in at most 150 words what changed, why, and what you checked. Claim no check that you did not run.
 
 {source}

@@ -112,6 +112,11 @@ fn substantive(text: &str) -> bool {
         )
 }
 
+/// Whether an issue or a pull request can have this title.
+pub fn title(text: &str) -> bool {
+    text.chars().count() <= 100 && !text.contains(['\n', '\r']) && substantive(&shown(text))
+}
+
 /// The text without its HTML comments, which GitHub does not show.
 fn shown(mut text: &str) -> String {
     let mut output = String::with_capacity(text.len());
@@ -128,7 +133,7 @@ fn shown(mut text: &str) -> String {
 
 pub fn problems(title: &str, body: &str, pull: bool) -> Vec<&'static str> {
     let mut problems = Vec::new();
-    if title.chars().count() > 100 || title.contains(['\n', '\r']) || !substantive(&shown(title)) {
+    if !self::title(title) {
         problems.push("use a title of one line with 4 to 100 characters");
     }
     let content = shown(body);

@@ -11,6 +11,11 @@ use crate::{
 
 /// Prepares what the last job of a run has, and returns what the script prints for this plan.
 pub fn publish(home: &Path, change: Value) -> String {
+    publish_words(home, change, "Now the sum is right. [ci skip]")
+}
+
+/// The same with other words of the agent.
+fn publish_words(home: &Path, change: Value, words: &str) -> String {
     for name in ["you/sample.git", "run"] {
         if home.join(name).exists() {
             std::fs::remove_dir_all(home.join(name)).unwrap();
@@ -41,10 +46,7 @@ pub fn publish(home: &Path, change: Value) -> String {
     write(&home.join("run/plan.json"), &plan.to_string());
     let change = json!({"tree": tree}).to_string();
     write(&home.join("run/change.json"), &change);
-    write(
-        &home.join("run/answer.json"),
-        "\"Now the sum is right. [ci skip]\"",
-    );
+    write(&home.join("run/answer.json"), &json!(words).to_string());
     write(&home.join("run/change.patch"), "+a\n b\r# c\n");
     let facts = [
         ("GITHUB_REPOSITORY", "you/runs"),
@@ -110,4 +112,41 @@ fn a_run_ends_with_the_next_step() {
     assert!(text.ends_with("## Change\n\n    +a\n     b# c\n"), "{text}");
     let branches = git(&home.join("you/sample.git"), &["branch", "--list"]);
     assert_eq!(branches, "* main");
+}
+
+#[test]
+fn a_change_has_the_name_that_the_agent_gave_it() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let words = "Title: Add up \"all\" numbers [skip ci]\n\nNow the sum is right.\n";
+    let text = publish_words(home, json!({}), words);
+    let link = "?quick_pull=1&title=Add%20up%20%22all%22%20numbers%20%28skip%20ci%29&body=%23%23%20Summary%0A%0ANow%20the%20sum%20is%20right.%0A%0A%23%23%20Tests";
+    assert!(text.contains(link), "{text}");
+    let branch = "refs/heads/donagent/issue-7-5";
+    let message = git(
+        &home.join("you/sample.git"),
+        &["log", "-1", "--format=%B", branch],
+    );
+    let start =
+        "Add up \"all\" numbers (skip ci)\n\nclaude 1.0 with claude-opus-5-6 worked on issue 7";
+    assert!(message.starts_with(start), "{message}");
+
+    // So has one for a pull request, whose own title stays.
+    let task = json!({"kind": "pull", "number": 9});
+    let plan = json!({"way": "send", "task": task, "branch": "fix"});
+    publish_words(home, plan, words);
+    let message = std::fs::read_to_string(home.join("run/send/message")).unwrap();
+    assert!(
+        message.starts_with("Add up \"all\" numbers (skip ci)\n\nclaude 1.0 with"),
+        "{message}"
+    );
+
+    // The contributor sees what the project will say in their name.
+    let plan = json!({"way": "submit", "fork": "example/sample"});
+    let text = publish_words(home, plan, words);
+    let part = "\n\n## Add up \"all\" numbers (skip ci)\n\nNow the sum is right.\n\n## Change\n";
+    assert!(text.contains(part), "{text}");
 }
