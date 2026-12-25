@@ -5,11 +5,11 @@ on:
   workflow_call:
     inputs:
       project:
-        description: The project, as in owner/name; without one, the parent of this repository, or this repository itself if it is no fork; or a fork of yours, to which the run then pushes a branch
+        description: The project, as in owner/name; without one, that of the links under work, or the parent of this repository, or this repository itself; or a fork of yours, to which the run then pushes a branch
         type: string
         default: ""
       work:
-        description: The numbers of issues and of pull requests of the contributor, the most wanted first; without one, Donagent looks for work of the contributor and then for other work
+        description: The numbers or the links of issues and of pull requests of the contributor, the most wanted first; without one, Donagent looks for work of the contributor and then for other work
         type: string
         default: ""
       agent:
@@ -68,10 +68,11 @@ permissions: {}
 # Nothing here uses a cache, so nothing can leave a trap in one.
 cache-mode: none
 
-# One run at a time, so that the limit of the day holds.
+# One run at a time, so that the limit of the day holds. The others wait instead of ending each other.
 concurrency:
   group: donagent-contribute-${{ inputs.rehearse && format('{0}-{1}', github.run_id, inputs.agent) || github.repository }}
   cancel-in-progress: false
+  queue: max
 
 defaults:
   run:

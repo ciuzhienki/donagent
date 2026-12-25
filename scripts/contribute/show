@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/show [FILE...]
-# Prints the end of files that hostile programs wrote, or all of standard input as it comes, so that GitHub Actions takes no line for a command.
+# Prints files that hostile programs wrote, of long ones the end, or all of standard input as it comes, so that GitHub Actions takes no line for a command.
 set -euo pipefail
 
 safe() { LC_ALL=C sed --unbuffered 's/[\x00-\x08\x0b-\x1f\x7f]//g; s/##\[/## [/g; s/^/| /'; }
@@ -8,8 +8,11 @@ safe() { LC_ALL=C sed --unbuffered 's/[\x00-\x08\x0b-\x1f\x7f]//g; s/##\[/## [/g
   safe
   exit
 }
+most=50000
 for file in "$@"; do
-  echo "$(basename "$file"):"
-  tail --bytes 4000 "$file" | safe
+  size=$(wc -c <"$file") part=
+  ((size <= most)) || part=" (the last $most of $size bytes)"
+  echo "$(basename "$file")$part:"
+  tail --bytes "$most" "$file" | safe
   echo
 done

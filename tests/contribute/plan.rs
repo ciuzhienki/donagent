@@ -109,6 +109,8 @@ fn a_project_without_rules_gets_some_to_start_from() {
 struct Sample {
     home: tempfile::TempDir,
     cases: String,
+    /// What the contributor writes into the form as the work.
+    work: &'static str,
 }
 
 /// The newest commit of the project, and the newest one that the fork has as well.
@@ -135,7 +137,7 @@ impl Sample {
             "*'api repos/you/project --jq .parent'*) echo other/project ;;\n\
              *'api repos/you/runs --jq .parent'*) echo you/runs ;;\n\
              *'api repos/other/project --jq .default_branch'*) echo main ;;\n\
-             *'api repos/other/project --jq'*) jq --raw-output \"$4\" project.json ;;\n\
+             *'api repos/other/project --jq'*|*'api repos/older/name --jq'*) jq --raw-output \"$4\" project.json ;;\n\
              *'api repos/you/project --jq'*) jq --raw-output \"$4\" fork.json ;;\n\
              *'repos/other/project/commits/main'*) echo {newest} ;;\n\
              *'repos/other/project/compare/main...you:project:main'*) echo {shared} ;;\n\
@@ -143,7 +145,8 @@ impl Sample {
              *'operationName=Named'*) cat named.json ;;\n\
              *'operationName=Waiting'*|*matching-refs*|*'actions/runs?event='*) ;;\n"
         );
-        let sample = Self { home, cases };
+        let work = "7";
+        let sample = Self { home, cases, work };
         sample.settings(&json!({}));
         sample
     }
@@ -186,7 +189,7 @@ impl Sample {
             ("ANSWER", answer),
             ("AGENT", agent),
             ("MODEL", model),
-            ("WORK", "7"),
+            ("WORK", self.work),
             ("PROVIDER", ""),
             ("EFFORT", "low"),
             ("TOKENS", "100000"),
@@ -273,6 +276,53 @@ fn a_run_pushes_only_to_a_fork_that_the_contributor_names() {
     event(sample.home.path(), true);
     let problem = sample.plan("you/runs", project, "").unwrap_err();
     assert!(problem.contains("you/runs is private"), "{problem}");
+}
+
+#[test]
+fn a_link_names_the_work_and_its_project() {
+    if !ready() {
+        return;
+    }
+    let mut sample = Sample::new();
+    sample.policy(true);
+    for (asked, work, expected) in [
+        (
+            "",
+            "https://github.com/other/project/issues/7",
+            Ok("submit"),
+        ),
+        ("", "Other/project#7, github", Err("or by their links")),
+        ("", "other/project#7, #8", Ok("submit")),
+        (
+            "other/project",
+            "https://github.com/other/project/pull/7/files#x https://github.com/Other/Project/issues/8?y",
+            Ok("submit"),
+        ),
+        ("you/project", "other/project#7", Ok("push")),
+        ("https://github.com/older/name.git", "7", Ok("submit")),
+        (
+            "you/project",
+            "you/project#7",
+            Err("work of you/project, but the project is other/project"),
+        ),
+        (
+            "",
+            "other/project#7 third/project#7",
+            Err("only one project"),
+        ),
+        ("", "third/..#7", Err("name the project as in owner/name")),
+        ("other/project", "7;8", Err("or by their links")),
+    ] {
+        sample.work = work;
+        match (sample.plan("you/runs", asked, ""), expected) {
+            (Ok(made), Ok(way)) => {
+                assert_eq!(made["way"], json!(way), "{asked} {work}");
+                assert_eq!(made["repository"]["name"], json!("other/project"));
+            }
+            (Err(problem), Err(reason)) => assert!(problem.contains(reason), "{problem}"),
+            (found, _) => panic!("{asked} {work}: {found:?}"),
+        }
+    }
 }
 
 #[test]

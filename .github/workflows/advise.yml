@@ -54,6 +54,7 @@ cache-mode: none
 concurrency:
   group: donagent-advise-${{ inputs.rehearse && format('{0}-{1}', github.run_id, inputs.task) || github.repository }}
   cancel-in-progress: false
+  queue: max
 
 defaults:
   run:

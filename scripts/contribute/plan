@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/plan DIRECTORY
-# Plans a run in DIRECTORY/plan.json. PROJECT names the project. Without it, that is the parent of this repository if this one is a fork, and otherwise this repository. The run pushes nothing: if the policy of the project has "submit", a workflow there opens the pull request, and otherwise the contributor does with scripts/send. If PROJECT names a fork of the contributor instead, the run pushes a branch to it with a token. It reads the work and the policy from the project. The contributor can bring the policy for a project without one. WORK has the numbers of issues and pull requests, the most wanted first. Without one, searches find what the contributor may do. The agent compute stands for no agent but for the job that MODEL names, and ANSWER for the branch of the fork with an answer from another machine. PROJECT, WORK, ANSWER, AGENT, PROVIDER, MODEL, EFFORT, TOKENS, DAILY_TOKENS, KEEP, and REHEARSE come from the environment, as people type them into a form. WORKFLOW_SHA is the commit of this workflow.
+# Plans a run in DIRECTORY/plan.json. PROJECT names the project. Without it, that is the one of the links in WORK, the parent of this repository if this one is a fork, or this repository. The run pushes nothing: if the policy of the project has "submit", a workflow there opens the pull request, and otherwise the contributor does with scripts/send. If PROJECT names a fork of the contributor instead, the run pushes a branch to it with a token. It reads the work and the policy from the project. The contributor can bring the policy for a project without one. WORK has the numbers of issues and pull requests, or links to them, the most wanted first. Without one, searches find what the contributor may do. The agent compute stands for no agent but for the job that MODEL names, and ANSWER for the branch of the fork with an answer from another machine. PROJECT, WORK, ANSWER, AGENT, PROVIDER, MODEL, EFFORT, TOKENS, DAILY_TOKENS, KEEP, and REHEARSE come from the environment, as people type them into a form. WORKFLOW_SHA is the commit of this workflow.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -13,8 +13,17 @@ stop() {
   echo "donagent: $*" >&2
   exit 1
 }
-[[ $WORK =~ ^[[:space:]]*$ || $WORK =~ ^[#,[:space:]]*[0-9][#0-9,[:space:]]*$ ]] || stop 'name the issues and pull requests by their numbers, as in 12 34'
-read -ra wanted <<<"${WORK//[^0-9]/ }"
+link='^(https://github\.com/)?([A-Za-z0-9-]+/[A-Za-z0-9._-]+)(/issues/|/pull/|#)([0-9]+)([/?#].*)?$' linked='' wanted=()
+read -ra words <<<"${WORK//[,[:space:]]/ }"
+for word in "${words[@]}"; do
+  if [[ $word =~ $link ]]; then
+    word=${BASH_REMATCH[4]}
+    [[ -z $linked || ${linked,,} == "${BASH_REMATCH[2],,}" ]] || stop 'name the work of only one project'
+    linked=${BASH_REMATCH[2]}
+  fi
+  [[ $word =~ ^#?([0-9]+)$ ]] || stop 'name the issues and pull requests by their numbers, as in 12 34, or by their links'
+  wanted+=("${BASH_REMATCH[1]}")
+done
 ((${#wanted[@]} <= 20)) || stop 'name 20 issues and pull requests at most'
 
 # Prints a file of a repository, or fails if there is none.
@@ -26,19 +35,25 @@ file() {
 
 # The project, and the repository that has the base: the project itself, or a fork of the contributor.
 # shellcheck disable=SC2153 # PROJECT comes from the environment.
-asked=${PROJECT#https://github.com/} asked=${asked%/} me=${GITHUB_REPOSITORY%/*}
-[[ -z $asked || ($asked =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ && ! $asked =~ /\.\.?$) ]] || stop 'name the project as in owner/name'
+asked=${PROJECT#https://github.com/} asked=${asked%/} asked=${asked%.git} fork='' me=${GITHUB_REPOSITORY%/*}
+if [[ ! $asked ]]; then
+  asked=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name // .full_name') fork=$GITHUB_REPOSITORY
+  [[ ! $linked || ${linked,,} == "${asked,,}" ]] || asked=$linked fork=''
+fi
+[[ $asked =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ && ! $asked =~ /\.\.?$ ]] || stop 'name the project as in owner/name'
 # An answer from another machine comes from a branch of the fork.
-fork=${asked:+$me/${asked#*/}} fork=${fork:-$GITHUB_REPOSITORY}
-asked=${asked:-$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name // .full_name')}
+fork=${fork:-$me/${asked#*/}}
 [[ $ANSWER ]] || fork=$asked
 facts=$(gh api "repos/$fork" --jq 'def pulls: if .has_pull_requests == false then "none" else .pull_request_creation_policy // "all" end;
   "\(.full_name) \(.id) \(pulls) \(.default_branch) \(.parent // . | "\(.full_name) \(.id) \(pulls)")"') ||
   stop "there is no public repository $fork${ANSWER:+, so fork $asked first, or name your fork if it has another name}"
 read -r fork fork_id fork_pulls branch project id pulls <<<"$facts"
+# GitHub also finds a project by the name that it had before.
+[[ $ANSWER ]] || asked=$fork
 # The fork of someone else is a project of its own.
 [[ ${fork%/*} == "$me" ]] || project=$fork id=$fork_id pulls=$fork_pulls
 [[ ${asked,,} == "${project,,}" || ${asked,,} == "${fork,,}" ]] || stop "$fork is no fork of $asked but belongs to $project, so name your fork of $asked"
+[[ ! $linked || ${linked,,} == "${project,,}" ]] || stop "the links lead to work of $linked, but the project is $project"
 # Nobody else could see such a run, so stop before it costs tokens.
 [[ $project == "$GITHUB_REPOSITORY" || $(jq .repository.private "$GITHUB_EVENT_PATH") == false ]] ||
   stop "$GITHUB_REPOSITORY is private, and GitHub signs only the runs of public repositories, so make it public or start the run from a fork of $project"
