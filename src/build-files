@@ -1,22 +1,25 @@
-# Names of files that decide what others download or run when they install, build, or deploy a project. Agents may change one only if `allow` has its name, and reviewers hear of each change. A star stands for any text, and case does not matter. Hidden files need no entry, since they are closed in the same way.
+# Names of files that decide what others download or run when they install, build, test, or deploy a project. Agents may change one only if `allow` has its name, and reviewers hear of each change. A star stands for any text, a slash comes after the name of the directory, and case does not matter. Hidden files need no entry, since they are closed in the same way.
 
 # JavaScript
-package.json package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml pnpm-workspace.yaml bun.lock bun.lockb bunfig.toml deno.json deno.jsonc deno.lock *.config.*js *.config.*ts
+package.json package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml pnpm-workspace.yaml bun.lock bun.lockb bunfig.toml deno.json deno.jsonc deno.lock jsr.json lerna.json nx.json project.json rush.json turbo.json patches/*.patch *.config.*js *.config.*ts *.conf.*js *.conf.*ts webpack.*js webpack.*ts gulpfile.* gruntfile.* electron-builder.*
 
 # Python
-pyproject.toml setup.py setup.cfg *requirements*.txt constraints*.txt pipfile pipfile.lock uv.lock poetry.lock pdm.lock pylock*.toml environment.y*ml noxfile.py tox.ini
+pyproject.toml setup.py setup.cfg *requirements*.txt *requirements*.in requirements/*.txt requirements/*.in constraints*.txt pipfile pipfile.lock uv.lock uv.toml poetry.lock pdm.lock pylock*.toml pixi.toml pixi.lock hatch.toml hatch_build.py manifest.in environment.y*ml conda-lock.y*ml noxfile.py tox.ini pytest.ini
 
 # Rust, Go, Zig, and Nix
-cargo.toml cargo.lock build.rs rust-toolchain rust-toolchain.toml go.mod go.sum go.work go.work.sum build.zig build.zig.zon *.nix flake.lock
+cargo.toml cargo.lock build.rs cross.toml rust-toolchain rust-toolchain.toml go.mod go.sum go.work go.work.sum magefile.go goreleaser.y*ml build.zig build.zig.zon *.nix flake.lock devbox.json devbox.lock devenv.yaml devenv.lock
 
-# Ruby, PHP, Elixir, Haskell, Dart, and Swift
-gemfile gemfile.lock *.gemspec rakefile composer.json composer.lock mix.exs mix.lock *.cabal stack.yaml pubspec.yaml pubspec.lock package.swift package.resolved podfile podfile.lock
+# Ruby, PHP, Elixir, Erlang, Haskell, Dart, and Swift
+gemfile* *.gemfile gems.rb gems.locked *.gemspec rakefile* *.rake capfile dangerfile* fastfile guardfile composer.json composer.lock phpunit*.xml* captainhook.json grumphp.y*ml mix.exs mix.lock rebar.* *.cabal cabal.project* stack*.yaml* package.yaml setup.hs pubspec*.yaml pubspec.lock build.yaml melos.yaml package.swift package@swift-*.swift package.resolved podfile podfile.lock cartfile* *.xcconfig *.xcscheme
 
 # Java, Kotlin, Scala, and .NET
-pom.xml *.gradle *.gradle.kts gradle.properties gradle.lockfile gradle-wrapper.* gradlew* mvnw* *.versions.toml build.sbt *.*proj *.props *.targets packages.config packages.lock.json nuget.config global.json
+pom.xml *.gradle *.gradle.kts gradle.properties *.lockfile gradle-wrapper.* gradle-daemon-jvm.properties gradlew* verification-metadata.xml verification-keyring.* mvnw* *.versions.toml *.sbt build.properties build.mill build.sc build.xml ivy*.xml jitpack.y*ml *.*proj *.sln* *.props *.targets *.rsp *.cake *.nuspec *.runsettings packages.config packages.lock.json nuget.config global.json dotnet-tools.json paket.*
 
 # C, C++, and Bazel
-makefile* gnumakefile *.mk cmakelists.txt cmakepresets.json *.cmake configure configure.ac meson.build conanfile.* vcpkg.json build build.bazel workspace workspace.bazel module.bazel* *.bzl
+makefile* gnumakefile *.mk cmakelists.txt cmake*presets.json *.cmake *.cmake.in configure configure.ac configure.in *.m4 autogen.sh meson.options meson_options.txt *.wrap conanfile.* conan.lock vcpkg.json vcpkg-configuration.json sconstruct sconscript wscript xmake.lua premake*.lua *.pri build *.build *.bazel workspace module.bazel.lock *.bzl
+
+# Clojure, Crystal, D, Elm, Gleam, Julia, Lua, Nim, OCaml, Perl, PureScript, R, and Solidity
+project.clj deps.edn bb.edn build.clj shadow-cljs.edn shard.yml shard.lock dub.* elm.json gleam.toml project.toml manifest.toml *.rockspec *.nimble nim.cfg config.nims dune dune-* *.opam* cpanfile* build.pl dist.ini spago.* description renv.lock foundry.toml remappings.txt
 
 # Tasks, containers, and deployments
-justfile taskfile.y*ml mise.toml mise.lock procfile jenkinsfile dockerfile* *.dockerfile containerfile* compose*.y*ml docker-compose*.y*ml docker-bake.hcl action.y*ml azure-pipelines*.y*ml cloudbuild.y*ml buildspec.y*ml netlify.toml vercel.json wrangler.toml fly.toml *.tf renovate.json
+justfile *.just taskfile.y*ml mise*.toml mise.lock lefthook*.y*ml procfile* jenkinsfile* vagrantfile tiltfile earthfile crontab *.service *.timer dockerfile* *.dockerfile containerfile* compose*.y*ml docker-compose*.y*ml *.hcl *.tf *.tofu *.tfvars action.y*ml *-pipelines*.y*ml appveyor.y*ml bitrise.y*ml buildkite.y*ml codemagic.y*ml cloudbuild*.y*ml buildspec*.y*ml netlify.toml vercel.json wrangler.* fly*.toml firebase.json serverless.y*ml render.y*ml cdk.json samconfig.toml pulumi*.y*ml skaffold*.y*ml helmfile*.y*ml chart.yaml chart.lock kustomization.y*ml ansible.cfg renovate.json*

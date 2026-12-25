@@ -16,8 +16,20 @@ const PROTECTED: [&str; 5] = [
     ".git/",
     "CODEOWNERS",
 ];
-/// Files that instruct agents, so whoever writes them steers the next one.
-const INSTRUCTIONS: [&str; 3] = ["agents.md", "claude.md", "gemini.md"];
+/// Files that instruct agents, so whoever writes them steers the next one, and the directory whose code Gradle runs in each build.
+const SPECIAL: [&str; 11] = [
+    "agent.md",
+    "agents.md",
+    "agents.override.md",
+    "claude.md",
+    "claude.local.md",
+    "crush.md",
+    "gemini.md",
+    "qwen.md",
+    "skill.md",
+    "warp.md",
+    "buildsrc",
+];
 /// Files that decide what others download or run when they build a project.
 const BUILD: &str = include_str!("build-files");
 
@@ -72,7 +84,8 @@ pub fn refusal(policy: &Policy, path: &str, job: bool) -> Option<String> {
 /// Whether a file has power over people or programs that do not look at it: a hidden one, or one that they build with or take instructions from.
 pub fn powerful(path: &str) -> bool {
     let path = path.to_lowercase();
-    path.split('/').any(special) || path.rsplit('/').next().is_some_and(builds)
+    let names: Vec<_> = path.split('/').collect();
+    names.iter().any(|name| special(name)) || builds(&names)
 }
 
 /// Whether a pattern fits a path, which says nothing about whether it opens the path to agents.
@@ -98,8 +111,8 @@ impl Place<'_> {
     fn says(&self) -> bool {
         let mut pairs = self.names.iter().zip(self.fitting);
         let last = self.names.last().copied().unwrap_or_default();
-        let file = self.below.last().or(self.fitting.last());
-        let named = !file.is_some_and(|file| builds(file)) || self.below.is_empty() && builds(last);
+        let path = [self.above, self.fitting, self.below].concat();
+        let named = !builds(&path) || self.below.is_empty() && builds(self.names);
         pairs.all(|(name, part)| special(name) || !special(part))
             && !self.above.iter().any(|part| special(part))
             && (special(last) || named && !self.below.iter().any(|part| special(part)))
@@ -108,14 +121,22 @@ impl Place<'_> {
 
 /// Whether a name is easy to overlook in a change but decides what tools do: a hidden one, or one that instructs agents.
 fn special(name: &str) -> bool {
-    name.starts_with('.') || INSTRUCTIONS.contains(&name)
+    name.starts_with('.') || SPECIAL.contains(&name)
 }
 
-/// Whether others build with a file of this name in lower case. A pattern for such files is itself such a name.
-fn builds(name: &str) -> bool {
+/// Whether others build with the file at the end of these names, which are in lower case. A pattern for such files is itself such a path.
+fn builds(path: &[&str]) -> bool {
     let lines = BUILD.lines().filter(|line| !line.starts_with('#'));
-    let mut names = lines.flat_map(str::split_whitespace);
-    names.any(|pattern| fits(pattern, name).is_some())
+    let mut known = lines.flat_map(str::split_whitespace);
+    known.any(|pattern| {
+        let names: Vec<_> = pattern.split('/').collect();
+        let start = path.len().checked_sub(names.len());
+        let end = start.and_then(|start| path.get(start..));
+        end.is_some_and(|end| {
+            let mut pairs = names.iter().zip(end);
+            pairs.all(|(name, part)| fits(name, part).is_some())
+        })
+    })
 }
 
 /// As in a `.gitignore`, a pattern covers all that is in a directory, a slash at its end means only a directory, one with no other slash matches at any depth, and a star stands for any text in a name. Case does not matter, as it does not on many machines. The pattern may fit in more than one place, and one that `good` accepts is enough.
@@ -210,6 +231,10 @@ mod checks {
             ("docs/requirements-dev.txt", false),
             ("app/vite.config.ts", false),
             ("app/config.ts", true),
+            ("requirements/dev.txt", false),
+            ("requirements/notes.md", true),
+            ("app/buildSrc/src/A.java", false),
+            ("AGENTS.override.md", false),
             // Only files have these names, and not what is in a directory.
             ("build/a.c", true),
             ("package.json/a.txt", true),
@@ -241,6 +266,12 @@ mod checks {
             ("/package.json", "apps/a/package.json", false),
             ("requirements*.txt", "requirements-dev.txt", true),
             ("package.json/", "package.json/package.json", false),
+            ("requirements/*.txt", "requirements/dev.txt", true),
+            ("requirements/dev.txt", "requirements/dev.txt", true),
+            ("requirements/", "requirements/dev.txt", false),
+            ("*.txt", "requirements/dev.txt", false),
+            ("buildSrc/", "buildSrc/src/A.java", true),
+            ("buildSrc/src/", "buildSrc/src/A.java", true),
             (".config/", ".config/a/package.json", true),
             // No pattern opens what is protected or denied.
             (".github/", ".github/workflows/ci.yml", false),
@@ -285,7 +316,13 @@ mod checks {
             ("docs/AGENTS.md", true),
             ("App.csproj", true),
             ("Makefile", true),
+            ("Package@swift-6.swift", true),
+            ("lib/tasks/a.rake", true),
+            ("api/requirements/dev.in", true),
+            ("buildSrc/src/A.java", true),
             ("src/make.rs", false),
+            ("src/app.service.ts", false),
+            ("dev.in", false),
             ("cargo.toml/a.rs", false),
             ("README.md", false),
         ] {
@@ -293,8 +330,9 @@ mod checks {
         }
         for name in BUILD.lines().filter(|line| !line.starts_with('#')) {
             for name in name.split_whitespace() {
-                assert!(name == name.to_lowercase() && !name.contains('/'), "{name}");
-                assert!(!name.starts_with('.') && builds(name), "{name}");
+                let names: Vec<_> = name.split('/').collect();
+                assert!(name == name.to_lowercase() && names.len() <= 2, "{name}");
+                assert!(!name.starts_with('.') && builds(&names), "{name}");
             }
         }
     }
