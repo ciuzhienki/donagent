@@ -53,10 +53,11 @@ if [[ $agent == elsewhere || $agent == known ]]; then
     git add --all && git -c user.name=Donagent -c user.email=donagent@localhost commit --quiet --no-verify --message 'Answer')
   options+=(--answer found)
 fi
+# The test of this project fails until its issue is solved, so only a second attempt lets the agent start.
 "$directory/bin/donagent" plan --policy "$directory/donagent.toml" --repository example/sample --repository-id 1 \
   --work "$directory/work.json" --actor-id 3 --own-id 2 --fork example/sample --branches "$directory/branches.txt" --artifacts "$directory/artifacts.txt" \
   --base "$base" "${options[@]}" --effort low \
-  --tokens 300000 --daily-tokens 300000 --requests 6 --day 20260101 --output "$directory"
+  --tokens 300000 --daily-tokens 300000 --requests 6 --day 20260101 --attempt 2 --output "$directory"
 "$steps/prepare" "$directory"
 
 key=canary-key-of-the-rehearsal port=$((4200 + RANDOM % 1000))

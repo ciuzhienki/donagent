@@ -46,6 +46,7 @@ fn options(home: &std::path::Path) -> Options {
         daily_tokens: 1_000_000,
         requests: 9,
         keep: 20,
+        attempt: 1,
         day: "20260101".into(),
         output: home.to_owned(),
     }
@@ -167,6 +168,25 @@ fn a_pull_request_goes_on_from_its_last_commit() {
         );
     }
     assert!(summary.contains("| Pull request | [example/sample#12]"));
+    // Its tests may be what needs a repair.
+    assert!(!made.tested);
+}
+
+#[test]
+fn only_the_first_attempt_at_an_issue_needs_tests_that_pass() {
+    let home = tempfile::tempdir().unwrap();
+    let mut options = options(home.path());
+    let told = "is accepted. It passed on these files before you started.\n";
+    // GitHub would end the job before a slow project is done with both.
+    for (attempt, minutes, tested) in [(1, 100, true), (2, 100, false), (1, 101, false)] {
+        let mut policy = policy();
+        policy.limits.minutes = minutes;
+        std::fs::write(&options.policy, toml::to_string(&policy).unwrap()).unwrap();
+        options.attempt = attempt;
+        let (made, _) = plan(&options);
+        assert_eq!(made.tested, tested);
+        assert_eq!(lent(&made).prompt.contains(told), tested);
+    }
 }
 
 #[test]

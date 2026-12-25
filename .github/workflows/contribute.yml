@@ -207,7 +207,7 @@ jobs:
         run: tool/scripts/contribute/prepare run
       # An agent can hardly make other tests pass than those for its task, so this saves the tokens. A pull request may need its tests repaired, and so may an issue, for which a second attempt goes on.
       - name: Run the tests before an agent changes anything
-        if: needs.plan.outputs.provider && fromJSON(needs.plan.outputs.plan).task.kind == 'issue' && github.run_attempt == 1
+        if: fromJSON(needs.plan.outputs.plan).tested
         run: tool/scripts/contribute/try run
       - name: Get the agent
         if: needs.plan.outputs.provider

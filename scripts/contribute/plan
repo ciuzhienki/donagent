@@ -155,4 +155,4 @@ fi
 "$directory/bin/donagent" plan --policy "$policy" --repository "$project" --repository-id "$id" --fork "$fork" \
   --work "$directory/work.json" --actor-id "$GITHUB_ACTOR_ID" --own-id "$fork_id" --branches "$directory/branches.txt" --waiting "$waiting" \
   --base "$base" --effort "$EFFORT" --tokens "$TOKENS" --daily-tokens "$DAILY_TOKENS" --keep "$KEEP" \
-  --artifacts "$directory/artifacts.txt" --day "$(date --utc +%Y%m%d)" --output "$directory" "${options[@]}"
+  --artifacts "$directory/artifacts.txt" --day "$(date --utc +%Y%m%d)" --attempt "$GITHUB_RUN_ATTEMPT" --output "$directory" "${options[@]}"

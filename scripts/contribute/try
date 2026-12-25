@@ -7,11 +7,6 @@ set -euo pipefail
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }
-# GitHub ends a job after six hours, and the agent needs its time too.
-if (($(jq .policy.limits.minutes "$1/plan.json") > 100)); then
-  echo 'donagent: the limit of time in the policy leaves no room to try the tests first' >&2
-  exit
-fi
 mkdir "$1/try"
 # Without a setup, there is no home yet.
 [[ -d $1/home ]] || mkdir "$1/home"

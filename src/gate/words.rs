@@ -31,6 +31,11 @@ pub fn prompt(plan: &Plan, text: &str) -> String {
         Means::Agent(lent) => lent.limits.tokens,
         Means::Job(_) => 0,
     };
+    let passed = if plan.tested {
+        " It passed on these files before you started."
+    } else {
+        ""
+    };
     let head = PROMPT
         .replace("{tokens}", &tokens.to_string())
         .replace("{minutes}", &plan.policy.limits.minutes.to_string())
@@ -40,6 +45,7 @@ pub fn prompt(plan: &Plan, text: &str) -> String {
         .replace("{files}", &plan.policy.limits.files.to_string())
         .replace("{lines}", &plan.policy.limits.lines.to_string())
         .replace("{test}", &plan.policy.environment.test)
+        .replace("{passed}", passed)
         .replace("{work}", &work)
         .replace("{source}", source);
     format!("{head}\n# {}\n\n{text}\n", plan.title)

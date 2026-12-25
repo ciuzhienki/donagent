@@ -49,6 +49,7 @@ pub fn command(
         .env("GITHUB_SHA", HEAD)
         .env("GITHUB_REF", "refs/heads/main")
         .env("GITHUB_RUN_ID", "1")
+        .env("GITHUB_RUN_ATTEMPT", "1")
         .env("GITHUB_SERVER_URL", format!("file://{}", home.display()))
         .envs(GIT)
         .envs(facts.iter().copied())

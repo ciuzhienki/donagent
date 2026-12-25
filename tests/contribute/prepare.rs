@@ -138,14 +138,14 @@ fn tests_that_fail_anyway_stop_a_run_before_it_costs_tokens() {
     }
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
-    let plan = |guest: bool, minutes: u64| {
+    let plan = |guest: bool| {
         let plan = json!({"repository": {"name": "other/project"}, "guest": guest, "policy": {
             "environment": {"image": "a", "test": "make test", "variables": {}},
-            "limits": {"minutes": minutes},
+            "limits": {"minutes": 30},
         }});
         write(&home.join("run/plan.json"), &plan.to_string());
     };
-    plan(false, 100);
+    plan(false);
     write(&home.join("run/files/a.txt"), "one\n");
     // The tests leave files, which the agent must not find.
     let tests = |command: &str| {
@@ -165,7 +165,7 @@ fn tests_that_fail_anyway_stop_a_run_before_it_costs_tokens() {
         (1, false, "Tell the maintainers"),
         (1, true, "Change the rules"),
     ] {
-        plan(guest, 100);
+        plan(guest);
         let passes = code == 0;
         if home.join("run/try").exists() {
             let locked = home.join("run/try/home/modules");
@@ -191,8 +191,4 @@ fn tests_that_fail_anyway_stop_a_run_before_it_costs_tokens() {
     for name in ["run/home/modules", "run/try/home/modules"] {
         std::fs::set_permissions(home.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    // GitHub would end the job before a slow project is done with both.
-    plan(false, 101);
-    let output = script(home, "contribute/try", &["run"], "", &[]);
-    assert!(output.status.success(), "{output:?}");
 }

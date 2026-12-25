@@ -103,6 +103,8 @@ pub struct Plan {
     pub policy: Policy,
     /// Whether the policy is that of the contributor, as the project has none.
     pub guest: bool,
+    /// Whether the tests have to pass before the agent starts, which can hardly make others pass than those for its task.
+    pub tested: bool,
 }
 
 /// What does the work.
@@ -177,6 +179,9 @@ pub struct Options {
     /// The percent of each limit of a subscription that the run leaves unused
     #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u8).range(..100))]
     keep: u8,
+    /// The attempt of the run, of which only the first one tries the tests before the agent starts
+    #[arg(long, default_value_t = 1)]
+    attempt: u32,
     /// The day in UTC, as in 20261231
     #[arg(long)]
     day: String,
@@ -350,6 +355,8 @@ pub fn run(options: &Options) -> Result<()> {
         Some(job) => Means::Job(job),
         None => Means::Agent(Box::new(lend(options, &policy, model, &artifacts)?)),
     };
+    // A pull request may need its tests repaired, and so may an issue, for which a second attempt goes on. GitHub ends a job after six hours, and the agent needs its time too.
+    let first = kind == Kind::Issue && options.attempt == 1 && policy.limits.minutes <= 100;
     let mut plan = Plan {
         repository: Repository {
             name: options.repository.clone(),
@@ -366,6 +373,7 @@ pub fn run(options: &Options) -> Result<()> {
         },
         title,
         branch,
+        tested: first && matches!(means, Means::Agent(_)),
         means,
         policy,
         guest: options.contributor.guest,
