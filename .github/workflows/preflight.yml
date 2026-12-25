@@ -1,4 +1,4 @@
-# Tries the rules of a project without an agent, a key, or a model: the policy, the image, the setup, and the tests. If the project has no rules, it suggests some, tries those, and links to forms that hold the new files. In the project itself, it can also repeat the tests of a pull request after the environment of the policy has changed. The guide in docs/preflight.md says more.
+# Tries the rules of a project without an agent, a key, or a model: the policy, the image, the setup, and the tests. If the project has no rules, it suggests some, tries those, and links to forms that hold the new files. In the project itself, it can also try the rules of another branch before they count, and repeat the tests of a pull request after the environment of the policy has changed. The guide in docs/preflight.md says more.
 name: Preflight
 run-name: Preflight${{ inputs.number && format(' of {0}', inputs.number) || '' }}${{ inputs.project && format(' for {0}', inputs.project) || '' }}
 
@@ -78,10 +78,11 @@ jobs:
           persist-credentials: false
       - name: Say what the policy accepts
         if: steps.plan.outputs.rules == 'own' && !inputs.number
-        run: tool/scripts/preflight/explain run "$PROJECT" >>"$GITHUB_STEP_SUMMARY"
+        run: tool/scripts/preflight/explain run "$PROJECT" "$BRANCH" >>"$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
           PROJECT: ${{ steps.plan.outputs.project }}
+          BRANCH: ${{ steps.plan.outputs.trial }}
       - name: Suggest rules
         id: suggest
         if: steps.plan.outputs.rules == 'none'

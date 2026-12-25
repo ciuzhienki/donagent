@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/preflight/plan DIRECTORY
-# Reads the policy of PROJECT, or of this repository without one, and prints project=, branch=, and base= for later steps, where base is the commit of the project that has this policy, on its default branch. DIRECTORY gets plan.json, with which the scripts of a contribution prepare and test. It also prints rules=own, or rules=brought if only this repository has a policy for the project, or rules=none if there is none and scripts/preflight/suggest has to make one, and pin=, the version of Donagent that runs from here use, with its tag as a comment, or WORKFLOW_SHA if there are none. NUMBER is the pull request whose tests to repeat, if any, and only the project itself can do that. Then it also prints head=, the last commit of it. A later job of the same run gives BASE and HEAD, the commits of the first, so that both test the same. JOB names the job whose check stands for the tests. They come from the environment, as people type them into a form.
+# Reads the policy of PROJECT, or of this repository without one, and prints project=, branch=, and base= for later steps, where base is the commit of the project that has this policy, the last one of its default branch. If someone started this from another branch of the project itself, base is the commit there, so that they can try rules before these count, and trial= names that branch. DIRECTORY gets plan.json, with which the scripts of a contribution prepare and test. It also prints rules=own, or rules=brought if only this repository has a policy for the project, or rules=none if there is none and scripts/preflight/suggest has to make one, and pin=, the version of Donagent that runs from here use, with its tag as a comment, or WORKFLOW_SHA if there are none. NUMBER is the pull request whose tests to repeat, if any, and only the project itself can do that. Then it also prints head=, the last commit of it. A later job of the same run gives BASE and HEAD, the commits of the first, so that both test the same. JOB names the job whose check stands for the tests. They come from the environment, as people type them into a form.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -18,7 +18,12 @@ project=${PROJECT#https://github.com/} project=${project%/} project=${project:-$
 [[ $NUMBER =~ ^([1-9][0-9]*)?$ ]] || stop 'name the pull request by its number'
 facts=$(gh api "repos/$project" --jq '"\(.full_name) \(.default_branch)"') || stop "there is no public repository $project"
 read -r project branch <<<"$facts"
-base=${BASE:-$(gh api "repos/$project/commits/$branch" --jq .sha)}
+trial=
+if [[ ! $NUMBER && ${project,,} == "${GITHUB_REPOSITORY,,}" && $GITHUB_REF != "refs/heads/$branch" ]]; then
+  base=$GITHUB_SHA trial=$GITHUB_REF_NAME
+else
+  base=${BASE:-$(gh api "repos/$project/commits/$branch" --jq .sha)}
+fi
 
 file() { gh api --header 'Accept: application/vnd.github.raw+json' "repos/$1/contents/$3?ref=$2" 2>"$directory/problem.txt"; }
 # Only a file that is not there may be missing.
@@ -48,4 +53,4 @@ elif [[ $rules == own && $pin ]]; then
   "$directory/bin/donagent" policy "$policy" >"$directory/policy.json"
   "$here/../approved" "$project" "$base" "${pin%% *}" "$directory/policy.json"
 fi
-printf '%s\n' "project=$project" "branch=$branch" "base=$base" "rules=$rules" "pin=${pin:-$WORKFLOW_SHA}"
+printf '%s\n' "project=$project" "branch=$branch" "base=$base" "trial=$trial" "rules=$rules" "pin=${pin:-$WORKFLOW_SHA}"

@@ -68,7 +68,7 @@ fn a_plan_tells_whose_rules_there_are() {
             &facts("", ""),
         ));
         let expected = format!(
-            "project=other/project\nbranch=main\nbase=base\nrules={rules}\npin={version}\n"
+            "project=other/project\nbranch=main\nbase=base\ntrial=\nrules={rules}\npin={version}\n"
         );
         assert_eq!(text, expected);
     }

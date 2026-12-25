@@ -47,6 +47,7 @@ pub fn command(
         .env("PATH", path)
         .env("GITHUB_REPOSITORY", "example/sample")
         .env("GITHUB_SHA", HEAD)
+        .env("GITHUB_REF", "refs/heads/main")
         .env("GITHUB_RUN_ID", "1")
         .env("GITHUB_SERVER_URL", format!("file://{}", home.display()))
         .envs(GIT)

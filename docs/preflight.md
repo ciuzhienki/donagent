@@ -7,6 +7,7 @@ The workflow Preflight runs the tests of a project the way a contribution would,
 | Get a first policy for a public project without one | The `project`, in a [fork of Donagent](https://github.com/ciuzhienki/donagent/fork) |
 | Try the policy of any public project | The same |
 | Try the policy of your own project | Nothing, in your project |
+| Try a change of it before it counts | The same, but choose the branch with the change |
 | Repeat the tests of a pull request | Its `number`, in the project itself |
 | See if the tests of a pull request depend on its change | Its `number`, with `tests` in the policy |
 | Run the check of a [job](compute.md) instead of the tests | Also the `job` |
@@ -95,3 +96,8 @@ jobs:
 ```
 
 Only people who can write to the project can start it. The job that runs the change has read access and no secret. A second job writes the status and the grade. It runs nothing of the change.
+
+Two more triggers under `on` save you from starting it by hand:
+
+- **`pull_request:` with `paths: [.github/donagent.toml]`** tries each change of the policy before it counts.
+- **`schedule:` with `- cron: "17 5 * * 1"`** runs the tests each Monday. If they stop working in the environment of the policy, for example because a new one needs the network, GitHub [notifies](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs) the person who last changed that line. Otherwise you hear of it from contributors, whose runs then stop before the agent starts.

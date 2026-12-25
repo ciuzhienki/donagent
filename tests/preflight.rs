@@ -125,8 +125,8 @@ fn the_words_about_a_policy_need_no_labels() {
         &[("a.txt", "a"), ("Makefile", "all:\n")],
     );
     let labels = "*repos/other/project/labels*) printf 'bug\\nhelp wanted\\n' ;;\n";
-    for (cases, there) in [(labels, true), ("", false)] {
-        let arguments = ["run", "other/project"];
+    for (cases, there, branch) in [(labels, true, ""), ("", false, "new-rules")] {
+        let arguments = ["run", "other/project", branch];
         let output = script(home, "preflight/explain", &arguments, cases, &[]);
         assert!(output.status.success(), "{output:?}");
         let text = String::from_utf8(output.stdout).unwrap();
@@ -136,6 +136,52 @@ fn the_words_about_a_policy_need_no_labels() {
         );
         assert!(text.contains("`tests` has no file for `tests/`."), "{text}");
         assert_eq!(text.contains("has no label `donagent`,"), there, "{text}");
+        let trial = text.starts_with("These are the rules of `new-rules`, which only count once");
+        assert_eq!(trial, !branch.is_empty(), "{text}");
+    }
+}
+
+#[test]
+fn rules_on_a_branch_can_be_tried_before_they_count() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let run = home.join("run");
+    program(&run);
+    std::fs::rename(run.join("donagent.toml"), home.join("policy.toml")).unwrap();
+    let cases = "*donagent.toml*) cat policy.toml ;;\n*pulls/7*) echo open main new ;;\n*commits/main*) echo last ;;\n*repos/example/sample\\ --jq*) echo example/sample main ;;\n*repos/other/project\\ --jq*) echo other/project main ;;\n";
+    for (project, number, reference, base, trial) in [
+        ("", "", "refs/heads/new-rules", HEAD, "new-rules"),
+        (
+            "example/sample/",
+            "",
+            "refs/heads/new-rules",
+            HEAD,
+            "new-rules",
+        ),
+        ("", "", "refs/pull/7/merge", HEAD, "7/merge"),
+        ("", "", "refs/heads/main", "last", ""),
+        // The rules that count decide about a pull request, and so do those of any other project.
+        ("", "7", "refs/heads/new-rules", "last", ""),
+        ("other/project", "", "refs/heads/new-rules", "last", ""),
+    ] {
+        let name = reference.strip_prefix("refs/heads/");
+        let name = name.or_else(|| reference.strip_prefix("refs/pull/"));
+        let facts = [
+            ("PROJECT", project),
+            ("NUMBER", number),
+            ("JOB", ""),
+            ("WORKFLOW_SHA", HEAD),
+            ("GITHUB_REF", reference),
+            ("GITHUB_REF_NAME", name.unwrap()),
+        ];
+        let output = script(home, "preflight/plan", &["run"], cases, &facts);
+        assert!(output.status.success(), "{output:?}");
+        let printed = String::from_utf8(output.stdout).unwrap();
+        let expected = format!("\nbase={base}\ntrial={trial}\nrules=own\n");
+        assert!(printed.contains(&expected), "{reference}: {printed}");
     }
 }
 
