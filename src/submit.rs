@@ -193,7 +193,7 @@ pub fn run(options: &Options) -> Result<()> {
         ),
     };
     let answer = std::fs::read(&options.answer)?;
-    let answer = harmless(&pack::answer(&String::from_utf8_lossy(&answer)));
+    let answer = harmless(&pack::answer(&String::from_utf8_lossy(&answer), &[]));
     let mut body = format!(
         "## Summary\n\n{answer}\n\n## Tests\n\n`{}` passed in [the run]({link}) of {what}.",
         record.tests.command

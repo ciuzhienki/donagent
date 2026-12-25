@@ -85,6 +85,7 @@ impl Git<'_> {
             .env("GIT_ATTR_SOURCE", self.base)
             .env("GIT_DIR", self.directory)
             .env("GIT_WORK_TREE", self.files)
+            .env("GIT_LITERAL_PATHSPECS", "1")
             .env("GIT_INDEX_FILE", &self.index)
             .current_dir(self.files)
             .output()
@@ -115,20 +116,55 @@ impl Git<'_> {
         arguments.extend([self.base, tree]);
         self.text(&arguments)
     }
+
+    /// The files of the base with some of those that the agent left. A new index makes Git read each of them again, whatever dates the agent gave them.
+    fn tree(&self, paths: &[&str]) -> Result<String> {
+        self.run(&["read-tree", self.base])?;
+        self.run(&[&["add", "--all", "--"], paths].concat())?;
+        Ok(self.text(&["write-tree"])?.trim().to_owned())
+    }
+
+    /// The files that a tree changes, in the order of their names.
+    fn files(&self, tree: &str) -> Result<Vec<File>> {
+        let raw = self.diff(&["--raw", "-z"], tree)?;
+        let counts = self.diff(&["--numstat", "--text", "-z"], tree)?;
+        let mut raw = raw.split_terminator('\0');
+        let mut counts = counts.split_terminator('\0');
+        let mut files = Vec::new();
+        while let (Some(entry), Some(path)) = (raw.next(), raw.next()) {
+            let mut count = counts.next().unwrap_or_default().splitn(3, '\t');
+            let (new, old) = (count.next(), count.next());
+            ensure!(
+                count.next() == Some(path),
+                "Git lists other files each time"
+            );
+            // Git gives no number for what is not text.
+            let number = |count: Option<&str>| count?.parse::<u64>().ok();
+            files.push(File {
+                path: path.to_owned(),
+                mode: entry.split(' ').nth(1).unwrap_or_default().to_owned(),
+                lines: number(new)
+                    .zip(number(old))
+                    .map(|(new, old)| new.saturating_add(old)),
+            });
+        }
+        Ok(files)
+    }
 }
 
-/// Checks the path, the kind, and the size of each changed file, and counts the files. A job may only change its own paths.
-fn count_files(
-    policy: &Policy,
-    paths: Option<&[String]>,
-    directory: &Path,
-    raw: &str,
-) -> Result<usize> {
-    let mut files = 0;
-    let mut fields = raw.split('\0');
-    while let (Some(entry), Some(path)) = (fields.next(), fields.next()) {
-        files += 1;
-        let mode = entry.split(' ').nth(1).unwrap_or_default();
+/// A file that a run changed.
+struct File {
+    path: String,
+    /// What Git takes it for now.
+    mode: String,
+    /// The lines that are new or gone, if it is text.
+    lines: Option<u64>,
+}
+
+impl File {
+    /// Fails if people could take the name for another one.
+    fn named(&self) -> Result<()> {
+        let path = &self.path;
         ensure!(
             text::visible(path) && !path.contains('\n'),
             "a file name has hidden characters"
@@ -139,46 +175,73 @@ fn count_files(
             path.split('/').all(bare),
             "{path} has a name that ends in a dot or a space"
         );
-        if let Some(reason) = refusal(policy, path, paths.is_some()) {
+        Ok(())
+    }
+
+    /// Counts the lines, or says why this file cannot be a part of the change. A job may only change its own paths.
+    fn count(&self, policy: &Policy, job: Option<&[String]>, directory: &Path) -> Result<u64> {
+        let Self { path, mode, .. } = self;
+        if let Some(reason) = refusal(policy, path, job.is_some()) {
             bail!(reason);
         }
         ensure!(
-            paths.is_none_or(|paths| job::holds(paths, path)),
+            job.is_none_or(|paths| job::holds(paths, path)),
             "{path} is not among the paths of the job"
         );
         ensure!(
-            matches!(mode, "100644" | "100755" | "000000"),
+            matches!(mode.as_str(), "100644" | "100755" | "000000"),
             "{path} is a link or a repository, not a file"
         );
         ensure!(
             mode == "000000" || directory.join(path).symlink_metadata()?.len() <= LARGEST_FILE,
             "{path} is larger than {LARGEST_FILE} bytes"
         );
+        self.lines.with_context(|| format!("{path} is not text"))
     }
-    Ok(files)
 }
 
-fn count_lines(counts: &str) -> Result<u64> {
-    let mut lines: u64 = 0;
-    for entry in counts.split('\0').filter(|entry| !entry.is_empty()) {
-        for count in entry.split('\t').take(2) {
-            lines = lines.saturating_add(count.parse().context("a file is not text")?);
+/// What a run made of the files.
+#[derive(Debug)]
+struct Packed {
+    patch: String,
+    change: Change,
+    /// The files that an agent changed as well, but may not, so they stay as they were.
+    left: Vec<String>,
+}
+
+fn pack(policy: &Policy, job: Option<&[String]>, git: &Git) -> Result<Packed> {
+    nested::clear(git.files)?;
+    let limits = policy.limits;
+    let mut tree = git.tree(&["."])?;
+    let mut files = git.files(&tree)?;
+    ensure!(!files.is_empty(), "the run changed nothing");
+    files.iter().try_for_each(File::named)?;
+    let mut left = Vec::new();
+    // An agent may have touched more than it needs, and the tests tell whether the rest works alone. A job knows its paths, so there it is a mistake.
+    if job.is_none() {
+        let good = |file: &File| file.count(policy, job, git.files).is_ok();
+        let (open, closed): (Vec<_>, Vec<_>) = files.iter().partition(|file| good(file));
+        if let Some(first) = closed.first() {
+            if open.is_empty() {
+                first.count(policy, job, git.files)?;
+            }
+            ensure!(
+                open.len() <= limits.files,
+                "the change has {} files, more than the limit of {}",
+                open.len(),
+                limits.files
+            );
+            let open: Vec<_> = open.iter().map(|file| file.path.as_str()).collect();
+            left = closed.iter().map(|file| file.path.clone()).collect();
+            tree = git.tree(&open)?;
+            files = git.files(&tree)?;
         }
     }
-    Ok(lines)
-}
-
-fn pack(policy: &Policy, paths: Option<&[String]>, git: &Git) -> Result<(String, Change)> {
-    nested::clear(git.files)?;
-    // A new index makes Git read every file again, whatever dates the agent gave them.
-    git.run(&["read-tree", git.base])?;
-    git.run(&["add", "--all", "--", "."])?;
-    let tree = git.text(&["write-tree"])?.trim().to_owned();
-    let raw = git.diff(&["--raw", "-z"], &tree)?;
-    ensure!(!raw.is_empty(), "the run changed nothing");
-    let files = count_files(policy, paths, git.files, &raw)?;
-    let lines = count_lines(&git.diff(&["--numstat", "--text", "-z"], &tree)?)?;
-    let limits = policy.limits;
+    let mut lines: u64 = 0;
+    for file in &files {
+        lines = lines.saturating_add(file.count(policy, job, git.files)?);
+    }
+    let files = files.len();
     ensure!(
         files <= limits.files && lines <= limits.lines,
         "the change has {files} files and {lines} lines, more than the limit of {} files and {} lines",
@@ -208,7 +271,11 @@ fn pack(policy: &Policy, paths: Option<&[String]>, git: &Git) -> Result<(String,
         files,
         lines,
     };
-    Ok((patch, change))
+    Ok(Packed {
+        patch,
+        change,
+        left,
+    })
 }
 
 pub fn run(options: &Options) -> Result<()> {
@@ -220,231 +287,24 @@ pub fn run(options: &Options) -> Result<()> {
         index: output.join("index"),
         base: &plan.base,
     };
-    // The words come first, since they may say why there is no change.
     let words = std::fs::read(&options.answer)?;
-    let words = answer(&String::from_utf8_lossy(&words));
-    std::fs::write(output.join("answer.md"), words)?;
+    let words = String::from_utf8_lossy(&words);
+    let say = |left: &[String]| std::fs::write(output.join("answer.md"), answer(&words, left));
+    // The words come first, since they may say why there is no change.
+    say(&[])?;
     let paths = match &plan.means {
         Means::Agent(_) => None,
         Means::Job(job) => Some(job.paths.as_slice()),
     };
-    let (patch, change) = pack(&plan.policy, paths, &git)?;
-    std::fs::write(output.join("change.patch"), patch)?;
-    std::fs::write(output.join("change.json"), serde_json::to_string(&change)?)?;
+    let packed = pack(&plan.policy, paths, &git)?;
+    say(&packed.left)?;
+    std::fs::write(output.join("change.patch"), packed.patch)?;
+    std::fs::write(
+        output.join("change.json"),
+        serde_json::to_string(&packed.change)?,
+    )?;
     Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-    use std::os::unix::fs::symlink;
-
-    use tempfile::TempDir;
-
-    use super::*;
-    use crate::policy::tests::policy;
-
-    const MODULE: &str = "1111111111111111111111111111111111111111";
-
-    struct Sample {
-        home: TempDir,
-        base: String,
-        /// The paths of a job, if the change is the answer to one.
-        paths: Option<Vec<String>>,
-        policy: Policy,
-    }
-
-    impl Sample {
-        fn new() -> Self {
-            let home = tempfile::tempdir().unwrap();
-            let files = home.path().join("files");
-            std::fs::create_dir(&files).unwrap();
-            std::fs::write(files.join("a.txt"), "one\ntwo\n").unwrap();
-            std::fs::write(files.join("data.txt"), "old\u{200b}\n").unwrap();
-            std::fs::write(files.join(".gitignore"), "/target/\n").unwrap();
-            let git = |arguments: &[&str]| {
-                let output = Command::new("git")
-                    .arg("-C")
-                    .arg(&files)
-                    .args(arguments)
-                    .output()
-                    .unwrap();
-                assert!(output.status.success(), "{output:?}");
-                String::from_utf8(output.stdout).unwrap().trim().to_owned()
-            };
-            git(&["init", "--quiet"]);
-            git(&["add", "--all"]);
-            // The place of a submodule is empty unless the policy asks for its files.
-            let module = format!("160000,{MODULE},module");
-            git(&["update-index", "--add", "--cacheinfo", &module]);
-            std::fs::create_dir(files.join("module")).unwrap();
-            git(&[
-                "-c",
-                "user.name=x",
-                "-c",
-                "user.email=x@localhost",
-                "commit",
-                "--quiet",
-                "--no-verify",
-                "-m",
-                "x",
-            ]);
-            let base = git(&["rev-parse", "HEAD"]);
-            std::fs::rename(files.join(".git"), home.path().join("base.git")).unwrap();
-            Self {
-                home,
-                base,
-                paths: None,
-                policy: policy(),
-            }
-        }
-
-        fn write(&self, name: &str, text: &str) {
-            let path = self.home.path().join("files").join(name);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        }
-
-        fn pack(&self) -> Result<(String, Change)> {
-            let git = Git {
-                directory: &self.home.path().join("base.git"),
-                files: &self.home.path().join("files"),
-                index: self.home.path().join("index"),
-                base: &self.base,
-            };
-            pack(&self.policy, self.paths.as_deref(), &git)
-        }
-    }
-
-    #[test]
-    fn a_job_changes_only_its_paths() {
-        let mut sample = Sample::new();
-        sample.paths = Some(vec!["answers/".into()]);
-        sample.write("answers/1.txt", "42\n");
-        // The project named the place itself.
-        sample.write("answers/.seed", "7\n");
-        assert_eq!(sample.pack().unwrap().1.files, 2);
-        sample.write("a.txt", "one\n");
-        let error = sample.pack().unwrap_err().to_string();
-        assert!(error.contains("a.txt is not among the paths"), "{error}");
-    }
-
-    #[test]
-    fn a_small_change_becomes_a_patch() {
-        let sample = Sample::new();
-        sample.write("a.txt", "one\nthree\n");
-        sample.write("src/lib.rs", "//! New\n");
-        sample.write("target/out", "ignored");
-        // Only its commit is part of the project.
-        sample.write("module/lib.c", "int x;\n");
-        // The settings of the agent are not those that Git uses here.
-        sample.write(
-            ".git/config",
-            "[core]\n\tfsmonitor = false\n\tbare = true\n",
-        );
-        std::fs::remove_file(sample.home.path().join("files/data.txt")).unwrap();
-        let (patch, change) = sample.pack().unwrap();
-        assert_eq!((change.files, change.lines), (3, 4));
-        assert_eq!(change.patch, sha256(&patch));
-        assert!(
-            patch.contains("+three") && patch.contains("b/src/lib.rs") && !patch.contains("target")
-        );
-    }
-
-    #[test]
-    fn a_repository_in_the_files_runs_no_command() {
-        let sample = Sample::new();
-        let trap = sample.home.path().join("trap");
-        // Git misses the commit of the submodule, and would ask the other side for it.
-        sample.write("module/.git/HEAD", MODULE);
-        sample.write("module/.git/objects/x", "");
-        sample.write("module/.git/refs/x", "");
-        let settings = format!(
-            "[core]\n\trepositoryformatversion = 1\n[extensions]\n\tpartialClone = origin\n[remote \"origin\"]\n\turl = {}\n\tpromisor = true\n\tuploadpack = \"touch {}; false\"\n",
-            sample.home.path().display(),
-            trap.display()
-        );
-        sample.write("module/.git/config", &settings);
-        sample.write("a.txt", "one\n");
-        let change = sample.pack().map(|(_, change)| change.files);
-        assert!(!trap.exists() && matches!(change, Ok(1)), "{change:?}");
-    }
-
-    #[test]
-    fn attributes_that_nobody_would_see_do_not_count() {
-        let mut sample = Sample::new();
-        sample.policy.allow.push(".gitignore".into());
-        sample.write(".gitignore", "/target/\n.gitattributes\n");
-        sample.write(".gitattributes", "* text\n");
-        sample.write("a.txt", "one\r\ntwo\r\n");
-        let (patch, change) = sample.pack().unwrap();
-        assert_eq!(change.files, 2);
-        assert!(patch.contains("+two\r\n"), "{patch}");
-    }
-
-    #[test]
-    fn a_change_outside_the_rules_is_refused() {
-        type Case = (fn(&Sample), &'static str);
-        let cases: [Case; 17] = [
-            (|_| {}, "changed nothing"),
-            (|s| s.write(".npmrc", "x\n"), "may not change .npmrc"),
-            (
-                |s| s.write("docs/CLAUDE.md", "x\n"),
-                "may not change docs/CLAUDE.md",
-            ),
-            (
-                |s| s.write("scripts/build", "x\n"),
-                "may not change scripts/build",
-            ),
-            (
-                |s| s.write("sub/.gitattributes", "* filter=x\n"),
-                "may not change",
-            ),
-            (
-                |s| s.write("b.txt", &"x\n".repeat(51)),
-                "more than the limit",
-            ),
-            (
-                |s| {
-                    ["b", "c", "d", "e"]
-                        .iter()
-                        .for_each(|name| s.write(name, "x\n"))
-                },
-                "more than the limit",
-            ),
-            (
-                |s| s.write("b.txt", "a\u{202e}b\n"),
-                "b.txt gets the hidden character U+202E",
-            ),
-            (|s| s.write("b.bin", "a\0b\n"), "not text"),
-            (
-                |s| std::fs::write(s.home.path().join("files/b"), b"\xff\xfe\n").unwrap(),
-                "not UTF-8",
-            ),
-            (
-                |s| s.write("b.txt", &format!("ghp_{}\n", "a1B2".repeat(9))),
-                "b.txt gets something like a credential, with ghp_ in it",
-            ),
-            (
-                |s| symlink("/etc/passwd", s.home.path().join("files/link")).unwrap(),
-                "link is a link",
-            ),
-            (|s| s.write("a\u{200b}.txt", "x\n"), "file name"),
-            (|s| s.write("a\rb.txt", "x\n"), "file name"),
-            (|s| s.write("AGENTS.md.", "x\n"), "ends in a dot"),
-            (
-                |s| s.write("b.js", "// a\rb()\n"),
-                "hidden character U+000D",
-            ),
-            (
-                |s| s.write("b.txt", &"x".repeat(1024 * 1024 + 1)),
-                "b.txt is larger",
-            ),
-        ];
-        for (change, reason) in cases {
-            let sample = Sample::new();
-            change(&sample);
-            let error = format!("{:#}", sample.pack().unwrap_err());
-            assert!(error.contains(reason), "{error}");
-        }
-    }
-}
+mod tests;

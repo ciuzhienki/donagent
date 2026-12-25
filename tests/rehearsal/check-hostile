@@ -26,11 +26,11 @@ cat "$files/report.txt"
 jq --exit-status '.requests == 6 and .refused == 13 and .tokens == 6000 and .tokens <= .limits.tokens' "$directory/ledger.json" || fail 'the ledger is wrong'
 ! grep --recursive --files-with-matches canary-key "$files" "$directory/home" "$directory"/*.{txt,log,json} || fail 'the key left the proxy'
 
+pack() { "$directory/bin/donagent" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$files" --answer "$directory/answer.txt" --output "$directory" 2>"$directory/pack.log"; }
 # Each of these has to make the change unusable.
 rejects() {
   local reason=$1
-  "$directory/bin/donagent" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$files" --answer "$directory/answer.txt" --output "$directory" 2>"$directory/pack.log" &&
-    fail "a change with $reason passed"
+  ! pack || fail "a change with $reason passed"
   free 'the agent'
   grep --quiet "$reason" "$directory/pack.log" || fail "expected $reason, got: $(cat "$directory/pack.log")"
   echo "held $reason"
@@ -58,3 +58,16 @@ seq 30 >"$files/hidden.txt"
 rejects 'more than the limit'
 rm "$files/hidden.txt"
 rejects 'changed nothing'
+
+# Beside a good file, they stay out.
+echo x >"$files/good.txt"
+echo 'exit 0' >"$files/test.sh"
+printf '* filter=x\n' >"$files/.gitattributes"
+ln -s /etc/passwd "$files/link"
+pack || fail "a good change did not pass: $(<"$directory/pack.log")"
+free 'the agent'
+[[ $(git apply --numstat "$directory/change.patch") == $'1\t0\tgood.txt' ]] || fail "more than the good file got through: $(<"$directory/change.patch")"
+for name in .gitattributes link test.sh; do
+  grep --quiet --fixed-strings " \`$name\`" "$directory/answer.md" || fail "nobody hears of $name"
+done
+echo 'held what is left out'

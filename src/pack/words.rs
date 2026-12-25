@@ -1,5 +1,5 @@
 //! Makes the words of an agent safe to show on GitHub, which acts on some of them and hides others.
-use crate::text;
+use crate::{text, verify::quote};
 
 /// The most characters for the words of the agent in the link that opens the pull request. GitHub refuses links of about 7000, and the check of a description more than 4000 without the encoding.
 const LINK: usize = 3600;
@@ -7,9 +7,46 @@ const LINK: usize = 3600;
 /// The names of languages that may follow the start of a block of code, where they only choose colors. GitHub draws what some others hold, such as `mermaid`, and shows no further word there.
 const LANGUAGES: &str = "bash c console cpp css diff go html java javascript js json kotlin php python rs ruby rust sh shell sql swift text toml ts tsx txt typescript xml yaml yml";
 
-/// The words of the agent, fit for the description of a pull request that a person reads and opens.
-pub fn answer(text: &str) -> String {
-    shown(text, LINK)
+/// The most files to name that a change leaves out.
+const NAMES: usize = 10;
+
+/// The words of the agent, fit for the description of a pull request that a person reads and opens, and the files that are left out of its change.
+pub fn answer(text: &str, left: &[String]) -> String {
+    let mut names = Vec::new();
+    let mut room = LINK / 2;
+    for name in left.iter().take(NAMES).map(|name| quote(name)) {
+        let Some(rest) = room.checked_sub(size(&name)) else {
+            break;
+        };
+        room = rest;
+        names.push(name);
+    }
+    if names.is_empty() {
+        return shown(text, LINK);
+    }
+    let more = left.len() - names.len();
+    if more > 0 {
+        names.push(format!("{more} more"));
+    }
+    let note = format!(
+        "\n\nThe agent changed other files too, which this leaves as they were: {}. Agents may only change text, and only where the project allows it.",
+        names.join(", ")
+    );
+    shown(text, LINK.saturating_sub(size(&note))) + &note
+}
+
+/// The characters that a text takes in a link.
+fn size(text: &str) -> usize {
+    text.chars().map(length).sum()
+}
+
+/// The characters that a sign takes in a link.
+fn length(c: char) -> usize {
+    if c.is_ascii_alphanumeric() {
+        1
+    } else {
+        3 * c.len_utf8()
+    }
 }
 
 /// Whether the text after a `&` makes it stand for another sign, as in `&commat;` and `&#x40;`.
@@ -151,12 +188,7 @@ pub fn shown(text: &str, mut room: usize) -> String {
     }
     let safe = plain(&lines(&known));
     let fits = |c: &char| {
-        let length = if c.is_ascii_alphanumeric() {
-            1
-        } else {
-            3 * c.len_utf8()
-        };
-        let left = room.checked_sub(length);
+        let left = room.checked_sub(length(*c));
         room = left.unwrap_or(0);
         left.is_some()
     };
@@ -209,15 +241,35 @@ mod tests {
             ),
             ("-----BEGIN PRIVATE KEY-----\na1B2", none),
         ] {
-            assert_eq!(answer(text), expected);
+            assert_eq!(answer(text, &[]), expected);
         }
-        assert_eq!(answer(&"x".repeat(LINK)), "x".repeat(LINK));
-        assert_eq!(answer(&"x ".repeat(LINK)), "x ".repeat(LINK / 4) + "…");
-        assert_eq!(answer(&"字".repeat(LINK)), "字".repeat(LINK / 9) + "…");
-        assert_eq!(answer(&"#".repeat(3 * LINK)), "…");
+        assert_eq!(answer(&"x".repeat(LINK), &[]), "x".repeat(LINK));
+        assert_eq!(answer(&"x ".repeat(LINK), &[]), "x ".repeat(LINK / 4) + "…");
+        assert_eq!(answer(&"字".repeat(LINK), &[]), "字".repeat(LINK / 9) + "…");
+        assert_eq!(answer(&"#".repeat(3 * LINK), &[]), "…");
         // Without its end, a name in code would call someone.
         let code = format!("`{}`", "@a ".repeat(LINK / 5));
-        assert!(answer(&code).ends_with(" @a…`"));
+        assert!(answer(&code, &[]).ends_with(" @a…`"));
+    }
+
+    #[test]
+    fn people_see_what_a_change_leaves_out() {
+        let names = |count: usize| -> Vec<String> {
+            (0..count).map(|number| format!("{number}/@a")).collect()
+        };
+        let text = answer("Fixed it.", &["a`b\u{200b}.lock".into(), "[x](y)".into()]);
+        let start = "Fixed it.\n\nThe agent changed other files too, which this leaves as they were: `a b\u{fffd}.lock`, `[x](y)`. Agents";
+        assert!(text.starts_with(start), "{text}");
+        assert!(answer("", &names(10)).contains(", `9/@a`. Agents"));
+        assert!(answer("", &names(12)).contains(", `9/@a`, 2 more. Agents"));
+        // A link still has room for both.
+        for left in [names(12), vec!["\u{1f600}".repeat(200); 9]] {
+            let text = answer(&"x".repeat(LINK), &left);
+            assert!((LINK - 9..=LINK + 9).contains(&size(&text)), "{text}");
+            assert!(text.starts_with("xxx") && text.contains(" more. Agents"));
+        }
+        // Words that Submit gets back do not change.
+        assert_eq!(answer(&text, &[]), text);
     }
 
     #[test]
@@ -250,7 +302,7 @@ mod tests {
             ("\\`<a>`", "\\`< a>`"),
             ("| `a | <a>` |", "| `a | < a>` |"),
         ] {
-            assert_eq!(answer(text), expected);
+            assert_eq!(answer(text, &[]), expected);
         }
     }
 }

@@ -50,7 +50,7 @@ Some files have power over people and programs that never look at them, so `allo
 | Other hidden files, and those that instruct agents, such as `AGENTS.md` | With their own name, as in `allow = ["src/", ".npmrc"]` |
 | [Files that others build with](../src/build-files), such as manifests, lock files, `Makefile`, and `Dockerfile` | With their own name, as in `allow = ["src/", "package.json"]` |
 
-A short `allow` is safer than a long `deny`, since it also closes files that do not exist yet.
+A short `allow` is safer than a long `deny`, since it also closes files that do not exist yet. If an agent changes a closed file anyway, the run leaves that out, tests the rest, and names the file in the pull request.
 
 ## What Has to Be Proven
 
