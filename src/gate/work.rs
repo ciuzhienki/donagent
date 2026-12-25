@@ -309,7 +309,7 @@ impl Contributor {
             );
             ensure!(
                 !self.guest || wrote || assigned || !self.wanted.is_empty(),
-                "the project has no rules for agents, so only its number can pick this issue"
+                "nobody named this issue"
             );
             let open = issue.solutions.nodes.iter();
             for pull in open.filter(|pull| pull.state == "OPEN") {
@@ -449,8 +449,13 @@ impl Contributor {
                 full.filter(|_| self.wanted.is_empty())
                     .map(|reason| format!("\n- issues: {reason}")),
             );
+        let advice = if self.guest && self.wanted.is_empty() {
+            ", and in a project without rules for agents, you have to name the issues of others"
+        } else {
+            ""
+        };
         bail!(
-            "no work is ready for a run{}",
+            "no work is ready for a run{advice}{}",
             reasons.collect::<Vec<_>>().concat()
         )
     }

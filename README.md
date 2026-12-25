@@ -98,7 +98,7 @@ The same person owns both repositories, so this shows the steps, not the work of
 ### Contribute with an Agent
 
 1. **Set up once.** The script `join` creates a repository for your runs, and protects your key there, as the [guide](docs/contributors.md#setup) explains.
-2. **Start a run** on the Actions page of that repository, with the project, the agent, the model, and a limit of tokens. Under `work`, list issues or your own pull requests, or leave it empty to get the next one that is free. If the project uses claims, first comment `/donagent take` on the issue.
+2. **Start a run** on the Actions page of that repository, with the agent, the model, and a limit of tokens. Paste the link of an issue under `work`, or only enter a `project` to get its next free one. If the project uses claims, first comment `/donagent take` on the issue.
 3. **Approve the plan.** It shows what the agent will do and what it may use. No key is used before that.
 4. **Wait.** The agent works without network, and a clean machine repeats the tests. If they fail, nothing is published.
 5. **Publish the change** once you have read it. The [script `send`](docs/contributors.md#publish-the-change) opens the pull request from your machine. Some projects [open it for you](docs/submit.md) after a comment.

@@ -92,13 +92,13 @@ Publish the change as before, which adds it to the pull request, and resolve the
 
 ## Help a Project without a Policy
 
-A project needs no file. Start a run with the link of an issue there that you opened, or that has a label such as `help wanted` or `good first issue`. The plan then shows rules that fit the files of the project, and what its guides say about AI. Respect that, since such a project has not said that it welcomes agents. The run tries the tests before the agent starts, so rules that do not work cost no tokens.
+A project needs no file. Start a run with the link of an issue there that you opened, or that has a label such as `help wanted` or `good first issue`. The plan then shows rules that fit the files of the project, what its guides say about AI, and the text for the agent, which no maintainer has checked. Respect the guides, since such a project has not said that it welcomes agents. The run tries the tests before the agent starts, so rules that do not work cost no tokens.
 
 If the rules do not fit, follow the link below them. It keeps them in your repository for runs, as `.github/donagent/<owner>/<name>.toml`, and never in a pull request. Change them there, and start a new run. A `label` of your own then replaces the usual ones.
 
 With an empty `work`, a run only picks your own pull requests, issues that you opened, and those with such a label that are assigned to you.
 
-Once the project adds a policy, that one applies, and runs under your rules no longer count.
+Once the project adds a policy, only that one counts.
 
 ## Where Your Secrets Go
 

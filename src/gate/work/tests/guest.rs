@@ -11,7 +11,7 @@ fn a_project_without_rules_gets_no_work_that_nobody_wanted() {
     let mut plain = issue(6);
     plain["labels"]["nodes"] = json!([{"name": "bug"}]);
     for (wanted, item, picked) in [
-        (&[][..], issue(7), Err("only its number")),
+        (&[][..], issue(7), Err("name the issues of others")),
         (&[7][..], issue(7), Ok(7)),
         (&[6][..], plain, Err("no label such as `help wanted`")),
         (&[][..], own.clone(), Ok(8)),
