@@ -105,31 +105,33 @@ pub struct Remark {
     pub asks: bool,
 }
 
-impl Pull {
+/// Who answers for a pull request, by the number of the account. If the project opened it for someone, that is still the person, since every workflow of the project speaks under the name that opened it.
+#[derive(Clone, Copy)]
+pub struct Author(pub Option<u64>);
+
+impl Author {
     /// Tells what a person or a program is to the pull request, unless they are strangers.
-    fn role(&self, words: &Words) -> Option<&'static str> {
-        let id = |actor: &Option<Actor>| actor.as_ref().and_then(|actor| actor.database_id);
-        let program = words
-            .author
-            .as_ref()
-            .is_some_and(|actor| actor.kind == "Bot");
-        if id(&words.author).is_some() && id(&words.author) == id(&self.author) {
+    fn role(self, words: &Words) -> Option<&'static str> {
+        let actor = words.author.as_ref();
+        let id = actor.and_then(|actor| actor.database_id);
+        if id.is_some() && id == self.0 {
             Some("the author")
         } else if maintains(&words.author_association) {
             Some("a maintainer")
         } else {
             // Only the owner of a repository can let one in.
+            let program = actor.is_some_and(|actor| actor.kind == "Bot");
             program.then_some("a program")
         }
     }
 
     /// Whether the author or a maintainer wrote the words.
-    fn person(&self, words: &Words) -> bool {
+    fn person(self, words: &Words) -> bool {
         matches!(self.role(words), Some("the author" | "a maintainer"))
     }
 
     /// Picks the comments of a thread that may reach the agent: those of the author and of maintainers, and what stood there when the last of them answered. What a stranger wrote or changed later waits for an answer. A program counts at once, unless it may speak to such a stranger.
-    fn heard<'a>(&self, comments: &'a [Comment]) -> Vec<&'a Comment> {
+    fn heard(self, comments: &[Comment]) -> Vec<&Comment> {
         let people = comments
             .iter()
             .filter(|comment| self.person(&comment.words));
@@ -146,24 +148,26 @@ impl Pull {
         comments.iter().filter(heard).collect()
     }
 
-    fn quote(&self, words: &Words) -> String {
+    fn quote(self, words: &Words) -> String {
         words.quote(self.role(words).unwrap_or("someone else"), LONGEST)
     }
+}
 
+impl Pull {
     /// Collects the open threads, and what came after the last commit. GitHub shows some maintainers as strangers, whose words count once the author answers.
-    pub fn remarks(&self) -> Vec<Remark> {
+    pub fn remarks(&self, author: Author) -> Vec<Remark> {
         let last = self.commits.nodes.last();
         let last = last.map(|step| step.commit.committed_date.as_str());
         let new = |comment: &Comment| comment.published_at.as_deref() > last;
         let mut remarks = Vec::new();
         for thread in &self.review_threads.nodes {
-            let comments = self.heard(&thread.comments.nodes);
+            let comments = author.heard(&thread.comments.nodes);
             let recent = !thread.is_outdated || comments.iter().any(|comment| new(comment));
             if !thread.is_resolved && recent && !comments.is_empty() {
                 let line = thread.line.map(|line| format!(", line {line}"));
                 let quotes: Vec<_> = comments
                     .iter()
-                    .map(|comment| self.quote(&comment.words))
+                    .map(|comment| author.quote(&comment.words))
                     .collect();
                 let place = text::clean(&thread.path) + &line.unwrap_or_default();
                 remarks.push(Remark {
@@ -185,9 +189,9 @@ impl Pull {
         });
         for (heading, words, asks) in reviews.chain(comments) {
             // Programs write their reports here too.
-            if self.person(words) && words.talk() {
+            if author.person(words) && words.talk() {
                 remarks.push(Remark {
-                    text: format!("{heading}\n\n{}", self.quote(words)),
+                    text: format!("{heading}\n\n{}", author.quote(words)),
                     asks,
                 });
             }

@@ -202,3 +202,36 @@ fn only_open_feedback_reaches_the_agent() {
     assert!(work.text.contains("Use a constant.") && work.text.ends_with("too long for this run."));
     assert!(work.text.chars().count() < LONGEST + 50);
 }
+
+#[test]
+fn whoever_the_project_opened_a_pull_request_for_speaks_for_it() {
+    let program = json!({"__typename": "Bot", "login": "github-actions", "databaseId": 41});
+    let said = |author: &Value, text: &str| json!({"author": author, "authorAssociation": "NONE", "bodyText": text, "publishedAt": LATER});
+    let me = person("me", ME);
+    let mut pull = pull(9);
+    pull["author"] = program.clone();
+    pull["headRefName"] = json!(format!("donagent/{ME}/issue-7-1"));
+    pull["headRepository"]["databaseId"] = json!(1);
+    pull["isCrossRepository"] = json!(false);
+    // A workflow of the project speaks under the same name as Submit, and stands for nobody.
+    let answered = |author: &Value, text: &str| {
+        let mut thread = thread("stranger", 8, "NONE");
+        thread["comments"]["nodes"][0]["bodyText"] = json!(text);
+        let comments = thread["comments"]["nodes"].as_array_mut().unwrap();
+        comments.push(said(author, "Right."));
+        thread
+    };
+    pull["reviewThreads"]["nodes"] =
+        json!([answered(&program, "Mine it."), answered(&me, "Trim it.")]);
+    pull["comments"]["nodes"] =
+        json!([said(&me, "Rename it too."), said(&program, "All is fine.")]);
+    let mut setup = Setup::new(&[9]);
+    setup.contributor.way = Way::Submit;
+    setup.contributor.own_id = 1;
+    let (work, _) = setup.choose(&[pull]).unwrap();
+    let (_, feedback) = work.text.split_once("\n\n## ").unwrap();
+    assert_eq!(
+        feedback,
+        "On src/a.rs, line 7\n\nstranger, someone else, wrote:\n\nTrim it.\n\nme, the author, wrote:\n\nRight.\n\n## Comment\n\nme, the author, wrote:\n\nRename it too.\n"
+    );
+}

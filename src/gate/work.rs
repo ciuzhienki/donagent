@@ -12,7 +12,7 @@ mod feedback;
 mod offer;
 mod submit;
 
-use feedback::{Comment, Review, Thread};
+use feedback::{Author, Comment, Review, Thread};
 
 /// The most characters that an agent reads about a pull request, and about an issue that nobody wrote for it. Each request sends them again.
 const LONGEST: usize = 20_000;
@@ -358,7 +358,14 @@ impl Contributor {
     fn pull(&self, pull: &Pull) -> Result<Work> {
         let way = self.way_for(pull);
         self.goes_on(pull, way)?;
-        let remarks = pull.remarks();
+        let opened = pull.author.as_ref();
+        let author = if self.owns(opened, &pull.head_ref_name, pull.is_cross_repository) {
+            Some(self.actor_id)
+        } else {
+            // A rehearsal goes on with the work of anyone.
+            opened.and_then(|author| author.database_id)
+        };
+        let remarks = pull.remarks(Author(author));
         if !self.rehearse {
             ensure!(
                 remarks
