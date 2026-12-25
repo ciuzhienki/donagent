@@ -32,9 +32,11 @@ read -r private branch <<<"$facts"
   exit 1
 }
 
-# Before the workflow and the key, so that neither is ever there without a person to ask.
+# Before the workflow and the key, so that neither is ever there without a person to ask. An environment that already does so keeps its settings, such as more reviewers.
 environment=repos/$repository/environments/donagent
-gh api --method PUT "$environment" --silent --input - <<<"{\"reviewers\": [{\"type\": \"User\", \"id\": $id}], \"deployment_branch_policy\": {\"protected_branches\": false, \"custom_branch_policies\": true}}"
+asks=$(gh api "$environment" --jq '.deployment_branch_policy.custom_branch_policies == true and any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length) > 0)' 2>/dev/null) || asks=
+[[ $asks == true ]] ||
+  gh api --method PUT "$environment" --silent --input - <<<"{\"reviewers\": [{\"type\": \"User\", \"id\": $id}], \"deployment_branch_policy\": {\"protected_branches\": false, \"custom_branch_policies\": true}}"
 [[ $(gh api "$environment/deployment-branch-policies" --jq ".branch_policies[] | select(.name == \"$branch\") | .name") ]] ||
   gh api --method POST "$environment/deployment-branch-policies" --silent -f "name=$branch" -f type=branch
 # No answer means no.

@@ -147,6 +147,7 @@ fn one_command_sets_up_a_repository_for_runs() {
 'repo create'*) echo "$*" >>calls.txt; echo false main >about.txt ;;
 'api repos/me/donagent-runs --jq'*) cat about.txt || exit 1 ;;
 *'--input -') echo "$* $(cat)" >>calls.txt ;;
+'api repos/me/donagent-runs/environments/donagent --jq'*) jq -r "$4" environment.json ;;
 'secret list'*) cat secrets.txt ;;
 'api repos/me/donagent-runs/environments/donagent/deployment-branch-policies --jq'*) cat rules.txt ;;
 'api repos/me/donagent-runs/contents/'*' --jq .sha') cat form.txt || exit 1 ;;
@@ -193,14 +194,27 @@ fn one_command_sets_up_a_repository_for_runs() {
     let printed = String::from_utf8(output.stdout).unwrap();
     assert!(printed.contains("gh workflow run donagent.yml --repo me/donagent-runs"));
 
-    // Another key later changes nothing else.
+    // Another key later changes nothing else, but an environment that would not ask gets a person.
     write("rules.txt", "main\n");
     write("form.txt", "hash\n");
-    let (output, calls) = join(&["claude-subscription"]);
     let secret = "secret set DONAGENT_CLAUDE_TOKEN --env donagent --repo me/donagent-runs";
-    assert_eq!(calls, format!("{environment}\n{secret}\n"));
-    let printed = String::from_utf8(output.stdout).unwrap();
-    assert!(printed.contains("-f agent=claude -f provider=claude-subscription"));
+    let main = json!({"protected_branches": false, "custom_branch_policies": true});
+    for (reviewers, branches, stays) in [
+        (0, &main, false),
+        (1, &Value::Null, false),
+        (1, &main, true),
+        (2, &main, true),
+    ] {
+        write("environment.json", &self::environment(reviewers, branches));
+        let (output, calls) = join(&["claude-subscription"]);
+        let calls: Vec<_> = calls.lines().collect();
+        let (last, first) = calls.split_last().unwrap();
+        assert_eq!(*last, secret);
+        let changed = if stays { vec![] } else { vec![&*environment] };
+        assert_eq!(first, changed, "{reviewers} {branches}");
+        let printed = String::from_utf8(output.stdout).unwrap();
+        assert!(printed.contains("-f agent=claude -f provider=claude-subscription"));
+    }
 
     // Nothing that is there goes without an answer.
     write("form.txt", "old\n");
@@ -216,7 +230,7 @@ fn one_command_sets_up_a_repository_for_runs() {
     ] {
         let (output, calls) = answer(&["gemini"], answers);
         assert!(output.status.success(), "{output:?}");
-        let calls: Vec<_> = calls.lines().skip(1).collect();
+        let calls: Vec<_> = calls.lines().collect();
         assert_eq!(calls, more, "{answers:?}");
     }
 
