@@ -339,7 +339,7 @@ fn board(pages: &[Page], privacy: Option<&Privacy>) -> Result<String> {
     let mut anonymous = Person::default();
     let mut hidden = 0;
     let mut shown = 0;
-    let mut people = BTreeMap::<String, Person>::new();
+    let mut people = BTreeMap::new();
     let mut counted = HashSet::new();
     let mut latest = String::new();
     let pulls = pages.iter().flat_map(|page| {
@@ -348,6 +348,16 @@ fn board(pages: &[Page], privacy: Option<&Privacy>) -> Result<String> {
         let main = |pull: &&Pull| pull.base_ref_name == repository.default_branch_ref.name;
         repository.pull_requests.nodes.iter().filter(main)
     });
+    // GitHub returns the current login on direct work. Older Submit records keep the name at submission.
+    let mut names = BTreeMap::new();
+    for pull in pulls.clone() {
+        if let Some(author) = &pull.author
+            && !submit::program(&author.kind, &author.login)
+            && let Some(id) = author.id
+        {
+            names.insert(id, author.login.clone());
+        }
+    }
     let known = pulls.filter_map(|pull| Some((pull, evidence(pull)?, pull.author.as_ref()?)));
     for (pull, (summary, sources), author) in known {
         let Some(login) = person(author, &sources) else {
@@ -360,12 +370,18 @@ fn board(pages: &[Page], privacy: Option<&Privacy>) -> Result<String> {
         } else {
             author.id
         };
+        let login = match id {
+            Some(id) => names.entry(id).or_insert(login).clone(),
+            None => login,
+        };
         let hide = privacy.is_some_and(|settings| settings.hides(id));
         let person = if hide {
             hidden += 1;
             &mut anonymous
         } else {
-            people.entry(login.clone()).or_default()
+            people
+                .entry((login.clone(), id))
+                .or_insert_with(Person::default)
         };
         person.merged += u64::from(pull.state == "MERGED");
         let proven = summary.evidence == Evidence::Attested && summary.share.is_none();
@@ -429,7 +445,10 @@ fn board(pages: &[Page], privacy: Option<&Privacy>) -> Result<String> {
         }
         return Ok(text);
     }
-    let mut people: Vec<_> = people.into_iter().collect();
+    let mut people: Vec<_> = people
+        .into_iter()
+        .map(|((login, _), person)| (login, person))
+        .collect();
     // Only merged work counts, so that spending tokens or starting runs leads nowhere.
     let worth = |person: &Person| (person.merged, person.proven);
     people.sort_by_key(|(_, person)| Reverse(worth(person)));

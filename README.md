@@ -6,20 +6,20 @@
 <!-- Optional. A banner and badges. -->
 
 <!-- The project description. -->
-Donagent brings donated AI quota and machines to open source, with an Intel TDX pilot for confidential computing.
+Donagent lets you lend AI quota and machines to open source. Its confidential computing pilot uses dstack.
 
 [Contribution board](https://github.com/ciuzhienki/donagent/issues/1) · [Find an issue](https://github.com/ciuzhienki/donagent/issues?q=is%3Aissue+is%3Aopen+-label%3Acompute)
 
 <!-- Optional when this is a supporting repository. The 2 to 5 ideas that the project rests on, each a plain sentence on what it does and by which means. -->
 
 - **Lend what the project lacks.** Use your own agent quota to fix an issue or review a pull request. An ARM machine can run tests the maintainers cannot run locally.
-- **Verify work on a machine you do not control.** A signature tells you which machine signed an answer. The [confidential computing pilot](docs/tdx.md) uses Intel TDX to verify that an approved worker ran on the expected inputs and produced that answer.
+- **Verify work on a machine you do not control.** In the [confidential computing pilot](docs/tdx.md), [dstack](https://dstack.org/) links the approved worker, the job inputs, and the exact answer through hardware evidence. A separate project test checks the answer.
 - **Review the change independently.** A fresh session reads the patch. The project checks the evidence and CI before [automatic merging](docs/automation.md) can proceed.
 - **Choose what the board shows.** You can hide your entries on the [board](https://github.com/ciuzhienki/donagent/issues/1). Your public GitHub activity can still identify you.
 
 <!-- Optional. Major platform constraints. -->
 
-This project is in trial. TDX is off by default. Its tests simulate the hardware. Both repositories are public, so keep private data out of jobs. Check the [workflow version](.github/workflows/donagent.yml) before spending quota.
+Donagent is in trial. A [real Phala Cloud job](docs/verification.md#phala-cloud-trial) reached a signed pull request through a separate workflow. The [standard form](.github/workflows/donagent.yml) cannot start a dstack job. Use public data only. The job inputs, answer, and evidence are public.
 
 ## Table of Contents
 
@@ -52,7 +52,7 @@ You do not send maintainers your password, model token, or private SSH key. For 
 
 <!-- How this project works. The mental model that users need, with a small example or diagram, and the terms that Install and Usage rely on. Internal architecture belongs in `CONTRIBUTING.md`. -->
 
-You decide whether the issue is worth your quota. Once the pull request is open, Donagent asks for a fresh review. Here, only pull requests opened by Submit with a signed record for every commit qualify for automatic merging. Maintainers merge direct pull requests and decide when to release.
+For a code change, you decide whether the issue is worth your quota. Once the pull request is open, Donagent asks for a fresh review. Here, only pull requests opened by Submit with a signed record for every commit qualify for automatic merging. Maintainers merge direct pull requests and decide when to release.
 
 ```mermaid
 flowchart TD
@@ -73,7 +73,12 @@ The agent works offline. A separate program holds the key and counts tokens. On 
 
 <!-- Optional. Cite test results or other evidence under `docs/` to demonstrate the project's advantages. -->
 
-Follow a real [issue](https://github.com/ciuzhienki/donagent-trial/issues/1) through its [run](https://github.com/ciuzhienki/donagent/actions/runs/51581637054) to the [pull request](https://github.com/ciuzhienki/donagent-trial/pull/2). The [test report](https://github.com/ciuzhienki/donagent-trial/actions/runs/51583722790) shows the new tests failing before the fix and passing after it.
+Two contributions in the trial project show what you can check for yourself.
+
+| Resource | Task | Result |
+| --- | --- | --- |
+| Claude quota | [Fix a bug](https://github.com/ciuzhienki/donagent-trial/issues/1) | [Pull request 2](https://github.com/ciuzhienki/donagent-trial/pull/2) includes a fix. The [new tests](https://github.com/ciuzhienki/donagent-trial/actions/runs/51583722790) fail without it. |
+| A Phala Cloud machine | [Sum the squares from 1 to 12,345](https://github.com/ciuzhienki/donagent-trial/issues/3) | [Pull request 4](https://github.com/ciuzhienki/donagent-trial/pull/4) adds one number. You can [verify the signed record and hardware evidence](https://github.com/ciuzhienki/donagent-trial/tree/4721971c7eddc0072a9b233c1653faf923fe937a/evidence/52542754187) without renting a machine. |
 
 ## Install
 
@@ -124,7 +129,9 @@ bash scripts/join --review https://github.com/owner/project/pull/42
 
 ### Lend a Machine
 
-For a single job, choose `6` with a [job issue](docs/compute.md). If the job defines `run`, leave the answer branch empty to use a GitHub runner in your own repository. To contribute regularly, [set up a worker](docs/worker.md) once. It checks the project queue, runs an approved job, and returns a signed branch. The project needs no SSH login. A signature identifies the signing key. If you cannot trust the machine, use an independent check of the answer or evaluate the [TDX trial](docs/tdx.md).
+- **Run one job on GitHub.** Choose `6` with a [job issue](docs/compute.md). If the job defines `run`, leave the answer branch empty to use a GitHub runner in your own repository.
+- **Lend a VPS.** [Set up a worker](docs/worker.md) once. It picks up approved jobs and returns signed answers. The project needs no SSH login. A signature identifies the key. It cannot prove which program ran.
+- **Evaluate confidential computing.** Check the [dstack setup](docs/tdx.md) before renting a machine. The project must approve the worker measurements for that job. The current form cannot start it. An ordinary VPS cannot provide the required Intel TDX evidence. This pilot covers public compute jobs only. It does not protect model credentials.
 
 ### Receive Contributions
 

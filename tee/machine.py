@@ -10,11 +10,12 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from protocol import admission_key, decode, digest, encode, require
+from protocol import admission_key, decode, digest, encode, phala_host, require
 
 HERE = Path(__file__).resolve().parent
 STATE = Path("/state/lease.json")
@@ -103,6 +104,9 @@ def phala(lease):
             "dstack-tdx",
             "--instance-type",
             "tdx.small",
+            "--disk-size",
+            "20G",
+            "--no-listed",
             "--no-pre-launch-script",
             "--no-public-logs",
             "--no-dev-os",
@@ -113,12 +117,51 @@ def phala(lease):
     identifier = str(uuid.UUID(result["vm_uuid"]))
     lease["identifier"] = identifier
     save(lease)
-    print(
-        "Open the gateway for port 8080 of CVM",
-        identifier,
-        "in Phala Cloud.",
-        flush=True,
+    print("Waiting for Phala CVM", identifier, flush=True)
+    deadline = time.monotonic() + 360
+    while time.monotonic() < deadline:
+        vm = decode(
+            call(
+                "phala",
+                "cvms",
+                "get",
+                "--cvm-id",
+                identifier,
+                "--json",
+                "--timeout",
+                "30",
+            )
+        )
+        require(vm["vm_uuid"] == identifier and vm["name"] == "donagent-tdx")
+        if vm["status"] == "running":
+            host = gateway(vm)
+            lease.update(
+                host=host, os=vm["os"]["os_image_hash"], compose=vm["compose_hash"]
+            )
+            save(lease)
+            print("Set DONAGENT_TEE_HOST to", host, flush=True)
+            return
+        require(vm["status"] in ("processing", "starting", "pending", "creating"))
+        time.sleep(10)
+    raise LeaseError("Timed out waiting for the Phala worker.")
+
+
+def gateway(vm):
+    require(
+        vm["resource"]["instance_type"] == "tdx.small"
+        and vm["os"]["name"] == OS
+        and vm["os"]["is_dev"] is False
+        and vm["enabled_ssh_access"] is False
+        and vm["public_logs"] is False
+        and re.fullmatch("[0-9a-f]{40}", vm["app_id"])
+        and re.fullmatch("[0-9a-f]{64}", vm["os"]["os_image_hash"])
+        and re.fullmatch("[0-9a-f]{64}", vm["compose_hash"])
     )
+    host = phala_host(vm["app_id"] + "-8080." + vm["gateway"]["base_domain"])
+    require(
+        any(endpoint.get("app") == "https://" + host for endpoint in vm["endpoints"])
+    )
+    return host
 
 
 def disk(project, zone, name):
@@ -311,7 +354,7 @@ def remove(provider):
         identifier = lease["identifier"]
         require(str(uuid.UUID(identifier)) == identifier)
         try:
-            call("phala", "cvms", "delete", identifier, "--yes")
+            call("phala", "cvms", "delete", "--cvm-id", identifier, "--force")
         except (OSError, subprocess.SubprocessError) as error:
             raise LeaseError(f"Retry removal of Phala CVM {identifier}.") from error
     else:

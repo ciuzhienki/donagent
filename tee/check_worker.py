@@ -55,9 +55,9 @@ def serve(request, key, server=None):
 
 
 def check_evidence():
-    # The stand-in receives the same report as the hardware service.
+    # Both platforms use the local dstack guest agent.
     with (
-        patch.object(socket, "socket"),
+        patch.object(socket, "socket") as guest,
         patch.object(http.client, "HTTPConnection") as connection,
     ):
         agent = connection.return_value
@@ -65,6 +65,11 @@ def check_evidence():
         valid = encode({"attestation": "ee"})
         reply.status, reply.length, reply.read.return_value = 200, 0, valid
         require(worker.attest("aa") == "ee")
+        guest.assert_called_once_with(socket.AF_UNIX)
+        channel = guest.return_value.__enter__.return_value
+        channel.connect.assert_called_once_with("/var/run/dstack.sock")
+        require(agent.sock is channel)
+        require(agent.request.call_args.args[:2] == ("POST", "/Attest"))
         require(decode(agent.request.call_args.args[2]) == {"report_data": "aa"})
         for status, left, data in (
             (503, 0, valid),

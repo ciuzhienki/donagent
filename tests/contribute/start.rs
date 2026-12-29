@@ -74,6 +74,8 @@ fn a_preview_never_needs_a_login_or_a_key() {
         (PULL, "3\nmodel\n", "No push"),
         ("other/project#7", "6\ncount\n\n", "Job count on GitHub"),
         (ISSUE, "compute\ncount\nmy/result\n", "branch my/result"),
+        (ISSUE, "7\ncount\n", "measured phala worker"),
+        (ISSUE, "8\ncount\n", "measured gcp worker"),
     ] {
         let (ok, text, calls) = join(root.path(), &["--dry-run", link], input, "");
         assert!(ok && calls.is_empty(), "{text} {calls}");
@@ -142,9 +144,21 @@ fn a_link_starts_only_the_requested_work_after_confirmation() {
             "6\ncount\nwork/answer\n",
             "compute -f provider=usual -f model=count -f answer=work/answer",
         ),
+        (
+            ISSUE,
+            ISSUE,
+            "7\ncount\n",
+            "compute -f provider=phala -f model=count -f answer=",
+        ),
+        (
+            ISSUE,
+            ISSUE,
+            "8\ncount\n",
+            "compute -f provider=gcp -f model=count -f answer=",
+        ),
     ] {
         project(home, url);
-        let cases = if options.starts_with("compute") {
+        let cases = if options.starts_with("compute -f provider=usual") {
             format!("'secret '*) echo secret >>calls.txt; exit 1 ;;\n{READY}")
         } else {
             READY.into()
@@ -337,7 +351,9 @@ fn reviewing_a_pull_request_starts_only_a_review() {
         "workflow run review.yml --repo you/runs --ref default -f project=other/project -f task=review -f number=7 -f effort=high -f agent=claude -f provider=claude-subscription -f model=claude-opus-5-6\n"
     );
     std::fs::rename(home.join("form"), home.join("ordinary")).unwrap();
-    let mocks = mocks.replace("/review.yml", "/signed-review.yml");
+    let mocks = mocks
+        .replace("/review.yml", "/signed-review.yml")
+        .replace("commits/main", "commits/chore/pinned-workflow");
     let (ok, text, calls) = join(
         home,
         &["--certify", PULL, "runs"],

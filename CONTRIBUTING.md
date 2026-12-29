@@ -43,7 +43,7 @@ mise trust && mise install
 mise run init
 ```
 
-The tests use only temporary directories and local addresses, so they run offline once the dependencies are there. The isolation of the container needs Docker. Try it with `scripts/rehearse run hostile`, `agy`, or `compute`, or let the Rehearsal workflow do it. Run `tee/rehearse` with Docker Compose to check worker isolation without a cloud account.
+The tests use only temporary directories and local addresses, so they run offline once the dependencies are there. The isolation of the container needs Docker. Try it with `scripts/rehearse run hostile`, `agy`, or `compute`, or let the Rehearsal workflow do it. Run `tee/rehearse` with Docker Compose to check worker isolation without a cloud account. In Actions, choose Rehearsal and enable `isolated` to run the worker and agent fixtures on fresh GitHub runners without selecting an issue. These checks use a simulated provider and no TDX hardware.
 
 ## Workflow
 

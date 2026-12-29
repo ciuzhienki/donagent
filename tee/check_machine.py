@@ -24,6 +24,21 @@ def lifecycle(state):
     calls = []
     identifier = "ed46270b-7853-4730-a889-621221cf0574"
 
+    host = "a" * 40 + "-8080.dstack-pha1-prod5.phala.network"
+    vm = {
+        "vm_uuid": identifier,
+        "name": "donagent-tdx",
+        "status": "running",
+        "resource": {"instance_type": "tdx.small"},
+        "os": {"name": machine.OS, "is_dev": False, "os_image_hash": "b" * 64},
+        "enabled_ssh_access": False,
+        "public_logs": False,
+        "app_id": "a" * 40,
+        "compose_hash": "c" * 64,
+        "gateway": {"base_domain": "dstack-pha1-prod5.phala.network"},
+        "endpoints": [{"app": "https://" + host}],
+    }
+
     def saved():
         return json.loads(state.read_bytes())
 
@@ -35,7 +50,15 @@ def lifecycle(state):
         calls.append(args)
         if args[:2] == ("phala", "deploy"):
             require(saved() == {"provider": "phala"})
+            require(
+                args[args.index("--instance-type") + 1] == "tdx.small"
+                and args[args.index("--disk-size") + 1] == "20G"
+                and {"--no-listed", "--no-dev-os", "--no-public-logs"} <= set(args)
+            )
             return json.dumps({"vm_uuid": identifier})
+        if args[:3] == ("phala", "cvms", "get"):
+            require(saved()["identifier"] == identifier and args[4] == identifier)
+            return json.dumps(vm)
         if args[1:3] == ("storage", "cp"):
             require(
                 "--if-generation-match=0" in args
@@ -72,12 +95,29 @@ def lifecycle(state):
         refuses(machine.remove, "gcp")
         with patch.object(machine, "call", side_effect=TimeoutError):
             refuses(machine.remove, "phala")
-        require(len(calls) == 1 and state.read_bytes() == lease)
+        require(
+            len(calls) == 2 and state.read_bytes() == lease and saved()["host"] == host
+        )
         machine.remove("phala")
         require(
-            calls[-1] == ("phala", "cvms", "delete", identifier, "--yes")
+            calls[-1] == ("phala", "cvms", "delete", "--cvm-id", identifier, "--force")
             and not state.exists()
         )
+        for invalid in (
+            {"vm_uuid": "wrong"},
+            {"enabled_ssh_access": True},
+            {"public_logs": True},
+            {"os": vm["os"] | {"is_dev": True}},
+            {"endpoints": [{"app": "https://" + host + ".example"}]},
+            {"gateway": {"base_domain": "outside.example"}},
+        ):
+            with patch.dict(vm, invalid):
+                refuses(machine.deploy, "phala")
+            require(
+                calls[-1]
+                == ("phala", "cvms", "delete", "--cvm-id", identifier, "--force")
+                and not state.exists()
+            )
         machine.deploy("gcp")
         name = saved()["identifier"]
         require(

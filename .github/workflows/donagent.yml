@@ -16,15 +16,15 @@ on:
         type: choice
         options: [agy, claude, codex, compute]
       provider:
-        description: "Choose usual for the API of the maker or to compute on GitHub. Check the cost before approval."
+        description: "For compute, use usual for GitHub or a branch. Only choose phala or gcp with a prepared dstack worker."
         type: choice
-        options: [usual, openrouter, claude-subscription]
+        options: [usual, openrouter, claude-subscription, phala, gcp]
       model:
         description: "Public model name or, for compute, job name from the policy. Never put a key here."
         type: string
         required: true
       answer:
-        description: "For compute only. Leave empty to run the job or enter the branch of your fork with an answer."
+        description: "For compute only. Leave empty for GitHub or dstack. Otherwise enter the answer branch."
         type: string
       effort:
         description: Choose high unless the project allows other levels.
@@ -56,7 +56,7 @@ jobs:
       id-token: write
       attestations: write
     # With a path instead, GitHub would name the fork as the signer, whose signature does not count. The policy lists the same commit.
-    uses: ciuzhienki/donagent/.github/workflows/contribute.yml@c2ea6de63f803790ea06221936abd1e09ff44991
+    uses: ciuzhienki/donagent/.github/workflows/contribute.yml@6057280840a87c1392d2406025edd3fde2f9671a
     with:
       project: ${{ inputs.project }}
       work: ${{ inputs.work }}
@@ -70,6 +70,7 @@ jobs:
       daily-tokens: ${{ fromJSON(inputs.daily-tokens) }}
       keep: ${{ fromJSON(inputs.keep) }}
     secrets:
+      DONAGENT_TEE_KEY: ${{ secrets.DONAGENT_TEE_KEY }}
       gemini: ${{ secrets.DONAGENT_GEMINI_KEY }}
       anthropic: ${{ secrets.DONAGENT_ANTHROPIC_KEY }}
       claude-subscription: ${{ secrets.DONAGENT_CLAUDE_TOKEN }}

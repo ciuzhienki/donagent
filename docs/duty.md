@@ -11,7 +11,7 @@ The duty agent helps maintainers to keep an eye on open work. It decides nothing
 | Propose how to split an issue | `split = true` | Read access, and tokens of your key |
 | Post that advice as a comment | `comment = true`, and a job that you add | Write access to comments |
 
-It has no ability to push, merge, approve, close, or label, and no setting adds one. Without the ability to comment, the results only appear in the summary of the run.
+Duty cannot push, merge, approve, close, or label. A separate [merge workflow](automation.md) can act on a signed review that its owner shares. Without the ability to comment, the results only appear in the summary of the run.
 
 ## Offer a Review
 

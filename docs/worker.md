@@ -18,6 +18,8 @@ docker build --file worker/Dockerfile --tag donagent-arm .
 docker image inspect donagent-arm --format '{{.Id}}'
 ```
 
+Set `output` to one relative file path. Each component can contain ASCII letters, digits, underscores, and hyphens. The file may have one extension of letters and digits. The path cannot start with a hyphen.
+
 The worker uses the full local image ID. It never pulls an image. A job receives a tar archive of the approved revision on standard input and its commit as the only argument to `/usr/local/bin/donagent-job`. The container has no network, host mounts, or credentials. It runs as user 65534 with two CPUs, 2 GiB of memory, and 1 GiB for temporary files. Only nonempty UTF-8 output up to 1 MiB on standard output can become an answer.
 
 ## Authorize Once

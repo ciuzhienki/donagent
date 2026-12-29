@@ -43,6 +43,32 @@ fn exemptions_take_priority_and_a_pause_expires() {
     );
     assert_eq!(state("read", r#"{"verified":[7]}"#, 0), "verified");
     assert_eq!(state("read", "{}", 0), "paused");
+    std::fs::write(
+        home.join("event.json"),
+        json!({
+        "action":"synchronize","pull_request":{"number":8,"author_association":"NONE",
+        "user":{"type":"User","login":"you","id":7}}})
+        .to_string(),
+    )
+    .unwrap();
+    let review = script(
+        home,
+        "block",
+        &[],
+        CASES,
+        &[("GITHUB_EVENT_PATH", "event.json")],
+    );
+    assert!(review.status.success(), "{review:?}");
+    assert_eq!(review.stdout, b"blocked=false\n");
+    assert!(
+        std::fs::read_to_string(home.join("calls.txt"))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        script(home, "blocked", &["you", "7"], CASES, &[]).stdout,
+        b"true\n"
+    );
     assert_eq!(state("read", "{}", 604801), "ordinary");
     assert!(
         !script(home, "blocked", &["you", "8"], CASES, &[])

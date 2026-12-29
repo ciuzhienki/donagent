@@ -30,6 +30,7 @@ from protocol import (
     evidence_bytes,
     path,
     payload,
+    phala_host,
     require,
     same,
     unpack,
@@ -115,11 +116,7 @@ def remote(platform, endpoint, request, key):
     # The inputs are public. Authenticate admission separately from the returned evidence.
     # Only fixed ports and literal public IPs or a Phala gateway. No proxies or redirects.
     if platform == "phala":
-        require(
-            re.fullmatch(
-                r"[a-z0-9-]+-8080\.dstack-pha-[a-z0-9-]+\.phala\.network", endpoint
-            )
-        )
+        phala_host(endpoint)
         conn = http.client.HTTPSConnection(endpoint, 443, timeout=105)
     else:
         require(platform == "gcp")
@@ -222,27 +219,31 @@ def archived(evidence, proof):
 
 
 def check(job, request, answer, report):
+    platform = job["platform"]
     facts = report["details"]
     app = facts["app_info"]
-    pins = job["pins"]
     require(
         report["is_valid"] is True
         and facts["quote_verified"] is True
         and facts["event_log_verified"] is True
         and facts["os_image_hash_verified"] is True
         and (facts["os_image_is_dev"] is None or facts["os_image_is_dev"] is False)
-        and facts["tee_variant"] == VARIANT[job["platform"]]
+        and facts["tee_variant"] == VARIANT[platform]
         and facts["key_provider"]["name"] == "kms"
         and re.fullmatch(r"(?:[0-9a-f]{2})+", facts["key_provider"]["id"])
-        and digest(bytes.fromhex(facts["key_provider"]["id"])) == pins["kms"]
-        and (job["platform"] != "phala" or facts["acpi_tables_verified"] is True)
+        and (platform != "phala" or facts["acpi_tables_verified"] is True)
         and facts["tcb_status"] == "UpToDate"
         and facts["advisory_ids"] == []
-        and app["os_image_hash"] == pins["os"]
-        and app["compose_hash"] == pins["compose"]
-        and app["mr_system"] == pins["measurement"]
         and facts["report_data"] == binding(request, answer)
     )
+    pins = {
+        "kms": digest(bytes.fromhex(facts["key_provider"]["id"])),
+        "os": app["os_image_hash"],
+        "compose": app["compose_hash"],
+        "measurement": app["mr_system"],
+    }
+    require(all(re.fullmatch("[0-9a-f]{64}", value) for value in pins.values()))
+    require(same(pins, job["pins"]))
     return measurements(app["instance_id"], app["device_id"], app["mr_aggregated"])
 
 
@@ -281,12 +282,19 @@ if __name__ == "__main__":
     signal.signal(signal.SIGALRM, expire)
     signal.alarm(LIMIT)
     try:
+        try:
+            key = admission_key(sys.stdin.read())
+        except ValueError:
+            sys.exit(
+                "Missing or invalid DONAGENT_TEE_KEY. Check the donagent environment "
+                "and the caller's secret mapping. No request was sent."
+            )
         run(
             Path(sys.argv[1]),
             sys.argv[2],
             int(sys.argv[3]),
             int(sys.argv[4]),
-            admission_key(sys.stdin.read()),
+            key,
         )
     except (TimeoutError, subprocess.TimeoutExpired):
         sys.exit("TDX verification timed out. Check the worker and remove the lease.")

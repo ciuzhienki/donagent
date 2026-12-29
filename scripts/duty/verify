@@ -41,7 +41,16 @@ gh api "repos/$repo/actions/runs/$run/jobs?filter=all&per_page=100" |
 gh api --header 'Accept: application/vnd.github.diff' "repos/$project/compare/$GITHUB_SHA...$head" >"$directory/review.patch"
 digest=$(sha256sum "$directory/review.patch" | cut -c1-64)
 jq -ceS --arg patch "$digest" '{repository:.base.repo.id, number, base:.base.sha, head:.head.sha, patch:$patch}' "$directory/current.json" >"$directory/review.txt"
-[[ $WORKFLOW_SHA == "$GITHUB_SHA" ]] || stop 'Start from the current default branch.'
+# In a reusable workflow the caller owns the base and Donagent owns the signing code.
+[[ $WORKFLOW_SHA =~ ^[0-9a-f]{40}$ ]] || stop 'Expected a full workflow commit.'
+if [[ ${WORKFLOW_REPOSITORY:-$project} == "$project" ]]; then
+  [[ $WORKFLOW_SHA == "$GITHUB_SHA" ]] || stop 'Start from the current default branch.'
+else
+  [[ $WORKFLOW_REPOSITORY == ciuzhienki/donagent ]] || stop 'Unexpected review workflow repository.'
+  "$directory/bin/donagent" policy "$directory/donagent.toml" |
+    jq -e --arg sha "$WORKFLOW_SHA" '.workflows | index($sha) != null' >/dev/null ||
+    stop 'Approve the pinned Donagent workflow in the project policy.'
+fi
 [[ -f $directory/withdrawn.txt ]] || stop 'Missing withdrawn versions.'
 if grep -q "^$WORKFLOW_SHA " "$directory/withdrawn.txt"; then stop 'The review workflow has been withdrawn.'; fi
 gh attestation verify "$directory/review.txt" --repo "$repo" --signer-workflow ciuzhienki/donagent/.github/workflows/certify.yml \

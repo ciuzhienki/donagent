@@ -3,9 +3,13 @@ name: Rehearsal
 
 on:
   pull_request:
-    paths: [".github/workflows/advise.yml", ".github/workflows/contribute.yml", ".github/workflows/preflight.yml", ".github/workflows/rehearsal.yml", agents/**, crates/**, scripts/contribute/**, scripts/duty/**, scripts/preflight/**, scripts/rehearse, src/**, tee/**, tests/**, Cargo.*]
+    paths: [".github/workflows/advise.yml", ".github/workflows/contribute.yml", ".github/workflows/preflight.yml", ".github/workflows/rehearsal.yml", agents/**, crates/**, scripts/contribute/**, scripts/duty/**, scripts/preflight/**, scripts/rehearse, src/**, tee/**, worker/**, tests/**, Cargo.*]
   workflow_dispatch:
     inputs:
+      isolated:
+        description: Run only the local fixtures on fresh hosted runners, without project issues or credentials
+        type: boolean
+        default: false
       work:
         description: The number of an issue or a pull request; without one, Donagent looks for work of yours
         type: string
@@ -22,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ inputs.isolated && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -33,7 +37,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Show the guest interfaces on this runner
+        if: inputs.isolated
+        run: |
+          for file in /var/run/dstack.sock /dev/tdx_guest /dev/sev-guest /sys/kernel/config/tsm/report; do
+            if test -e "$file"; then echo "$file present"; else echo "$file absent"; fi
+          done
+          if grep -qw tdx_guest /proc/cpuinfo; then echo 'TDX guest flag present'; else echo 'TDX guest flag not shown'; fi
       - run: tee/rehearse
+      - run: python3 -EB worker/check.py
 
   scripts:
     runs-on: ubuntu-24.04
@@ -43,6 +55,7 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/rehearse run hostile
+        if: "!inputs.isolated"
       - run: scripts/rehearse run agy
         if: "!cancelled()"
       - run: scripts/rehearse run claude
@@ -58,7 +71,7 @@ jobs:
       - run: scripts/rehearse run known
         if: "!cancelled()"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: failure()
+        if: failure() && !inputs.isolated
         with:
           name: rehearsal
           path: |
@@ -68,7 +81,7 @@ jobs:
 
   # The workflow itself, which goes on with the pull request. A fork cannot grant these permissions to a pull request.
   workflow:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: "!inputs.isolated && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)"
     permissions:
       contents: read
       issues: read
@@ -87,7 +100,7 @@ jobs:
 
   # Without a number, it writes nothing, but GitHub wants all permissions that the file names.
   preflight:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.isolated
     permissions:
       contents: read
       issues: write
@@ -98,6 +111,7 @@ jobs:
     uses: ./.github/workflows/preflight.yml
 
   look:
+    if: "!inputs.isolated"
     permissions:
       contents: read
       issues: read
@@ -106,7 +120,7 @@ jobs:
 
   # A review of the pull request, or a proposal to split the issue.
   advice:
-    if: inputs.number || github.event.pull_request.head.repo.full_name == github.repository
+    if: "!inputs.isolated && (inputs.number || github.event.pull_request.head.repo.full_name == github.repository)"
     permissions:
       contents: read
       issues: read

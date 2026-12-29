@@ -61,7 +61,7 @@ def validate(config):
     require(1 <= config["minutes"] <= 120 and type(config["minutes"]) is int)
     require(
         re.fullmatch(
-            r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*[.][A-Za-z0-9]+", config["output"]
+            r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*(?:[.][A-Za-z0-9]+)?", config["output"]
         )
     )
     require(not config["output"].startswith("-"))

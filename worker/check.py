@@ -197,6 +197,12 @@ class Worker(unittest.TestCase):
             self.assertRaises(ValueError, poll.poll, self.config, self.state)
             self.assertEqual(task.call_count, 4)
 
+    def test_output_paths(self):
+        for name in ("answers/result", "answer", "answers/test.txt"):
+            poll.validate(dict(self.config, output=name))
+        for name in ("", "-option", "/answer", "out/", "a/../result", ".git/config"):
+            self.assertRaises(ValueError, poll.validate, dict(self.config, output=name))
+
     def test_approval(self):
         for state in (b"paused", b"blocked"):
             self.moderation = state

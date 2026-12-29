@@ -135,3 +135,12 @@ def unpack(value):
 def admission_key(key):
     require(re.fullmatch("[0-9a-f]{64}", key))
     return bytes.fromhex(key)
+
+
+def phala_host(host):
+    require(
+        re.fullmatch(
+            r"[a-z0-9-]+-8080\.dstack-pha[0-9]*-[a-z0-9-]+\.phala\.network", host
+        )
+    )
+    return host

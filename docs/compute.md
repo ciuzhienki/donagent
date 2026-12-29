@@ -2,11 +2,13 @@
 
 Each job has a check written by the project. A passing check only establishes what that command tests. You can lend computing time or bring a result you already have. Neither takes a model key.
 
+For example, [issue 3](https://github.com/ciuzhienki/donagent-trial/issues/3) asked a machine to add up squares in a loop. The project checked the number with a formula. [Pull request 4](https://github.com/ciuzhienki/donagent-trial/pull/4) shows the answer and its grade. The [trial report](verification.md#phala-cloud-trial) explains how to check which worker ran the loop.
+
 For recurring work, [set up a worker](worker.md) once. A machine you authorize will collect an approved job from the project and send back a signed branch. The maintainer decides which machines a job accepts. The steps below also work for a single answer.
 
 ## Compute an Answer
 
-1. Find a job in `.github/donagent.toml` and an open issue with its label. For `[jobs.fuzz]` the name is `fuzz`. Several people may answer. You need no claim.
+1. Find a job in `.github/donagent.toml` and an open issue with its label. For `[jobs.fuzz]` the name is `fuzz`. Several people may answer. You need no claim. If the job has a `tee` section, follow the [dstack instructions](tdx.md) instead of steps 2 and 3.
 2. [Download `join`](contributors.md#setup) and try `bash join --dry-run owner/name#12` with your issue. Choose `6` and enter the job name. Pick the source below.
 3. Repeat without `--dry-run`. Check the job, base commit, paths, and check in the plan. Approve or cancel in Actions. Read the full change and [publish the answer](contributors.md#publish-the-change) if it passes.
 
@@ -15,7 +17,7 @@ For recurring work, [set up a worker](worker.md) once. A machine you authorize w
 | `run` | A machine of GitHub executes the command | Leave the branch empty |
 | `machines` | A listed machine signs your last commit | The branch of your fork with the answer |
 | `elsewhere = true` | Any machine you choose | The branch of your fork with the answer |
-| `tee` | A [measured worker](tdx.md) approved for this job | Use the separate setup and form. `join` never starts a paid worker |
+| `tee` | A [measured worker](tdx.md) approved for this job | The current form cannot start it. The pilot requires a separate workflow and a fresh worker |
 
 `bash join compute` sets up the repository alone. To start by hand, choose `compute` as the agent in Actions, enter the job name as `model`, and put the branch, if any, under `answer`.
 
@@ -39,7 +41,7 @@ The owner of an ordinary machine can change what it computes, even at a cloud pr
 | --- | --- |
 | A machine of GitHub, within the run | The command of the project ran there without a change, how long it took, and that the answer passed the check |
 | A known machine | That its key signed the answer, and that the answer passed the check. The rest is the word of the maintainer who listed it |
-| A [measured TDX worker](tdx.md) | GitHub verified hardware evidence bound to the request and exact answer and ran both checks |
+| A [dstack worker](tdx.md) | The workflow verified Intel TDX evidence for the request and exact answer. The project check failed on the base and passed with the answer |
 | Any other machine, such as your own server, Colab, or Modal | Only that the answer passed the check on a clean machine of GitHub |
 
 The board counts all of them as answers, but adds up the time only for machines of GitHub. A time on any other machine would be a mere claim.

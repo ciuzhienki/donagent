@@ -12,7 +12,16 @@ import check_machine
 import check_worker
 import client
 import worker
-from protocol import EVIDENCE, OUTPUT, decode, digest, encode, payload, require, unpack
+from protocol import (
+    EVIDENCE,
+    OUTPUT,
+    decode,
+    digest,
+    encode,
+    payload,
+    require,
+    unpack,
+)
 
 
 def refused(function, *args):
@@ -24,7 +33,22 @@ def refused(function, *args):
 
 
 def transport():
+    for invalid in (b"", b"invalid-admission-key", b"a" * 63):
+        result = subprocess.run(
+            [sys.executable, "-EB", client.__file__, "unused", "unused", "1", "1"],
+            input=invalid,
+            capture_output=True,
+            check=False,
+        )
+        require(
+            result.returncode == 1
+            and not result.stdout
+            and b"DONAGENT_TEE_KEY" in result.stderr
+            and b"No request was sent" in result.stderr
+            and (not invalid or invalid not in result.stderr)
+        )
     gateway = "worker-8080.dstack-pha-node.phala.network"
+    numbered = "a" * 40 + "-8080.dstack-pha1-prod5.phala.network"
     ip = "1.2.3.4"
     with (
         patch.object(http.client, "HTTPSConnection") as https,
@@ -37,14 +61,19 @@ def transport():
             ("phala", ip),
             ("phala", "phala.network"),
             ("phala", "https://outside.example"),
+            ("phala", numbered + ".example"),
+            ("phala", numbered.replace("-8080.", "-8081.")),
+            ("phala", numbered.replace("pha1-", "phaX-")),
         ):
             refused(client.remote, platform, endpoint, b"", b"")
         https.assert_not_called()
         plain.assert_not_called()
         for platform, endpoint, connect, port in (
             ("phala", gateway, https, 443),
+            ("phala", numbered, https, 443),
             ("gcp", ip, plain, 8080),
         ):
+            connect.reset_mock()
             connection = connect.return_value
             response = connection.getresponse.return_value
             response.status = 200
@@ -79,6 +108,11 @@ def verifier():
         for malformed in ("", "f", "0g", "ab cd", "ab" * EVIDENCE):
             refused(client.verify, malformed)
         run.assert_not_called()
+        for invalid in (b'{"is_valid":', b'{"is_valid":false,"is_valid":true}'):
+            run.return_value = invalid
+            refused(client.verify, "ab")
+            remove.assert_called_once()
+            remove.reset_mock()
         run.return_value = b'{"is_valid":true}'
         require(client.verify("ab") == {"is_valid": True})
         remove.assert_not_called()
@@ -265,6 +299,8 @@ def failures(artifact, report):
             request,
             dict(artifact, answer=base64.b64encode(data).decode()),
         )
+    # A valid hardware report cannot supply the project's missing approvals.
+    refused(client.check, dict(job, pins={}), request, answer, report)
     refused(client.check, job, request, b"different", report)
     refused(client.check, job, request, answer, dict(report, is_valid=False))
     for field, value in (
@@ -289,6 +325,9 @@ def failures(artifact, report):
             {"is_valid": True, "details": {**report["details"], field: value}},
         )
     details = report["details"].copy()
+    if job["platform"] == "phala":
+        details["acpi_tables_verified"] = False
+        refused(client.check, job, request, answer, dict(report, details=details))
     del details["acpi_tables_verified"]
     acpi = (job, request, answer, dict(report, details=details))
     if job["platform"] == "phala":

@@ -4,7 +4,7 @@ A project can ask for a review without access to anyone's model account. Intake 
 
 ## Give a Signed Review
 
-1. Inspect the patch. Check that the base branch is up to date and the pull request targets it. If you need to update the branch, do so before reviewing. New commits need another review.
+1. Inspect the patch. Check that the pull request starts from the current tip of the default branch. For a Submit pull request that has fallen behind, ask a maintainer to merge manually or start a new contribution on the latest base. The merge commit from **Update branch** lacks a signed run. New commits need another review.
 
 2. Get the latest [join](contributors.md#setup). Check that `bash join --help` lists `--certify`. Replace the example link below with the requested pull request.
 
@@ -14,7 +14,7 @@ A project can ask for a review without access to anyone's model account. Intake 
 
 3. Choose a model on both the project's review list and its list of allowed models. This project accepts `claude-opus-5-6+` and `gpt-6.3-astra+`. Enter an actual model name without the plus sign. Check the workflow before approving the use of your quota. The model gets the base files and the patch in a fresh session. It has no conversation from the implementation run.
 
-4. Read the review in Actions. If there are concerns, report them on the pull request. Only an exact verdict of `NO_FINDINGS` with confirmed model use and high effort can qualify. A separate job signs the result in your public repository. It cannot merge.
+4. Read the review in Actions. If there are concerns, report them on the pull request. Only an exact verdict of `NO_FINDINGS` with confirmed model use and high effort can qualify. Signing stops if a request fails, the proxy refuses one, or the provider omits the token count. A separate job signs the result in your public repository. It cannot merge.
 
 5. If you agree with a clean result, copy the entire `/donagent reviewed https://github.com/…/actions/runs/…` line from the summary into a new comment on that pull request. **This requests a merge** under the project's rules. Only the owner of the review run can offer it. For advice without signing, use `--review`.
 
@@ -42,7 +42,7 @@ The route follows the GitHub Actions author, the branch in the project, and the 
 
 The [merge workflow](../.github/workflows/merge.yml) is for this repository. It trusts the reviewer workflow at the current default branch commit, verifies the signature against the exact personal run, and checks the work again with Intake. The final job checks the default branch, current head, whether GitHub allows a merge, and the CI workflow for this pull request. It requests a squash merge with the reviewed head SHA. A draft, failed check, missing evidence, or pending GitHub approval prevents the merge. If the checks take over ten minutes, share the command again when ready. If either revision moved, start a new review.
 
-Merging does not create a release or tag. Maintainers choose the release commit separately.
+After a merge, a separate job grades the remaining open pull requests again and refreshes the board. A failure in this job does not undo the merge. Run Intake to retry the refresh. Merging does not create a release or tag. Maintainers choose the release commit separately.
 
 ## Choose What the Board Shows
 

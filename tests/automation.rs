@@ -97,6 +97,12 @@ fn a_personal_verdict_matches_one_review_run_and_one_revision() {
     assert_eq!(result("NO_FINDINGS\nNeeds work").unwrap()["clean"], false);
     let record = result("NO_FINDINGS\n").unwrap();
     assert_eq!(record["clean"], true);
+    for field in ["failed", "refused", "unmetered"] {
+        ledger[field] = json!(1);
+        put(home, "ledger.json", &ledger);
+        assert!(result("NO_FINDINGS").is_none(), "{field}");
+        ledger[field] = json!(0);
+    }
     ledger["simulated"] = json!(true);
     put(home, "ledger.json", &ledger);
     assert!(result("NO_FINDINGS").is_none());
@@ -127,7 +133,7 @@ fn a_personal_verdict_matches_one_review_run_and_one_revision() {
 *compare/*) cat change.patch ;;
 'attestation verify '*'/certify.yml --signer-digest '*'/review/v1 --deny-self-hosted-runners --format json') cat signed.json ;;
 "#;
-    let verify = |value: &Value| {
+    let check = |value: &Value, cases: &str| {
         put(home, "signed.json", value);
         script(
             home,
@@ -137,12 +143,51 @@ fn a_personal_verdict_matches_one_review_run_and_one_revision() {
             &[("GITHUB_EVENT_PATH", "event.json"), ("WORKFLOW_SHA", HEAD)],
         )
     };
+    let verify = |record: &Value| check(record, cases);
     let ok = verify(&signed);
     assert!(ok.status.success(), "{ok:?}");
     assert_eq!(
         String::from_utf8(ok.stdout).unwrap(),
         format!("head={TIP}\n")
     );
+    let external = |owner: &str, commit: &str| {
+        script(
+            home,
+            "duty/verify",
+            &["."],
+            cases,
+            &[
+                ("GITHUB_EVENT_PATH", "event.json"),
+                ("WORKFLOW_SHA", commit),
+                ("WORKFLOW_REPOSITORY", owner),
+            ],
+        )
+        .status
+        .success()
+    };
+    let pin = "6057280840a87c1392d2406025edd3fde2f9671a";
+    assert!(external("ciuzhienki/donagent", pin));
+    assert!(!external("ciuzhienki/donagent", TIP));
+    assert!(!external("other/repo", pin));
+    assert!(!external("example/sample", pin));
+    for altered in [
+        cases.replace(r#""actor":{"id":5}"#, r#""actor":{"id":8}"#),
+        cases.replace(r#""runner_group_id":0"#, r#""runner_group_id":5"#),
+    ] {
+        assert!(!check(&signed, &altered).status.success());
+    }
+    fs::write(home.join("withdrawn.txt"), format!("{HEAD} withdrawn")).unwrap();
+    assert!(!verify(&signed).status.success());
+    fs::write(home.join("withdrawn.txt"), "").unwrap();
+    let status = home.join("status.json");
+    let original = fs::read(&status).unwrap();
+    put(
+        home,
+        "status.json",
+        &json!({"sha":TIP,"eligible":false,"status":{"state":"success"}}),
+    );
+    assert!(!verify(&signed).status.success());
+    fs::write(status, original).unwrap();
     for (field, bad) in [
         ("base", json!(TIP)),
         ("head", json!(HEAD)),
@@ -195,7 +240,12 @@ fn the_last_job_merges_only_the_checked_head_with_green_ci() {
         );
         output.status.success()
     };
+    scripts::program(home, "sleep", "exit 1");
     assert!(merge(&pull(), "success"));
+    assert!(!merge(&pull(), "waiting"));
+    let mut pending = pull();
+    pending["mergeable_state"] = json!("blocked");
+    assert!(!merge(&pending, "success"));
     assert!(!merge(&pull(), "failure"));
     let mut changed = pull();
     changed["head"]["sha"] = json!(HEAD);
@@ -203,6 +253,12 @@ fn the_last_job_merges_only_the_checked_head_with_green_ci() {
     let mut draft = pull();
     draft["draft"] = json!(true);
     assert!(!merge(&draft, "success"));
+    let mut stale = pull();
+    stale["base"]["sha"] = json!(TIP);
+    assert!(!merge(&stale, "success"));
+    let mut blocked = pull();
+    blocked["labels"] = json!([{"name":"donagent-blocked"}]);
+    assert!(!merge(&blocked, "success"));
 }
 
 #[test]
@@ -243,4 +299,27 @@ fn the_review_request_explains_who_can_merge() {
     assert!(request(true, "success").contains("--certify --effort high"));
     assert!(request(false, "success").contains("--review --effort high"));
     assert!(!request(false, "failure").contains("bash join"));
+}
+
+#[test]
+fn refresh_uses_the_trusted_base_and_cannot_push() {
+    let workflow = include_str!("../.github/workflows/merge.yml");
+    let (earlier, refresh) = workflow.split_once("\n  refresh:\n").unwrap();
+    assert!(earlier.contains("run: tool/scripts/duty/merge"));
+    assert!(refresh.contains("needs: merge"));
+    assert!(refresh.contains("contents: read"));
+    assert!(!refresh.contains("contents: write"));
+    assert!(workflow.contains("  workflow_call:"));
+    assert_eq!(
+        workflow
+            .matches("repository: ${{ job.workflow_repository }}")
+            .count(),
+        3
+    );
+    assert_eq!(workflow.matches("ref: ${{ job.workflow_sha }}").count(), 3);
+    assert!(earlier.contains("WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}"));
+    assert!(refresh.contains("persist-credentials: false"));
+    assert!(refresh.contains("tool/scripts/regrade run"));
+    assert!(refresh.contains("tool/scripts/board run"));
+    assert!(refresh.contains("vars.DONAGENT_BOARD_VISIBILITY"));
 }

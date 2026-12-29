@@ -17,8 +17,9 @@ ordinary = true
 # The least evidence that the pull request of an agent needs: reported lets each one pass and only shows what is known, recorded asks for a run of the workflow in this repository, and attested for a signature of GitHub on an approved commit of the workflow.
 evidence = "attested"
 # The approved commits of the workflow, besides the one of Intake, which runs from the default branch here.
-# Keep the previous version for records on existing pull requests.
+# Keep the previous versions for records on existing pull requests.
 workflows = [
+  "6057280840a87c1392d2406025edd3fde2f9671a",
   "c2ea6de63f803790ea06221936abd1e09ff44991",
   "a09b6dc4dada7e3e9c18e0fb73eb7795fc2628ec",
 ]

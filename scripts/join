@@ -14,7 +14,8 @@ usage() {
   Use --revise only to make changes on your own pull request.
   To set up the repository alone, give a provider instead of a link.
   Choose gemini, anthropic, claude-subscription, openai or openrouter for an agent.
-  Choose compute for a job on GitHub or an answer from your fork. No model key is needed.
+  Choose compute for GitHub or a branch. Choose phala for a prepared dstack worker.
+  The experimental gcp option also needs a prepared worker. No model key is needed.
   Use a public repository of your own. Keep forks separate. The default is donagent-runs.
 
   bash join --dry-run https://github.com/owner/name/issues/12
@@ -95,8 +96,9 @@ Check labels, models, and jobs in https://github.com/$project/blob/HEAD/.github/
 Choose what to lend. These choices are public. Never enter a key here.
   1  Gemini API              4  OpenAI API
   2  Anthropic API           5  OpenRouter
-  3  Claude subscription     6  Computing time or a prepared answer"
-  ask 'Your choice (1 to 6)'
+  3  Claude subscription     6  GitHub or an answer branch
+  7  Phala dstack worker     8  GCP dstack worker (experimental)"
+  ask 'Your choice (1 to 8)'
   case $reply in
   1 | gemini) choice=gemini ;;
   2 | anthropic) choice=anthropic ;;
@@ -104,7 +106,9 @@ Choose what to lend. These choices are public. Never enter a key here.
   4 | openai) choice=openai ;;
   5 | openrouter) choice=openrouter ;;
   6 | compute) choice=compute ;;
-  *) stop 'Choose a number from 1 to 6.' ;;
+  7 | phala) choice=phala ;;
+  8 | gcp) choice=gcp ;;
+  *) stop 'Choose a number from 1 to 8.' ;;
   esac
 fi
 provider=usual model=MODEL
@@ -115,6 +119,7 @@ claude-subscription) secret=DONAGENT_CLAUDE_TOKEN agent=claude provider=$choice 
 openai) secret=DONAGENT_OPENAI_KEY agent=codex ;;
 openrouter) secret=DONAGENT_OPENROUTER_KEY agent=codex provider=$choice ;;
 compute) secret='' agent=compute model=JOB ;;
+phala | gcp) secret=DONAGENT_TEE_KEY agent=compute model=JOB provider=$choice ;;
 *) invalid ;;
 esac
 
@@ -128,16 +133,22 @@ if [[ $project ]]; then
     public "$reply"
     [[ $reply =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || stop 'Use the job name alone, in lower case.'
     model=$reply
-    ask 'Branch of your fork with an answer [Enter to compute on GitHub]'
-    public "$reply"
-    [[ ! $reply || ($reply =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $reply != *..* && $reply != */ && $reply != *//* &&
-      $reply != *. && $reply != */.* && ! $reply =~ \.lock(/|$)) ]] ||
-      stop 'Enter the branch name alone, or leave it empty.'
-    fields=(-f "answer=$reply")
-    summary="Job $model on GitHub. No model key or tokens."
-    if [[ $reply ]]; then
-      summary="Job $model with the answer from your fork, branch $reply. No model key or tokens."
-      route='For an answer from a branch, follow the fork or send instructions in your run summary.'
+    if [[ $provider == phala || $provider == gcp ]]; then
+      fields=(-f 'answer=')
+      summary="Job $model on a measured $provider worker. Public inputs and output. No model tokens."
+      route="Check the approved measurements and costs. This requests a plan only. Prepare the worker and set DONAGENT_TEE_HOST before approval. Remove the worker after use."
+    else
+      ask 'Branch of your fork with an answer [Enter to compute on GitHub]'
+      public "$reply"
+      [[ ! $reply || ($reply =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $reply != *..* && $reply != */ && $reply != *//* &&
+        $reply != *. && $reply != */.* && ! $reply =~ \.lock(/|$)) ]] ||
+        stop 'Enter the branch name alone, or leave it empty.'
+      fields=(-f "answer=$reply")
+      summary="Job $model on GitHub. No model key or tokens."
+      if [[ $reply ]]; then
+        summary="Job $model with the answer from your fork, branch $reply. No model key or tokens."
+        route='For an answer from a branch, follow the fork or send instructions in your run summary.'
+      fi
     fi
   else
     echo 'Your provider may charge for this work. Set a spending limit there as well.'
@@ -296,7 +307,12 @@ form() {
 if [[ $review == true ]]; then
   # Copy the read-only form and pin its call to the same commit.
   upstream=ciuzhienki/donagent
-  pin=$(gh api "repos/$upstream/commits/main" --jq .sha)
+  version=main
+  # External projects run Merge at the reusable workflow revision.
+  if [[ $certify == true && $project != "$upstream" ]]; then
+    version=chore/pinned-workflow
+  fi
+  pin=$(gh api "repos/$upstream/commits/$version" --jq .sha)
   [[ $pin =~ ^[a-f0-9]{40}$ ]] || stop 'No review version to check.'
   template=$(gh api "repos/$upstream/contents/.github/workflows/duty.yml?ref=$pin" --jq '.content | gsub("\n"; "") | @base64d' |
     sed "s|uses: [.]/.github/workflows/advise.yml|uses: $upstream/.github/workflows/advise.yml@$pin|")

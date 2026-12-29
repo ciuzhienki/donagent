@@ -259,7 +259,13 @@ fn hidden_accounts_have_no_rows_or_links_even_after_submit_or_a_rename() {
     other["number"] = json!(3);
     other["url"] = json!("https://github.com/e/s/pull/3");
     other["headRepository"] = Value::Null;
-    let pages = [page(&[direct, via, other])];
+    let pages = [page(&[via, direct, other])];
+    let named = board(&pages, None).unwrap();
+    assert!(
+        named.contains("[changed-name](https://github.com/changed-name) | 1 | 1 |"),
+        "{named}"
+    );
+    assert!(!named.contains("old-name"));
     let mut privacy = Privacy {
         all: false,
         hidden: HashSet::from([15]),

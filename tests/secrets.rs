@@ -97,6 +97,51 @@ fn a_repository_that_the_setup_left_runs_nothing_beside_the_key() {
 }
 
 #[test]
+fn only_the_lease_steps_get_the_phala_key() {
+    let worker = include_str!("../tee/lease.yml");
+    assert!(worker.contains("workflow_dispatch:"));
+    assert!(worker.contains("default: \"off\""));
+    assert!(worker.contains("environment: machines"));
+    let cloud = "PHALA_CLOUD_API_KEY: ${{ inputs.provider == 'phala' && secrets.PHALA_CLOUD_API_KEY || '' }}";
+    let admission = "DONAGENT_TEE_KEY: ${{ secrets.DONAGENT_TEE_KEY }}";
+    let mut steps = worker.split("\n      - ").filter_map(|step| {
+        let keys: Vec<_> = step
+            .lines()
+            .map(str::trim)
+            .filter(|s| s.contains("secrets."))
+            .collect();
+        if keys.is_empty() {
+            return None;
+        }
+        if step.starts_with("name: Remove this worker\n") {
+            assert!(step.contains("if: always() && steps.state.outcome == 'success'"));
+            assert!(step.contains(r#"tee/machine remove --provider "$PROVIDER""#));
+        }
+        let commands: Vec<_> = step
+            .lines()
+            .map(str::trim)
+            .filter(|s| s.starts_with("name:") || s.starts_with("run:") || s.starts_with("uses:"))
+            .collect();
+        Some((commands, keys))
+    });
+    assert_eq!(
+        steps.next(),
+        Some((
+            vec![
+                "name: Start the worker",
+                r#"run: tee/machine deploy --provider "$PROVIDER""#
+            ],
+            vec![admission, cloud]
+        ))
+    );
+    assert_eq!(
+        steps.next(),
+        Some((vec!["name: Remove this worker", "run: |"], vec![cloud]))
+    );
+    assert!(steps.next().is_none());
+}
+
+#[test]
 fn only_known_steps_get_a_secret() {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(format!("{ROOT}/.github/workflows")).unwrap() {

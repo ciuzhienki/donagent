@@ -4,7 +4,7 @@ _commit: v0.3.0
 _src_path: https://github.com/ciuzhienki/template.git
 contributing: true
 deploy: false
-description: "Donagent brings donated AI quota and machines to open source, with an Intel TDX pilot for confidential computing."
+description: "Donagent lets you lend AI quota and machines to open source. Its confidential computing pilot uses dstack."
 dioxus: none
 github: true
 languages:

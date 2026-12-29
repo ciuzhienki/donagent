@@ -1,6 +1,7 @@
-# A contributor shares a signed result. Only the last job can merge, and it only reads the trusted merge script.
+# A contributor shares a signed result. Only the merge job can merge, and it only reads the trusted merge script.
 name: Merge reviewed work
 on:
+  workflow_call:
   # The event supplies a review link, never code. The verifier runs from the default branch.
   # arbitre ignore=dangerous-triggers
   issue_comment:
@@ -16,6 +17,7 @@ concurrency:
 jobs:
   verify:
     if: >-
+      github.event_name == 'issue_comment' && github.event.action == 'created' &&
       !github.event.repository.fork && github.event.issue.pull_request &&
       github.event.comment.user.type == 'User' &&
       startsWith(github.event.comment.body, '/donagent reviewed https://github.com/')
@@ -33,7 +35,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: tool
           persist-credentials: false
       - name: Get the programs
@@ -50,6 +53,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
 
   merge:
     needs: verify
@@ -63,7 +67,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: tool
           persist-credentials: false
           sparse-checkout: scripts/duty/merge
@@ -76,3 +81,38 @@ jobs:
           NUMBER: ${{ github.event.issue.number }}
           DEFAULT: ${{ github.event.repository.default_branch }}
         run: tool/scripts/duty/merge
+
+  # A merge with the workflow token can leave Intake without a push or close event.
+  refresh:
+    needs: merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: read
+      attestations: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tool
+          persist-credentials: false
+      - name: Get the programs from the reviewed base
+        run: tool/scripts/contribute/build run/bin
+      - name: Recheck open pull requests
+        run: tool/scripts/regrade run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+      - name: Refresh the board even if a grade failed
+        if: "!cancelled()"
+        run: |
+          gh api --header 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/donagent.toml" >run/donagent.toml
+          tool/scripts/board run >>"$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DONAGENT_BOARD_VISIBILITY: ${{ vars.DONAGENT_BOARD_VISIBILITY || 'auto' }}

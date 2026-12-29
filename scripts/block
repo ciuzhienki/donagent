@@ -29,7 +29,7 @@ fi
 state=$("$here/blocked" "$login" "$person" --status)
 [[ $state != exempt ]] || end false
 if [[ $state == paused && $commenter == - ]]; then
-  end true "Temporarily paused after three items failed the text check this week. No work was closed."
+  end false "Temporarily paused. Keep grading existing work."
 fi
 
 if [[ $commenter != - ]]; then
