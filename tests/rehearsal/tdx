@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# usage: tdx (run as the task in the measured image)
+# A task must be unable to read the admission key or contact the attestation service.
+set -eu
+[[ ! -e /var/run/dstack.sock && ! -e /proc/self/environ && ! -v DONAGENT_TEE_KEY ]]
+[[ $(id -u) != 0 ]]
+[[ -c /dev/null && ! -w . && -w /tmp ]]
+[[ -x check && ! -w check ]]
+printf 'scratch\n' >/tmp/answer
+python3 - <<'PYTHON'
+import errno, socket
+from pathlib import Path
+assert Path("/tmp/answer").read_bytes() == b"scratch\n"
+try:
+    socket.socket()
+except PermissionError as error:
+    assert error.errno == errno.EPERM
+else:
+    raise AssertionError("network available")
+PYTHON
+printf 'isolated\n'

@@ -1,0 +1,19 @@
+services:
+  worker:
+    image: ${DONAGENT_IMAGE:?pin the worker by digest}
+    platform: linux/amd64
+    # Only the supervisor needs to create the jail and change identities.
+    user: "0:0"
+    ports: ["8080:8080"]
+    restart: "no"
+    environment:
+      - DONAGENT_TEE_KEY
+    volumes:
+      - /var/run/dstack.sock:/var/run/dstack.sock
+    devices: ["/dev/null:/jail/dev/null:rw"]
+    tmpfs: ["/jail/tmp:rw,nosuid,nodev,size=64m,mode=1777"]
+    cap_drop: [ALL]
+    cap_add: [SYS_CHROOT, SETUID, SETGID, KILL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 96
+    mem_limit: 1g

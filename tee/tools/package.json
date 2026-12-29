@@ -1,0 +1,5 @@
+{
+  "name": "donagent-lease",
+  "private": true,
+  "dependencies": { "phala": "1.3.1" }
+}

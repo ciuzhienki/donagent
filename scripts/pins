@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# usage: scripts/pins [PROJECT] <WORKFLOW
+# Prints what stands after the @ where a workflow uses intake.yml or evidence.yml of PROJECT, or of any repository with the name donagent. Comments do not count.
+set -euo pipefail
+
+(($# <= 1)) || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+project=${1:-[A-Za-z0-9-]+/donagent}
+sed -nE "s/(^|[[:space:]])#.*//; s#.*uses:[[:space:]]*[\"']?$project/[.]github/workflows/(intake|evidence)[.]yml@([^][:space:]\"',}]*).*#\2#p"

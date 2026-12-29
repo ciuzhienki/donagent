@@ -1,112 +1,97 @@
 # Guide for Contributors
 
-You lend the quota of a model, and an agent works on an issue that a maintainer has chosen, or goes on with your own pull request. The pull request names you, and you answer for it. You can also [lend a machine](compute.md) without any model.
+Start with an issue that asks for help, or a pull request of yours that needs another change. You decide whether to spend your quota and whether to publish. You answer for what you send.
 
 ## Setup
 
-You do this once. After that, you can help any public project, and you choose it each time you start a run.
+Try the form first. In an empty directory, download [`join`](../scripts/join), read it, and replace the example link with yours. On Windows, use Git Bash.
 
-1. **Fork [Donagent](https://github.com/ciuzhienki/donagent)**, and enable the workflows on the Actions page of the fork. This fork holds your keys, your limit for the day, and all your runs.
-2. **Create a key** at your provider, only for this purpose, with a low limit and a short life. Never use your everyday key.
-3. **Protect the key.** In your fork of Donagent, open Settings → Environments and create the environment `donagent`. Make yourself a required reviewer, and allow only the default branch. Then add the key as a secret of this environment, under the name in the table. Each run then waits for your approval before it can use the key, and workflows on other branches never get it.
-4. **Allow the push, if you need a fork.** Skip this step for a project with `submit = true` in its [policy](maintainers.md#write-the-policy), since that one opens the pull request itself. For any other, fork the project, and leave the Actions of the fork disabled. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for such forks only, with the permission Contents: Read and write and a short life. Add it to the same environment as `DONAGENT_FORK_TOKEN`. It pushes the change to a new branch of your fork.
+```bash
+curl --fail --remote-name https://raw.githubusercontent.com/ciuzhienki/donagent/main/scripts/join
+```
 
-| Provider | Name of the Secret | Where to Set a Limit |
+```bash
+bash join --dry-run https://github.com/owner/name/issues/12
+```
+
+This preview stays offline. It needs no account or key. It cannot tell whether the project will take the work.
+
+| What You Lend | What to Enter | What You Need |
 | --- | --- | --- |
-| Gemini | `DONAGENT_GEMINI_KEY` | The spending limit of the project in AI Studio, which takes about ten minutes to apply |
-| Anthropic | `DONAGENT_ANTHROPIC_KEY` | A monthly limit for a separate workspace in the Console, or a small prepaid credit |
-| OpenAI | `DONAGENT_OPENAI_KEY` | A monthly limit for a separate project or key |
-| OpenRouter | `DONAGENT_OPENROUTER_KEY` | A limit, a reset period, and an expiry date for each key |
+| A model | A provider and a [model](#choose-a-model) the project allows | A separate key with a low spending limit and a short life, or a [Claude subscription](claude-subscription.md) |
+| [Computing time](compute.md) on GitHub | `6`, the job name, and an empty branch | An issue with the label of a job that has `run` |
+| [An answer](compute.md#compute-an-answer) you have already computed | `6`, the job name, and the branch | A fork with your answer and a job that allows its source |
 
-Google may use what you send through the free tier of Gemini to improve its products, so use that only for public repositories.
-
-If a project has its own `donagent.yml`, you can also work without a fork of Donagent. Do steps 1 to 3 in your fork of the project, and leave `project` empty when you start a run. You do not need the token of step 4.
-
-With a Pro plan of Claude or a higher one, you can [use your subscription](claude-subscription.md) instead of an API key.
+For a real run, install [GitHub CLI](https://cli.github.com) and sign in with `gh auth login`. Without it, [set up by hand](by-hand.md). Check how you will [publish](#publish-the-change) before spending tokens.
 
 ## Start a Run
 
-1. If the project needs a fork, sync yours. Work on an issue starts from the newest commit that your fork and the project share. Without a fork, it starts from the newest commit of the project.
-2. In your fork of Donagent, open Actions, choose Donagent, and select Run workflow. Under `project`, enter the project as `owner/name`. To go through your fork although the project needs none, or if the fork has another name, enter the name of the fork. Then choose the agent, the model, and the limits.
-3. The first job shows the plan in its summary. Read it, then approve the environment `donagent`. The agent starts only after that.
-4. If the tests pass and the change goes to another repository, the run waits for a second approval. You can download the change from the page of the run and read it first.
-5. Read the change in the summary, since you answer for it. With a fork, the summary also links to the form that opens the pull request.
+1. **Choose the work.** Check any required label, your [claim](#claim-an-issue), and the rules in `.github/donagent.toml`. Read the [project guides](#help-a-project-without-a-policy) if there are no rules.
+2. **Request a plan.** Repeat the command without `--dry-run`. A short name works too, as in `bash join owner/name#12`. Check the public choices before you confirm. Decline to leave everything as it was.
+3. **On first use**, `join` creates `donagent-runs` in your account with a workflow and a protected environment. Only enter a key at the secret prompt of GitHub CLI. Never put it in a form, issue, or command. The next run uses the saved key.
+4. **Check the plan in Actions.** Follow the link that `join` prints. Check the project, task, commands, limits, and how to publish. Approve the `donagent` environment only for your own run if the plan fits. Otherwise cancel it.
+5. **Read the change.** If the tests pass, the summary tells you how to publish. If it shows only part of the patch, read the full file in the artifact it names.
 
-### Submit a Run without a Fork
+To set up alone, run `bash join gemini` with your provider, or `bash join compute` without a model key. A second argument names another public repository of yours. Keep forks separate. You can also use Actions → Donagent → Run workflow. Enter `owner/name` under `project` and `12` under `work` for the same issue.
 
-If the project opens pull requests itself, the summary shows a comment that starts with `/donagent submit`. Write it on the issue or the pull request that the run worked on, and the project does the rest. The [guide to runs without a fork](submit.md) has the rules.
+### Publish the Change
 
-Only one run works at a time, and only the newest one waits behind it.
+Follow the instructions of **your run**. The [form](../.github/workflows/donagent.yml) pins a version of the workflow. If you have an older copy, run `join` again and accept the updated form after reading it. An older workflow may reject `require_label`.
 
-`tokens` limits this run, and `daily-tokens` limits all runs of the day for all projects. Input, output, and cached tokens all count. The proxy reserves the worst case before each request, so a run never exceeds its limit and may stop a little early. Every request repeats what came before, so even a small change can take several hundred thousand tokens. Tokens differ in price, so set a limit in money at your provider.
+| The Summary Shows | What to Do | What Happens |
+| --- | --- | --- |
+| `/donagent submit` | Copy the whole comment to the issue or pull request | A project with `submit = true` [checks the run and publishes](submit.md) for you |
+| A command with `send` | Read the script, download it as shown, and run `bash send RUN_LINK --dry-run` | GitHub CLI and Git fetch and check the change. You see the author, files, text, and destination. Nothing is pushed |
+| A branch of your fork | Follow the link to open a pull request | You need a [token for the fork](by-hand.md#let-a-run-push-to-your-fork) and a second approval before the push |
 
-If a run fails, start a new one or choose Re-run all jobs. The agent job alone cannot run again, because only the plan knows what is left of the day.
+To publish with `send`, repeat the command without `--dry-run` and confirm. It can create a fork and open a pull request or add a commit to your open pull request. Use `--draft` for a draft or `--web` to edit the form. If the branch changed, start a new run. If only the last job failed, you can retry that job within a week without spending tokens again.
+
+### Get a Newer Version
+
+Read [what changed](https://github.com/ciuzhienki/donagent/releases). Run `join` again and accept the replacement of the workflow. If a project requires another version, the plan stops before it costs tokens and names the commit to put in `donagent.yml`. Check that version before you use it.
 
 ## Choose a Model
 
-A project can limit the models. Its policy `.github/donagent.toml` lists them, and so does the end of its board. Models under `models` may do any work, while those under `simple` may only do work with a label of its own. A run with any other model stops before it uses your key.
+Look for `models` in the policy. Those under `simple` need their own label. The agent must also know the model. With OpenRouter, `join` chooses Codex CLI. Use the form to choose Claude Code instead.
 
-`agy` only takes models that it knows itself, such as `gemini-3.8-flash`, but not `gemini-3.5-flash-lite`. It exits before the first request if it does not know the model.
+| Provider for `join` | Agent | Secret in the Environment |
+| --- | --- | --- |
+| `gemini` | `agy` | `DONAGENT_GEMINI_KEY` |
+| `anthropic` | `claude` | `DONAGENT_ANTHROPIC_KEY` |
+| `claude-subscription` | `claude` | `DONAGENT_CLAUDE_TOKEN` |
+| `openai` | `codex` | `DONAGENT_OPENAI_KEY` |
+| `openrouter` | `codex` or `claude` | `DONAGENT_OPENROUTER_KEY` |
+
+`tokens` limits one run and `daily-tokens` all runs in the repository that day in UTC. Input, output, and cached tokens count. Requests repeat earlier text, so even a small change can take several hundred thousand tokens. A run stops before a request that could pass the limit and loses unfinished work. Set a spending limit at the provider too. Google may use data from the free tier of Gemini to improve its products.
 
 ## Choose the Work
 
-Under `work`, list the numbers of issues or of your own pull requests, the most wanted first, as in `12 34`. A run does one thing: the first on the list that is ready. If none is ready, the run stops and says why for each of them. It never picks something else.
+You can [claim an open issue](#claim-an-issue) directly in this project. Skip the board and compute jobs. Other projects may require a label such as `donagent` first. In the form you can list numbers in order, as in `12 34`. The run takes the first that is ready or says why none is. Use links directly in the form only where it offers them.
 
-If you leave `work` empty, the run picks in this order:
-
-1. Your own pull requests with an open review thread, or with a comment of a maintainer after the last commit.
-2. Issues that you opened or that are assigned to you.
-3. Other issues, in an order that differs for each person, so that two people seldom do the same work.
-
-Every issue needs the label of a maintainer. A run skips issues that are assigned to someone else or that already have a pull request. It also skips work whose branch from an earlier run is still unused, so open the pull request for that branch or delete it.
-
-A project can limit how many pull requests from agents you may have open. At the limit, a run only goes on with those. This check costs no tokens.
-
-An agent may decide that nothing has to change. The summary then shows its reasons. A run does not pick the same work again until it changes, unless you enter its number.
+Leave `work` empty to try your pull requests with feedback first, then issues of yours, then other issues. By default a run skips issues without the right label, those assigned to someone else, and those with an open solution. Naming an issue can let you offer an alternative if you meet the other rules. If your own pull request is open, continue it. A limit on open pull requests can leave only your own for further work. If an agent finds nothing to change, enter the number to try again before the work changes.
 
 ### Claim an Issue
 
-Some projects set `claim` in their policy. There, an issue belongs to one person at a time, so that nobody spends tokens on the same work as someone else:
+Where the project sets `claim`, comment `/donagent take` and wait for Intake to tell you when your claim ends. If the reply shows a `bash join --dry-run` command, it already has your issue link. [Get the script](#setup), preview the work, and request a plan without `--dry-run`. Open the pull request before the claim ends.
 
-1. Comment `/donagent take` on the issue. Intake answers within a few minutes, and says until when you have it.
-2. Start a run with the number of the issue, and open the pull request before that time. A run stops before it costs tokens if the claim could end before the agent and the tests do.
-3. If you change your mind, comment `/donagent drop`.
+Give the issue back with `/donagent drop`. You can hold one claim at a time and claim the same issue again after a day. Jobs, your pull requests, and issues a maintainer assigned to you need no claim.
 
-A claim ends on its own, and you cannot renew it. You can claim one issue at a time, and the same one again only a day after your last claim on it ended. You need no claim for jobs, for your own pull requests, or for an issue that a maintainer assigned to you.
+### Review a Pull Request
+
+With the current `join`, a full pull request link defaults to a [read-only review](duty.md). Check that `bash join --help` lists `--review` before using it. The default is `high`. Give `--effort medium` or `--effort low` before the link only if the project lists that level in [its policy](policy.md).
 
 ### Go On with a Pull Request
 
-The agent starts from the last commit and reads the title, the description, and the open feedback. It only gets feedback from you, from maintainers, and from apps that the project installed. The words of a stranger count once you or a maintainer have replied after them in the same thread, and an edit after that needs another reply. GitHub shows maintainers who hide their membership as strangers, so reply to them in the thread. You can also write a comment with your own wishes and then enter the number of the pull request.
-
-If the project opened the pull request for you, [submit the run](submit.md). Otherwise, the change goes to a new branch of your fork. The link in the summary opens a pull request against your original branch. Merge it, and the change joins the original pull request together with its record. Then delete the new branch, and resolve the threads that the change answers.
+Give `join` the link of your pull request, as in `bash join --revise https://github.com/owner/name/pull/15`. If Submit opened it for you, look for that command in its reply. The agent reads the last commit, title, description, and open feedback from you, maintainers, and installed apps. Reply in the same thread to include feedback from a stranger or a maintainer whose membership is hidden. Publish as before and resolve the threads you answered.
 
 ## Help a Project without a Policy
 
-A project does not have to add any file. You bring the rules yourself:
+Check that the project welcomes help from agents. Choose an issue you opened or one with a label such as `help wanted` or `good first issue`. Read the instructions for the agent yourself. A maintainer may never have seen them.
 
-1. On the default branch of your fork of Donagent, create `.github/donagent/<owner>/<name>.toml` for the project. Describe the environment for the tests, as in the [guide for maintainers](maintainers.md#write-the-policy).
-2. Set `label` to the label with which the project asks for help, such as `help wanted`.
-3. Start a run, and enter the project under `project`.
-
-This file stays in your repository. The agent starts from the commit of the project, so the file never shows up in a pull request.
-
-Such a project has not said that it welcomes agents, so a run is more careful. With an empty `work`, it only picks your own pull requests, issues that you opened, and issues that have the label and are assigned to you. Any other issue needs both the label and its number under `work`. First check in the rules of the project whether it accepts code that AI wrote.
-
-Once the project adds a policy, that one applies, and runs under your rules no longer count as evidence.
+Keep your own policy in `.github/donagent/owner/name.toml` in your repository for runs. Older versions require this file or rules in your fork. Where the plan suggests rules, follow its link to adjust them. Check which tests it can try before the agent starts. Your own `label` replaces the usual ones. Once the project adds a policy, only that one counts.
 
 ## Where Your Secrets Go
 
-Only the proxy in your run gets the key. It connects to the official address of the provider alone, and only lets requests through that generate or count tokens. It refuses what could leak content or raise the price, such as web searches, remote files, and priority service. Images may go along with a request, but documents and recordings may not, because even a small file can count for many tokens. The container of the agent has no network and only sees a placeholder.
+Use a public repository for runs that only you control. Keep Actions off in forks of projects and leave secrets out of them. Add no collaborators or runners of your own. Keep the runs until the pull request is merged.
 
-At the end, the run compares your key with everything that it is about to publish. If it finds the key, it publishes nothing and asks you to revoke it. The [security notes](security.md#automatic-checks-for-leaks) list all these checks.
-
-`DONAGENT_FORK_TOKEN` goes only to the steps that check the access and push the change. Neither runs code from the agent.
-
-Keep these rules:
-
-- **Leave Actions disabled in your forks of projects, and store no secrets there.** A push starts the workflows of a fork, and those would run code that the agent wrote.
-- **Add no collaborators** to the repository that runs Donagent. They could change the workflow and read your secrets.
-- **Add no self-hosted runners** to it, and keep the runs until the pull request is merged. Otherwise the record does not count.
-- **Read before you approve.** Only approve a run that Donagent started and whose plan matches what you entered. A sync of your fork can bring new workflows.
-- **Watch the version.** The workflow names Donagent by a full commit. Read the difference before you approve a new one. If a project accepts only another commit, the run stops before it costs tokens and tells you which one to put in your `donagent.yml`.
-- **Delete the key and the token** when you no longer need them.
+Only the proxy calls the provider with the key. The container sees a placeholder. The run [checks for leaks](security.md#automatic-checks-for-leaks) before it publishes. Revoke the key if the check fails, and delete it when you no longer need it.

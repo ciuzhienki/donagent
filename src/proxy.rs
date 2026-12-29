@@ -24,6 +24,8 @@ use tokio::{
 };
 
 use crate::{
+    gate::Effort,
+    input::{self, History},
     key,
     ledger::{Hold, Ledger, Limits, Outcome, Report},
     meter::Meter,
@@ -35,8 +37,6 @@ const LARGEST_REQUEST: usize = 16 * 1024 * 1024;
 const LARGEST_ERROR: usize = 64 * 1024;
 /// The output to allow where the request sets no limit of its own.
 const USUAL_OUTPUT: u64 = 64_000;
-/// More tokens than the instructions that providers add to a request on their own, such as those for tools.
-const OVERHEAD: u64 = 1024;
 /// The headers of the agent that a provider needs, or that tell it which app asks. Its credentials are not among them.
 const FORWARDED: [&str; 4] = ["anthropic-beta", "anthropic-version", "user-agent", "x-app"];
 
@@ -47,6 +47,9 @@ pub struct Options {
     /// The model that the agent may use; repeat it for more
     #[arg(long, required = true)]
     model: Vec<String>,
+    /// The effort to request on every paid call
+    #[arg(long, default_value = "high")]
+    effort: Effort,
     /// The Unix socket to listen on
     #[arg(long)]
     socket: PathBuf,
@@ -59,6 +62,9 @@ pub struct Options {
     /// The most requests to send
     #[arg(long)]
     requests: u64,
+    /// The minutes after which the container of the agent ends, only to tell the agent
+    #[arg(long)]
+    minutes: u64,
     /// The percent of each limit of a subscription that the run leaves unused
     #[arg(long, default_value_t = 5)]
     keep: u8,
@@ -74,17 +80,23 @@ fn test_server(url: &str) -> Result<String, String> {
         .ok_or_else(|| "use http://127.0.0.1:PORT".into())
 }
 
-/// The budget and the turn of a paid request, which end with its reply.
-type Paid = (Hold, OwnedSemaphorePermit);
+/// What a paid request holds until its reply is there, which tells how many tokens it had.
+struct Paid {
+    hold: Hold,
+    turn: OwnedSemaphorePermit,
+    request: input::Request,
+}
 
 struct Proxy {
     provider: Provider,
     base: String,
     models: Vec<String>,
+    effort: Effort,
     key: String,
     keep: u8,
     client: reqwest::Client,
     ledger: Mutex<Ledger>,
+    history: Mutex<History>,
     /// The paid requests that may run at the same time. With a subscription this is one, as only its reply tells what the plan has left for the next.
     turns: Arc<Semaphore>,
 }
@@ -97,6 +109,14 @@ pub async fn run(options: Options) -> Result<()> {
     let listener = UnixListener::bind(&socket).context("cannot listen on the socket")?;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
     let mut stop = signal(SignalKind::terminate())?;
+    let clock = proxy.clone();
+    // A command of the agent can take minutes without a request.
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            clock.ledger().tell().ok();
+        }
+    });
     tokio::select! {
         result = axum::serve(listener, proxy.clone().app()) => result?,
         _ = stop.recv() => {}
@@ -124,6 +144,7 @@ impl Proxy {
             provider: options.provider,
             host: host.to_owned(),
             simulated,
+            sent_effort: Some(options.effort),
             limits: Limits {
                 tokens: options.tokens,
                 requests: options.requests,
@@ -150,10 +171,18 @@ impl Proxy {
             provider: options.provider,
             base: options.test_upstream.unwrap_or_else(|| base.to_owned()),
             models: options.model,
+            effort: options.effort,
             key,
             keep: options.keep,
             client,
-            ledger: Mutex::new(Ledger::create(&options.ledger, report)?),
+            // The agent sees the directory of the socket, but cannot write there.
+            ledger: Mutex::new(Ledger::create(
+                &options.ledger,
+                &options.socket.with_file_name("left"),
+                options.minutes,
+                report,
+            )?),
+            history: Mutex::default(),
             turns: Arc::new(Semaphore::new(turns)),
         })
     }
@@ -166,10 +195,18 @@ impl Proxy {
         self.ledger.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn settle(&self, (hold, _turn): Paid, model: &str, outcome: Outcome) {
-        if let Err(error) = self.ledger().settle(hold, model, outcome) {
+    fn history(&self) -> MutexGuard<'_, History> {
+        self.history.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn settle(&self, paid: Paid, model: &str, outcome: Outcome) {
+        if let Outcome::Used { usage, .. } = &outcome {
+            self.history().learn(paid.request, usage.input);
+        }
+        if let Err(error) = self.ledger().settle(paid.hold, model, outcome) {
             eprintln!("{error:#}");
         }
+        drop(paid.turn);
     }
 
     /// Finds the model of the run that a request means. Agents call some models by a name that says they are a preview.
@@ -210,17 +247,24 @@ impl Proxy {
             self.ledger().count()?;
             None
         } else {
+            provider::apply_effort(route.wire, &mut body, self.effort)?;
             let wanted = provider::output(route.wire, &body).unwrap_or(USUAL_OUTPUT);
             if route.wire == Wire::Responses {
                 body.insert("store".into(), false.into());
             }
-            // A token of text is at least one byte, so the size is a safe bound on the input.
-            let input = json!(body).to_string().len() as u64 + images + OVERHEAD;
             let turn = self.turns.clone().acquire_owned().await;
             let turn = turn.map_err(|_| "the proxy stops")?;
+            let headers = FORWARDED.map(|name| parts.headers.get(name));
+            let target = format!("{model} {} {headers:?}", route.target);
+            let request = self.history().read(route.wire, &target, &body);
+            let input = self.history().most(&request).saturating_add(images);
             let hold = self.ledger().reserve(input, wanted)?;
             provider::cap(route.wire, &mut body, hold.output);
-            Some((hold, turn))
+            Some(Paid {
+                hold,
+                turn,
+                request,
+            })
         };
         let sent = self
             .client
@@ -305,7 +349,7 @@ impl Proxy {
         }
     }
 
-    /// Passes an error on without anything about the key.
+    /// Passes an error on without anything about the key and its account.
     async fn failure(&self, wire: Wire, mut reply: reqwest::Response) -> Response {
         let status = reply.status();
         let spent = quota::refused(reply.headers());
@@ -318,6 +362,7 @@ impl Proxy {
             }
         }
         let text = String::from_utf8_lossy(&text).replace(&self.key, "[key]");
+        let text = key::nameless(&text);
         let message = if spent {
             let message = "the plan allows no more requests for now".to_owned();
             self.ledger().close(message.clone());

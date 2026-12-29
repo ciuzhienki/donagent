@@ -11,7 +11,7 @@ fn run_agent(home: &Path, says: &str) -> (bool, String) {
     let plan = json!({
         "agent": "claude", "provider": "anthropic", "model": "claude-sonnet-5-6", "effort": "low", "prompt": "Work", "keep": 5,
         "limits": {"tokens": 1000, "requests": 1},
-        "policy": {"environment": {"image": "sample", "variables": {}}, "limits": {"minutes": 1}},
+        "policy": {"environment": {"image": "sample", "variables": {"LINES": "one\nKEY_OF_HOST"}}, "limits": {"minutes": 1}},
     });
     std::fs::create_dir_all(home.join("run/files")).unwrap();
     std::fs::create_dir_all(home.join("run/bin")).unwrap();
@@ -22,7 +22,10 @@ fn run_agent(home: &Path, says: &str) -> (bool, String) {
     let docker = home.join("bin/docker");
     std::fs::write(
         &docker,
-        format!("#!/bin/sh\n[ \"$1\" != run ] || echo '{says}'\n"),
+        format!(
+            "#!/bin/sh\n[ \"$1\" != run ] || {{ echo '{says}'; printf '%s\\0' \"$@\" >'{}'; }}\n",
+            home.join("arguments").display()
+        ),
     )
     .unwrap();
     std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -53,6 +56,10 @@ fn an_output_with_the_key_is_not_shown() {
     let home = tempfile::tempdir().unwrap();
     let (passed, printed) = run_agent(home.path(), "All done.");
     assert!(passed && printed.contains("| All done."), "{printed}");
+    // A second line of a value must not become the name of a variable of the machine.
+    let arguments = std::fs::read_to_string(home.path().join("arguments")).unwrap();
+    assert!(arguments.contains("--env\0LINES=one\nKEY_OF_HOST\0"));
+    assert!(!arguments.contains("--env\0KEY_OF_HOST"));
 
     let backwards: String = KEY.chars().rev().collect();
     for says in [KEY, &backwards] {
@@ -61,6 +68,32 @@ fn an_output_with_the_key_is_not_shown() {
         assert!(!passed && printed.contains("answer.txt holds the key"));
         assert!(!printed.contains(says), "the log shows the key");
     }
+}
+
+#[test]
+fn a_repository_that_the_setup_left_runs_nothing_beside_the_key() {
+    if Command::new("jq").arg("--version").output().is_err() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let trap = home.path().join("trap");
+    let command = format!("touch {}", trap.display());
+    let left = home.path().join("run/files/.git");
+    std::fs::create_dir_all(left.join("hooks")).unwrap();
+    std::fs::write(
+        left.join("config"),
+        format!("[core]\n\tfsmonitor = \"{command}\"\n"),
+    )
+    .unwrap();
+    for name in ["post-commit", "post-index-change", "reference-transaction"] {
+        let hook = left.join("hooks").join(name);
+        std::fs::write(&hook, format!("#!/bin/sh\n{command}\n")).unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let (passed, printed) = run_agent(home.path(), "All done.");
+    assert!(passed && !trap.exists(), "{printed}");
+    // The agent still gets a repository to compare files with.
+    assert!(left.join("HEAD").exists());
 }
 
 #[test]
@@ -82,15 +115,27 @@ fn only_known_steps_get_a_secret() {
             }
         }
     }
+    let form = std::fs::read_to_string(format!("{ROOT}/.github/workflows/donagent.yml")).unwrap();
+    if form.contains("options: [usual, openrouter, claude-subscription, phala, gcp]") {
+        assert!(form.contains("      DONAGENT_TEE_KEY: ${{ secrets.DONAGENT_TEE_KEY }}\n"));
+        let key = found
+            .iter()
+            .position(|step| step == "donagent.yml DONAGENT_TEE_KEY")
+            .unwrap();
+        found.remove(key);
+    }
     found.sort();
     assert_eq!(
         found,
         [
             // The same proxy and check, for advice to the maintainers.
             "advise.yml KEY",
+            "contribute.yml ADMISSION",
             // The proxy and the check of its outputs, the push, and the check that the push can work.
             "contribute.yml GH_TOKEN",
             "contribute.yml KEY",
+            // Only the names of those that lie outside of the environment.
+            "contribute.yml OPEN",
             "contribute.yml TOKEN",
             // What the form hands to the workflow.
             "donagent.yml anthropic",
@@ -111,7 +156,25 @@ fn only_known_steps_get_a_secret() {
         |name: &str| std::fs::read_to_string(format!("{ROOT}/.github/workflows/{name}")).unwrap();
     let workflows = read("contribute.yml") + &read("advise.yml");
     // Not even a mistake in a script can change something on GitHub from there.
-    assert!(!read("advise.yml").contains(": write") && !read("duty.yml").contains(": write"));
+    for name in ["advise.yml", "duty.yml", "evidence.yml"] {
+        assert!(!read(name).contains(": write"), "{name}");
+    }
+    // A run can only have its record signed.
+    let contribute = read("contribute.yml");
+    assert!(contribute.contains("secrets.DONAGENT_TEE_KEY && 'tdx'"));
+    let (before, after) = contribute
+        .split_once("ADMISSION: ${{ secrets.DONAGENT_TEE_KEY }}")
+        .unwrap();
+    assert!(before.contains("env -i PATH=/usr/bin:/bin python3 -EB tool/tee/client.py run"));
+    assert!(after.starts_with("\n      - name: Run the setup, with network access\n"));
+    assert!(after.contains("needs: [plan, agent, test]"));
+    assert!(after.contains("tool/scripts/contribute/test run"));
+    let mut write: Vec<_> = contribute.matches(": write").collect();
+    for allowed in ["      id-token: write\n", "      attestations: write\n"] {
+        assert_eq!(contribute.matches(allowed).count(), 1, "{allowed}");
+        write.pop();
+    }
+    assert!(write.is_empty(), "a job of a run can write to a repository");
     // The job that runs a change again cannot write either. Another one reports the result.
     let preflight = read("preflight.yml");
     let (check, _) = preflight.split_once("\n  report:\n").unwrap();
@@ -122,6 +185,23 @@ fn only_known_steps_get_a_secret() {
             "{line}"
         );
     }
+}
+
+#[test]
+fn no_run_can_reach_a_cache() {
+    let mut found = 0;
+    for entry in std::fs::read_dir(format!("{ROOT}/.github/workflows")).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        // Projects and contributors call these, and the programs are what they trust. One of the template only serves the checks here.
+        let called = text.contains("\n  workflow_call:") && !path.ends_with("passed.yml");
+        if called || path.ends_with("programs.yml") {
+            assert!(text.contains("\ncache-mode: none\n"), "{}", path.display());
+            assert_eq!(text.matches("cache-mode:").count(), 1, "{}", path.display());
+            found += 1;
+        }
+    }
+    assert!(found > 6, "{found}");
 }
 
 #[test]

@@ -45,7 +45,7 @@ impl Contributor {
         if let Some(reason) = self.full(policy) {
             bail!("{reason}");
         }
-        self.issue(issue, &policy.label, false)?;
+        self.issue(issue, policy, false)?;
         ensure!(
             issue.assignees.nodes.is_empty(),
             "a maintainer assigned it to you, so you need no claim"

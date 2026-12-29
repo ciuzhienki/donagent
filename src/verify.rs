@@ -5,23 +5,29 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use serde_json::json;
 
 use crate::{
     change::{Merge, sha256, subject},
-    policy::{Evidence, Policy, hex},
+    job,
+    policy::{Evidence, Policy},
     record::{MARK, Means, RUNS, Record, Source, Summary, read},
+    text, versions,
 };
 
 mod changes;
+mod comment;
 mod facts;
+mod letters;
 mod proof;
 mod rules;
 
+use comment::{END, fold, judged, vouched};
 pub use facts::Project;
 use facts::{Answer, Commit, Node, Parent, Pull, Repeated, Target};
 pub use proof::Search;
+pub(crate) use rules::same;
 
 #[derive(clap::Args)]
 pub struct Subjects {
@@ -40,12 +46,15 @@ pub struct Options {
     /// The answer of GitHub to queries/pull.graphql
     #[arg(long)]
     pull: PathBuf,
-    /// The directory with `COMMIT.attested.json` from `gh attestation verify`, or `COMMIT.RUN.ARTIFACT.record.json` and `RUN.run.json`, with `RUN.jobs.json`, with `COMMIT.paths`, the files that a commit changes, with `files.json`, the files of the whole pull request, and with `tests.json`, the last status about repeated tests, and `merge.json`, the merge with the branch below as it is now, if any
+    /// The directory with what scripts/proof saves for each commit, with `COMMIT.paths`, the files that a commit changes, with `files.json`, the files of the whole pull request, with `folded.json`, the names of those that GitHub takes for generated ones, and with `tests.json`, the last status about repeated tests, and `merge.json`, the merge with the branch below as it is now, if any
     #[arg(long)]
     proofs: PathBuf,
     /// A commit of the workflow to accept besides those of the policy: the one that the owner lets grade the work
     #[arg(long)]
     workflow: Option<String>,
+    /// The versions of Donagent that nobody should use any more, as scripts/contribute/withdrawn prints them
+    #[arg(long)]
+    withdrawn: PathBuf,
     /// The directory for status.json and comment.md
     #[arg(long)]
     output: PathBuf,
@@ -107,11 +116,21 @@ pub fn subjects(options: &Subjects) -> Result<()> {
     Ok(())
 }
 
-/// Text for a cell of a table, in a code span so that nothing in it is markup.
-pub fn cell(text: &str) -> String {
-    let clean = |c: char| if c.is_control() || c == '`' { ' ' } else { c };
+/// The words of others as code, so that nothing in them is markup, and nothing is hidden.
+pub fn quote(text: &str) -> String {
+    let clean = |c: char| match c {
+        '`' => ' ',
+        c if c.is_control() => ' ',
+        c if text::hidden(c) => char::REPLACEMENT_CHARACTER,
+        c => c,
+    };
     let text: String = text.chars().map(clean).take(100).collect();
-    format!("`{}`", text.replace('|', "\\|"))
+    format!("`{text}`")
+}
+
+/// The same for a cell of a table, where a bar would end the cell.
+pub fn cell(text: &str) -> String {
+    quote(text).replace('|', "\\|")
 }
 
 /// What Preflight told last about the last commit.
@@ -145,22 +164,12 @@ impl Retest {
     }
 }
 
-/// Lists the reasons under one of the two questions.
-fn judged(question: &str, good: &str, bad: &str, reasons: &[String]) -> String {
-    let answer = if reasons.is_empty() { good } else { bad };
-    let mut text = format!("- **{question}:** {answer}\n");
-    for reason in reasons {
-        text += &format!("  - {}\n", cell(reason));
-    }
-    text
-}
-
 pub fn run(options: &Options) -> Result<()> {
     let mut policy = Policy::read(&options.policy)?;
     if let Some(workflow) = &options.workflow {
-        ensure!(hex(workflow, 40), "`--workflow` takes a full commit hash");
-        policy.workflows.push(workflow.clone());
+        versions::accept(&mut policy, workflow)?;
     }
+    versions::withdraw(&mut policy, &options.withdrawn)?;
     let target = read::<Answer>(&options.pull)?.data.repository;
     let pull = &target.pull_request;
     let (project, person) = (target.project(), pull.person());
@@ -212,13 +221,19 @@ pub fn run(options: &Options) -> Result<()> {
                 agent,
                 version,
                 usage,
-                ..
+                effort,
             } => {
+                let effort = effort.name();
+                let source = if usage.sent_effort.is_some() {
+                    "requested"
+                } else {
+                    "planned only"
+                };
                 for model in &usage.models {
                     let (served, used) = (cell(&model.served), &model.usage);
                     writeln!(
                         table,
-                        "{start} | {agent:?} {version} | {served} | {} | {} | {} | {tests} |",
+                        "{start} | {agent:?} {version} ({effort} {source}) | {served} | {} | {} | {} | {tests} |",
                         used.input, used.cached, used.output,
                     )?;
                 }
@@ -226,20 +241,20 @@ pub fn run(options: &Options) -> Result<()> {
             Means::Job {
                 job,
                 machine,
-                seconds,
-                signer,
+                spent,
                 ..
             } => {
-                let time = seconds.map_or(String::new(), |time| format!(", {time} s"));
-                let machine = signer.as_ref().map_or_else(
-                    || machine.name().to_owned(),
-                    |signer| format!("the known machine {}", cell(&signer.name)),
-                );
+                let machine = match spent.source(*machine) {
+                    Ok(job::Source::Tdx(tee)) => format!("{} TDX", tee.platform.name()),
+                    Ok(job::Source::Github(Some(time))) => format!("{}, {time} s", machine.name()),
+                    Ok(job::Source::Github(None) | job::Source::Other) => machine.name().to_owned(),
+                    Ok(job::Source::Known(signer)) => {
+                        format!("signed by the key of {}", cell(&signer.name))
+                    }
+                    Err(_) => "unknown".to_owned(),
+                };
                 let job = cell(job);
-                writeln!(
-                    table,
-                    "{start} | {machine}{time} | job {job} | | | | {tests} |"
-                )?;
+                writeln!(table, "{start} | {machine} | job {job} | | | | {tests} |")?;
             }
         }
         origin.extend(verdict.origin);
@@ -280,7 +295,18 @@ pub fn run(options: &Options) -> Result<()> {
         .map(|(&(run, attempt), (evidence, record))| {
             let (tokens, job, seconds) = match &record.means {
                 Means::Agent { usage, .. } => (usage.tokens, None, None),
-                Means::Job { job, seconds, .. } => (0, Some(job.clone()), *seconds),
+                Means::Job {
+                    job,
+                    machine,
+                    spent,
+                    ..
+                } => {
+                    let seconds = match spent.source(*machine) {
+                        Ok(job::Source::Github(time)) => time,
+                        _ => None,
+                    };
+                    (0, Some(job.clone()), seconds)
+                }
             };
             Source {
                 run,
@@ -327,36 +353,35 @@ pub fn run(options: &Options) -> Result<()> {
     }
     origin.dedup();
     against.dedup();
-    let description = match origin.first().or(against.first()) {
-        Some(reason) => format!("Not accepted: {reason}"),
+    let describe = |show: fn(&str) -> String| match origin.first().or(against.first()) {
+        Some(reason) => format!("Not accepted: {}", show(reason)),
         None if claimed => summary.to_string(),
         None => "No agent record, so review it like any other pull request".into(),
     };
-    let description: String = description.chars().take(140).collect();
+    let description: String = describe(str::to_owned).chars().take(140).collect();
     let good = origin.is_empty() && against.is_empty();
     let state = if good { "success" } else { "failure" };
     let status =
         json!({"state": state, "context": "donagent/evidence", "description": description});
-    let status = json!({"sha": pull.head_ref_oid, "claimed": claimed, "status": status});
+    // An ordinary pull request that passes tells nobody anything, so it can go without a status.
+    let news = agents || !good;
+    let status =
+        json!({"sha": pull.head_ref_oid, "claimed": claimed, "news": news, "status": status});
     // What a run did stays true under any later policy, so the board can still read it.
     let first = if known > 0 && origin.is_empty() {
         summary.to_string()
     } else {
-        description
+        describe(quote)
+    };
+    let proven = if known > 0 {
+        vouched(evidence)
+    } else {
+        "nothing proves it"
     };
     let mut text = format!(
-        "{MARK}{first}\n{RUNS}{} -->\n\n{table}\n{}{}",
+        "{MARK}{first}\n{RUNS}{} -->\n\n{}{}",
         json!(sources),
-        judged(
-            "Origin",
-            if known > 0 {
-                "proven as far as the table says"
-            } else {
-                "nothing proves it"
-            },
-            "not to be trusted",
-            &origin
-        ),
+        judged("Origin", proven, "not to be trusted", &origin),
         judged(
             "Policy",
             "the change fits the rules of today",
@@ -364,11 +389,27 @@ pub fn run(options: &Options) -> Result<()> {
             &against
         ),
     );
-    if known > 0 && evidence == Evidence::Reported {
-        text += "\nNo commit of the workflow is approved, so a changed workflow could have signed this.\n";
+    if known > 0 {
+        for ((run, attempt), (_, record)) in &runs {
+            if let Means::Agent { usage, .. } = &record.means {
+                writeln!(
+                    table,
+                    "\nRun {run}, attempt {attempt} via `{}` used {} of {} tokens and {} of {} requests. Refused {}, failed {}, without usage totals {}.",
+                    usage.provider.name(),
+                    usage.tokens,
+                    usage.limits.tokens,
+                    usage.requests,
+                    usage.limits.requests,
+                    usage.refused,
+                    usage.failed,
+                    usage.unmetered
+                )?;
+            }
+        }
+        text += &fold("Record of each commit", &table);
     }
-    text += &changes::section(&policy, &options.proofs, retest.as_ref())?;
-    text += "\nThis shows where the change comes from, not whether it is right.\n";
+    text += &changes::sections(&policy, &options.proofs, retest.as_ref())?;
+    text += END;
     std::fs::write(options.output.join("status.json"), status.to_string())?;
     std::fs::write(options.output.join("comment.md"), text)?;
     Ok(())

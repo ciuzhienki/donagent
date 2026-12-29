@@ -5,6 +5,9 @@ use serde_json::{Map, Value, json};
 
 use crate::content;
 
+mod effort;
+pub use effort::apply as apply_effort;
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
 #[value(rename_all = "lower")]

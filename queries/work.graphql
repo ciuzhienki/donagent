@@ -1,11 +1,11 @@
-# Work for an agent. Named asks for one number, Found for what a search finds, and Waiting for the branches of pull requests.
-query Named($owner: String!, $name: String!, $number: Int!) {
+# Work for an agent. Named asks for one number, Found for what a search finds, and Waiting for the branches of pull requests. Only a project without a policy needs $talk, the number of comments to ask for below each issue.
+query Named($owner: String!, $name: String!, $number: Int!, $talk: Int = 0) {
   repository(owner: $owner, name: $name) {
     issueOrPullRequest(number: $number) { __typename ...Offer ...Own }
   }
 }
 
-query Found($search: String!) {
+query Found($search: String!, $talk: Int = 0) {
   search(type: ISSUE, first: 20, query: $search) {
     nodes { __typename ...Offer ...Own }
   }
@@ -35,6 +35,7 @@ fragment Offer on Issue {
       ... on RenamedTitleEvent { createdAt actor { ...Person } }
     }
   }
+  comments(last: $talk) { nodes { ...Words } }
 }
 
 fragment Own on PullRequest {

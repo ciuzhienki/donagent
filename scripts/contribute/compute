@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/compute DIRECTORY
-# Gets the answer to the job of DIRECTORY/plan.json into DIRECTORY/files. Without a branch in the plan, the command of the job computes it here, in the container without network access. Otherwise another machine did, and only the paths of the job come from that branch of the fork. Unless the job takes any answer, the key of a machine in the plan must have signed the last commit of the branch. GH_TOKEN can read the fork.
+# Gets the answer to the job of DIRECTORY/plan.json into DIRECTORY/files. A TDX run imports the verified answer. A run on GitHub uses the container without network access. Otherwise only the paths of the job come from a branch of the fork. Unless the job takes any answer from a branch, a machine in the plan must have signed its last commit. GH_TOKEN can read the fork.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -10,9 +10,15 @@ set -euo pipefail
 directory=$(realpath "$1")
 here=$(realpath "$(dirname "$0")")
 plan() { jq -r "$1" "$directory/plan.json"; }
-job=$(plan .job) branch=$(plan '.answer // empty')
+job=$(plan .job) branch=$(plan '.answer // empty') machine=$(plan .machine)
 
+if [[ $machine == tdx ]]; then
+  [[ ! $branch ]] || exit 1
+  exec python3 -EB "$here/../../tee/import.py" "$directory" answer
+fi
 if [[ -z $branch ]]; then
+  [[ $machine == github ]] || exit 1
+  "$here/repository" "$directory"
   code=0 start=$SECONDS
   "$here/container" "$directory" none -- bash -c "$(plan .run)" >"$directory/compute.log" 2>&1 || code=$?
   seconds=$((SECONDS - start))
@@ -22,6 +28,7 @@ if [[ -z $branch ]]; then
   exit "$code"
 fi
 
+[[ $machine == elsewhere ]] || exit 1
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=$directory/base.git GIT_WORK_TREE=$directory/files
 git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$(plan .fork).git" "refs/heads/$branch"
 commit=$(git rev-parse FETCH_HEAD)
@@ -55,8 +62,8 @@ done < <(plan '.paths[]')
 }
 if [[ $signer ]]; then
   jq --arg name "$signer" '{signer: {name: $name, key: .signers[$name]}}' "$directory/plan.json" >"$directory/ledger.json"
-  echo "The machine $signer, which a maintainer vouches for, computed this answer to the job $job and signed it in commit $commit." >"$directory/answer.txt"
+  echo "The key registered for $signer signed commit $commit for this answer to $job. The signature identifies the key. It cannot confirm how the answer was computed." >"$directory/answer.txt"
 else
   echo '{}' >"$directory/ledger.json"
-  echo "A machine of the contributor computed this answer to the job $job, and commit $commit brought it. Nothing is known about how it came about, only that it passes the check." >"$directory/answer.txt"
+  echo "Commit $commit supplied the answer to $job. Its source is unknown. Only the project check can assess the answer." >"$directory/answer.txt"
 fi

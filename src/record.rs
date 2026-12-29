@@ -5,9 +5,9 @@ use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
-    change::{Repository, subject},
+    change::{Repository, sha256, subject},
     gate::{self, Agent, Effort, Plan, Task},
-    job::{Machine, Signer, Spent},
+    job::{self, Machine, Spent},
     ledger::Report,
     pack::Change,
     policy::Evidence,
@@ -32,9 +32,9 @@ pub struct Record {
     pub run: Run,
 }
 
-/// What did the work.
+/// The fields of one source only. A record with both kinds of work has no unambiguous grade.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum Means {
     Agent {
         agent: Agent,
@@ -46,13 +46,32 @@ pub enum Means {
     Job {
         job: String,
         machine: Machine,
-        /// The time on a machine of GitHub. Nobody can vouch for that of another one.
-        seconds: Option<u64>,
-        /// The machine of the policy that signed the answer, if another one than those of GitHub computed it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        signer: Option<Signer>,
+        cloud: Option<Cloud>,
+        #[serde(flatten)]
+        spent: Spent,
         rehearsal: bool,
     },
+}
+
+/// Facts from the approved plan and the separate GitHub runner, never from the remote machine.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cloud {
+    pub requested_sha256: String,
+    pub base_exit: u8,
+}
+
+impl Record {
+    pub fn in_cloud(&self) -> bool {
+        matches!(
+            self.means,
+            Means::Job {
+                machine: Machine::Tdx,
+                ..
+            }
+        )
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -93,6 +112,9 @@ pub struct Options {
     /// Whether the tests passed
     #[arg(long, action = clap::ArgAction::Set)]
     passed: bool,
+    /// Exit status of the independent check without the TDX answer
+    #[arg(long)]
+    base_exit: Option<u8>,
     #[command(flatten)]
     run: Run,
 }
@@ -104,25 +126,73 @@ pub fn read<T: DeserializeOwned>(path: &std::path::Path) -> Result<T> {
 
 pub fn run(options: Options) -> Result<()> {
     let plan: Plan = read(&options.files.join("plan.json"))?;
+    let cloud = matches!(&plan.means, gate::Means::Job(job) if job.machine == Machine::Tdx);
+    ensure!(
+        options.base_exit == cloud.then_some(1),
+        "only a TDX run needs a check that exited 1 without the answer"
+    );
     let change: Change = read(&options.files.join("change.json"))?;
     let text = subject(plan.repository.id, &plan.base, &change.tree);
     let ledger = options.files.join("ledger.json");
     let means = match plan.means {
-        gate::Means::Agent(lent) => Means::Agent {
-            agent: lent.agent,
-            version: lent.release.version,
-            effort: lent.effort,
-            usage: read(&ledger)?,
-        },
+        gate::Means::Agent(lent) => {
+            let usage: Report = read(&ledger)?;
+            plan.policy.check_effort(lent.effort)?;
+            ensure!(
+                usage.sent_effort == Some(lent.effort),
+                "the proxy did not confirm the planned effort"
+            );
+            Means::Agent {
+                agent: lent.agent,
+                version: lent.release.version,
+                effort: lent.effort,
+                usage,
+            }
+        }
         gate::Means::Job(job) => {
+            ensure!(
+                plan.task.kind == gate::Kind::Issue,
+                "a job must answer an issue"
+            );
             let spent: Spent = read(&ledger)?;
-            let own = job.machine == Machine::Github;
+            let source = spent.source(job.machine)?;
+            let offered = source.allowed(&plan.policy, options.run.actor_id, &job.job)?;
+            ensure!(
+                offered.check == plan.policy.environment.test
+                    && offered.paths == job.paths
+                    && job.answer.is_some() == (job.machine == Machine::Elsewhere)
+                    && job.platform.is_some() == cloud,
+                "the answer, paths, or check differ from the job in the plan"
+            );
+            match source {
+                job::Source::Github(seconds) => ensure!(
+                    job.run == offered.run && seconds.is_some(),
+                    "the GitHub run needs the planned command and its time"
+                ),
+                job::Source::Known(signer) => ensure!(
+                    job.signers.get(&signer.name) == Some(&signer.key),
+                    "the machine that signed the answer is missing from the plan"
+                ),
+                job::Source::Other => ensure!(job.elsewhere, "the plan needs a signed answer"),
+                job::Source::Tdx(proof) => ensure!(
+                    !plan.guest
+                        && !job.rehearsal
+                        && change.files == 1
+                        && Some(proof.platform) == job.platform
+                        && proof.valid(options.run.run_id, options.run.attempt)
+                        && proof.fits(offered, &sha256(&job.run)),
+                    "the TDX command, evidence, or check differs from the policy"
+                ),
+            };
             Means::Job {
                 job: job.job,
                 machine: job.machine,
+                cloud: options.base_exit.map(|base_exit| Cloud {
+                    requested_sha256: sha256(&job.run),
+                    base_exit,
+                }),
                 rehearsal: job.rehearsal,
-                seconds: spent.seconds.filter(|_| own),
-                signer: spent.signer.filter(|_| !own),
+                spent,
             }
         }
     };
@@ -163,8 +233,11 @@ pub struct Summary {
 
 impl fmt::Display for Summary {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // GitHub allows 140 characters in all.
-        let models: String = self.models.join(" + ").chars().take(70).collect();
+        // GitHub allows 140 characters in all. The line also starts a comment, where the name of a model must not be markup.
+        let plain = |c: char| c.is_ascii_alphanumeric() || " +-._/:".contains(c);
+        let models = self.models.join(" + ");
+        let models = models.chars().map(|c| if plain(c) { c } else { '?' });
+        let models: String = models.take(70).collect();
         let tests = if self.passed { "passed" } else { "failed" };
         f.write_str(self.evidence.name())?;
         if let Some((known, total)) = self.share {
@@ -235,6 +308,73 @@ pub fn sources(comment: &str) -> Vec<Source> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{job::tests::offering, verify::tests::record};
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_new_record_checks_the_actual_machine_against_the_plan() {
+        let sample: Record = serde_json::from_value(record()).unwrap();
+        let signed = json!({"signer": {"name": "lab", "key": offering().machines["lab"].key}});
+        let branch = Some("found");
+        let timed = json!({"seconds": 0});
+        let other = json!({});
+        let model = record()["use"].clone();
+        let save = |answer, elsewhere, actor, ledger: &Value| -> Result<Record> {
+            let mut policy = offering();
+            policy.jobs.get_mut("search").unwrap().elsewhere = elsewhere;
+            let planned = job::plan(&mut policy, "search", answer, 3, None)?;
+            let plan = Plan {
+                repository: sample.repository.clone(),
+                fork: "someone/sample".into(),
+                way: gate::Way::Send,
+                base: sample.base.clone(),
+                task: sample.task.clone(),
+                title: "Find an answer".into(),
+                branch: None,
+                means: gate::Means::Job(planned),
+                policy,
+                guest: false,
+                tested: false,
+            };
+            let home = tempfile::tempdir()?;
+            let path = |name: &str| home.path().join(name);
+            std::fs::write(path("plan.json"), serde_json::to_vec(&plan)?)?;
+            std::fs::write(path("change.json"), serde_json::to_vec(&sample.change)?)?;
+            std::fs::write(path("ledger.json"), ledger.to_string())?;
+            run(Options {
+                files: home.path().into(),
+                passed: true,
+                base_exit: None,
+                run: Run {
+                    actor_id: actor,
+                    ..sample.run.clone()
+                },
+            })?;
+            read(&path("record.json"))
+        };
+        for (answer, elsewhere, actor, ledger, reason) in [
+            (None, false, 3, &timed, ""),
+            (None, false, 3, &other, "its time"),
+            (branch, true, 3, &other, ""),
+            (branch, false, 3, &other, "unknown machines"),
+            (branch, false, 3, &signed, ""),
+            (branch, true, 4, &signed, "machine lab"),
+            (branch, true, 3, &timed, "counts time"),
+            (branch, true, 3, &model, "cannot use"),
+        ] {
+            let result = save(answer, elsewhere, actor, ledger);
+            if reason.is_empty() {
+                let record = serde_json::to_value(result.unwrap()).unwrap();
+                for (field, value) in ledger.as_object().unwrap() {
+                    assert_eq!(record[field], *value);
+                }
+                assert_eq!(record["tests"]["command"], "sh check.sh");
+            } else {
+                let error = result.unwrap_err().to_string();
+                assert!(error.contains(reason), "{error}");
+            }
+        }
+    }
 
     #[test]
     fn a_summary_reads_back() {
@@ -255,6 +395,8 @@ mod tests {
         let text = summary.to_string();
         assert!(text.starts_with("attested for 1 of 3 commits: openai/"));
         assert_eq!(text.parse::<Summary>().unwrap(), summary);
+        summary.models = vec!["[a](//b) <!-- @c".into()];
+        assert!(summary.to_string().contains(": ?a??//b? ??-- ?c, "));
         for text in [
             "no agent record",
             "reported: m, 1 tokens, tests passed",

@@ -1,4 +1,4 @@
-# The programs of the agents, from their makers. Change the version, the address, and the checksum together, and run the rehearsal before others use them.
+# The programs of the agents, from their makers. `scripts/update/agents` changes the version, the address, and the checksum together. Run the rehearsal before others use them.
 [agy]
 version = "1.6.2"
 url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.2-5702762789470208/linux-x64/cli_linux_x64.tar.gz"

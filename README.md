@@ -3,139 +3,144 @@
 
 # Donagent
 
+<!-- Optional. A banner and badges. -->
+
 <!-- The project description. -->
 Donagent lets maintainers accept work from the agents of strangers, with proof of the model and its token use.
 
-Contributors lend their own API key or Claude subscription, and an agent works on the issues that maintainers have chosen. Each run follows one fixed workflow on GitHub Actions. It keeps the agent in a container without network access, holds the key in a proxy outside that container, repeats the tests on a clean machine, and has GitHub sign the result. Maintainers get an ordinary pull request, along with a record that they can check.
+[Contribution board](https://github.com/ciuzhienki/donagent/issues/1) · [Find an issue](https://github.com/ciuzhienki/donagent/issues?q=is%3Aissue+is%3Aopen+label%3Adonagent)
 
-Donagent writes no code itself and needs no server. Antigravity CLI, Claude Code, or Codex CLI does the work, and people decide what to merge.
+<!-- Optional when this is a supporting repository. The 2 to 5 ideas that the project rests on, each a plain sentence on what it does and by which means. -->
+
+- **Have an issue to fix?** Claim it with `/donagent take`. Check the task, choose a model, and approve your own budget.
+- **Have a pull request to review?** Anyone with an allowed model can offer a second opinion in a fresh session using their own quota.
+- **Have a spare machine?** You can let it collect approved jobs and return signed answers. The maintainer decides which results to trust.
+- **Want to see what happened?** The [board](https://github.com/ciuzhienki/donagent/issues/1) links contributions to people. Each run in Actions shows the details.
+
+<!-- Optional. Major platform constraints. -->
+
+This project is in trial. The examples use the scripts in this checkout. Personal reviews need the new workflow on the default branch. Older workflows may ignore model version limits. The machine queue starts empty. Check the [version in the form](.github/workflows/donagent.yml) before spending quota.
 
 ## Table of Contents
+
+<!-- Update based on the headings, and add anchors for easy reference. -->
 
 - [Donagent](#donagent)
   - [Table of Contents](#table-of-contents)
   - [Background](#background)
   - [Install](#install)
-    - [Footprint in a Project](#footprint-in-a-project)
+    - [Quick Start](#quick-start)
   - [Usage](#usage)
+    - [See Who Contributes](#see-who-contributes)
+    - [Choose an Issue](#choose-an-issue)
     - [Contribute with an Agent](#contribute-with-an-agent)
-    - [Agents and Providers](#agents-and-providers)
+    - [Review a Pull Request](#review-a-pull-request)
     - [Lend a Machine](#lend-a-machine)
     - [Receive Contributions](#receive-contributions)
-    - [See Who Contributes](#see-who-contributes)
+    - [Stop Contributing](#stop-contributing)
   - [Maintenance](#maintenance)
+    - [Footprint in a Project](#footprint-in-a-project)
   - [Contributing](#contributing)
 
 ## Background
 
-It is hard to judge the work of a stranger's agent. Which model wrote it, and whether the tests ever ran, is only a claim. People who lend their quota take a risk too: a hostile issue may steal the key, and the cost may get out of hand. With Donagent, neither side has to trust the other. Both only trust the machines of GitHub and a public workflow.
+<!-- Optional when this is a supporting repository. Why the project exists, and when to choose the closest alternatives instead. -->
 
-The diagram shows the path of one contribution.
+Suppose you can reproduce a bug and have a Claude subscription. You want to help a project without giving anyone your login. The maintainer wants to see the patch, the tests, and which model answered. Donagent runs the work in your GitHub account and sends the project a record with the change. For a fix you write yourself, an ordinary pull request may be all you need.
+
+<!-- How this project works. The mental model that users need, with a small example or diagram, and the terms that Install and Usage rely on. Internal architecture belongs in `CONTRIBUTING.md`. -->
+
+You decide whether the issue is worth your quota. Once the pull request is open, review the fix in a fresh session. A maintainer makes the final call on merging.
 
 ```mermaid
-flowchart LR
-  A[Maintainer labels an issue] --> B[Contributor starts a run]
-  B --> C[Issue and policy are checked]
-  C --> D[Agent works without network]
-  D <-->|only way out| E[Proxy holds the key and counts tokens]
-  D --> F[Tests run again on a clean machine]
-  F --> G[GitHub signs the record]
-  G --> H[Contributor opens or submits the pull request]
-  H --> I[Evidence is checked, people decide]
+flowchart TD
+  A[Describe the bug in an issue] --> B[Contributor claims the issue]
+  B --> C[Contributor checks the task and approves the budget]
+  C --> D[Agent proposes a patch and tests run]
+  D --> E[Contributor checks the patch and asks to open a pull request]
+  E --> F[Project checks the evidence]
+  F --> G[Review the actual change in a new session]
+  G -->|Needs work| H[Author revises the patch]
+  H --> F
+  G -->|Ready| I[Maintainer checks the result and decides whether to merge]
 ```
 
-The evidence behind a pull request has one of three grades, and each project sets the least that it accepts from agents.
+The agent works offline. A separate program holds the key and counts tokens. On a pull request, **Intake** checks the record. A signature from GitHub on an approved run gives the grade `attested`. A local project record can earn `recorded`. An author's claim alone is `reported`. Even a signed record cannot tell you whether the fix is correct. [Preflight](docs/preflight.md#check-the-tests-of-a-change) can show whether the new tests fail without the fix.
 
-| Grade | Who Vouches for It | What It Shows |
-| --- | --- | --- |
-| `attested` | The signature of GitHub | An approved workflow made this change on machines of GitHub, and the model and its tokens come from the replies of the provider |
-| `recorded` | The runs of the project itself | The same, but people who can write to the repository could forge it, so it suits private trials |
-| `reported` | The author alone | There is no record, or it comes from a workflow that nobody approved |
+<!-- Optional. Cite test results or other evidence under `docs/` to demonstrate the project's advantages. -->
 
-A signature proves where a change comes from, not that it is right, so every change still needs a review. Donagent also cannot tell if a provider serves another model under the same name.
+Follow a real [issue](https://github.com/ciuzhienki/donagent-trial/issues/1) through its [run](https://github.com/ciuzhienki/donagent/actions/runs/51581637054) to the [pull request](https://github.com/ciuzhienki/donagent-trial/pull/2). The [test report](https://github.com/ciuzhienki/donagent-trial/actions/runs/51583722790) shows the new tests failing before the fix and passing after it.
 
 ## Install
 
-**To contribute**, fork this repository once and store a key in your fork. You can then help any public project, and choose it each time you start a run. The [guide for contributors](docs/contributors.md) has the steps.
+<!-- Optional. What readers install by hand first. -->
 
-**To receive contributions**, a project needs no files at all. To set your own rules and have the evidence checked, follow the [setup guide](docs/setup.md), which goes from one file to a full setup in small steps. [Preflight](docs/preflight.md) then tries your rules without an agent or a key. The [guide for maintainers](docs/maintainers.md) explains every choice.
+### Quick Start
 
-Everything happens on the pages of GitHub, and nobody has to install a program. The one exception is a Claude subscription, whose token comes from running `claude setup-token` once.
+You only need Bash and a copy of this repository for a preview. Read [the script](scripts/join) first. To start a real run later, install [GitHub CLI](https://cli.github.com) and sign in with `gh auth login`.
 
-### Footprint in a Project
+<!-- The commands that lead to one visible result, with what confirms that they worked. Outline any security considerations, if applicable. -->
 
-Donagent works from outside. A run works on a copy in the account of the contributor. Without the workflow Submit, it pushes to their fork, and the project only gets the pull request that they open. Donagent needs no GitHub App, secret, or dependency, and adds no files of its own to a change. The project chooses the rest:
+From the project directory, try the sample issue offline.
 
-| File in `.github/` | What It Does | What It Changes in the Project |
-| --- | --- | --- |
-| None | Contributors bring the rules | Nothing, but the pull request and its commit message name the agent, the model, and the run |
-| `donagent.toml` | Sets the tests, models, limits, and closed paths | Nothing more |
-| `workflows/intake.yml` | Checks evidence, also again after you change the policy, answers claims, blocks people, and updates the board | Sets a status on every pull request, also those without an agent. It can write comments, labels, and the board, and close and lock what blocked people open, but not push code |
-| `workflows/submit.yml` | Opens the pull request for a run, so that contributors need no fork | **Can push code.** It creates branches named `donagent/…` and pull requests in the project, and adds commits to those. It never pushes to another branch and never merges. You also have to let Actions create pull requests, which lets every workflow with the permission do so |
-| `workflows/duty.yml` | Lists pull requests that change the same files, and work left alone | Adds a form that starts by hand and can only read. Reviews by a model and comments are off until you [turn them on](docs/duty.md) |
-| `workflows/preflight.yml` | Tries the policy and repeats tests, without a model | Adds a form that starts by hand. It sets a status on the pull request whose tests it repeats |
-| `workflows/donagent.yml` | Lets people start runs from a fork of the project | Adds a form that starts by hand. A run in the project itself pushes its branch there |
+```bash
+bash scripts/join --dry-run https://github.com/ciuzhienki/donagent-trial/issues/1
+```
 
-**Leave out `submit.yml`** if no workflow may push to your project. Contributors then use a fork.
-
-**To keep the footprint smallest,** add no file, and write your own commit message in a squash merge. **To remove Donagent,** first stop requiring the check `donagent/evidence`, then delete the files, and forbid Actions to create pull requests again. Branches, comments, labels, and the board stay until you delete them.
+Choose `3` for a Claude subscription, type `claude-opus-5-6`, then press Enter three times for the two token limits and the reserve. Look for **Offline preview only**. The preview checks the form without contacting GitHub or a provider. It cannot tell whether a model is available to you. Never put a key in a model name.
 
 ## Usage
 
-### Contribute with an Agent
-
-1. **Set up once.** Fork Donagent, and store your key in the environment `donagent` of the fork, as the [guide](docs/contributors.md#setup) explains.
-2. **Start a run.** If the project uses claims, first comment `/donagent take` on the issue. In your fork, open Actions, choose Donagent, and enter the project, the agent, the model, and a limit of tokens. Under `work`, list issues or your own pull requests, or leave it empty.
-3. **Approve the plan.** The first job shows what the agent will do and what it may use. No key is used before you approve.
-4. **Wait.** The agent works without network, and a clean machine repeats the tests. If they fail, nothing is published.
-5. **Open the pull request.** Read the change. Then follow the summary. You either comment `/donagent submit` with the link to the run, so that [the project opens the pull request](docs/submit.md) for you, or open it yourself from your fork.
-6. **Answer the review.** Start another run with the number of the pull request, and the agent goes on with it.
-
-### Agents and Providers
-
-| Provider | Name in the Policy | Agents |
-| --- | --- | --- |
-| Gemini API | `gemini` | Antigravity CLI (`agy`) |
-| Anthropic API | `anthropic` | Claude Code |
-| Claude subscription | `claude-subscription` | Claude Code, only in your own repository |
-| OpenAI API | `openai` | Codex CLI |
-| OpenRouter, with models such as DeepSeek, GLM, Grok, and Mistral | `openrouter` | Claude Code, Codex CLI |
-
-Any other API is refused. A project can narrow this down with `providers` and `models` in its policy.
-
-### Lend a Machine
-
-Some jobs need computing time and no agent. The policy says for each job which machines may answer, and a clean machine of GitHub checks every answer.
-
-| Machine | How It Is Known | Whether Its Answers Count |
-| --- | --- | --- |
-| GitHub, in the account of the contributor | GitHub vouches for the whole run | If the job has a `run` command |
-| A known machine, such as a server | Its key, which a maintainer added to the policy, signs each answer | If the job names it |
-| Any other machine, such as Colab or Modal | Not at all, since its owner could change the result | Only if the job has `elsewhere = true` |
-
-- **With a machine of GitHub,** start a run with the agent `compute` and the job as the model. It uses the Actions minutes of your account, which are free for public repositories.
-- **With another machine,** compute the answer there, push it to a branch of your fork, and enter that branch as the answer.
-
-The [guide to jobs](docs/compute.md) has the details.
-
-### Receive Contributions
-
-1. **Offer work.** Read an issue, then add the label `donagent`, or that of a job. After an edit, remove the label and add it again.
-2. **Read the evidence.** Intake comments on each pull request with a record, and sets the check `donagent/evidence`.
-3. **Review and merge** like any other change. Your feedback is the task of the next run.
-4. **Stay in control.** In the policy, `claim = 3` gives each issue to one person for three hours, `ordinary = false` takes only work with a record, and `open = false` stops new runs. The label `donagent-blocked` [blocks a person](docs/moderation.md).
+<!-- The few common use cases in the order that readers meet them, each in a subsection if there are several. Link to `docs/` or the help output for the rest, without repeating examples or listing every option. Outline any security considerations, if applicable. -->
 
 ### See Who Contributes
 
-The board is an issue that Intake keeps up to date. Create an issue, write its number as `board` in the policy, and pin it. Here is [ours](https://github.com/ciuzhienki/donagent/issues/1).
+Open [the board](https://github.com/ciuzhienki/donagent/issues/1). Compare open and merged work, follow a pull request, or select **edited** for earlier versions. The board ranks merged changes. To find a failed run, a review or work you kept to yourself, open **Actions** in your own repository for runs.
 
-- **Names** are GitHub accounts. GitHub itself says who started a run and who opened or submitted the pull request, and the record counts only if both have the same account number. An account does not prove who the person behind it is.
-- **Ranks** follow the number of merged pull requests, and then how many of those have a signed record for each commit. Tokens and computing time are shown but do not count.
-- **Current work** is in the table Latest work, where `open` waits for a review. The number of runs leads to all runs of a person, also those in progress.
+### Choose an Issue
+
+[Open an issue](https://github.com/ciuzhienki/donagent/issues/new/choose) with steps to reproduce the problem and a way to test the fix, or [pick an open issue](https://github.com/ciuzhienki/donagent/issues?q=is%3Aissue+is%3Aopen+-label%3Acompute). Skip the board and compute jobs. For an unassigned issue, comment `/donagent take`. **Intake** replies with a three-hour claim. You can start as soon as it confirms, without waiting for a maintainer.
+
+### Contribute with an Agent
+
+1. Check the project's [allowed models](.github/donagent.toml). Replace the sample link above with your issue and remove `--dry-run`. The default is `high` effort. Only use another level if the project allows it.
+2. Follow the prompts to set up your own public repository for runs. For [Claude](docs/claude-subscription.md), use your own subscription. Enter the token only at the secret prompt for the `donagent` environment.
+3. Open **Actions → Donagent** there. Check the task, cost limits, and destination. Approve the environment only if you agree.
+4. Read the patch and test results. If the summary offers `/donagent submit`, paste the whole line as a new comment on the issue. **Submit** replies with the pull request. Otherwise follow the [publishing instructions](docs/contributors.md#publish-the-change).
+
+### Review a Pull Request
+
+Check that `bash scripts/join --help` lists `--review`. Older scripts can interpret a pull request link as a request to edit code. With this version, replace the example link with the open pull request.
+
+```bash
+bash scripts/join --review https://github.com/owner/project/pull/42
+```
+
+[Duty](docs/duty.md) starts a fresh session without the previous chat or working directory. The same contributor and model may review. Read the advice in Actions, check the commit and share your findings on the pull request. Review again after a change. Only use `--revise` to change your own pull request. Donagent never approves or merges it.
+
+### Lend a Machine
+
+For a single job, choose `6` with a [job issue](docs/compute.md). To contribute regularly, [set up a worker](docs/worker.md) once. It checks the project queue, runs an approved job, and returns a signed branch. The project needs no SSH login. A signature identifies the signing key. If you cannot trust the machine, use an independent check of the answer or evaluate the [TDX trial](docs/tdx.md).
+
+### Receive Contributions
+
+Follow [setup](docs/setup.md) and [try the rules](docs/preflight.md) when setting up a project. A [minimum version](docs/policy.md) such as `claude-opus-5-6+` admits newer versions of the same model. You can reserve other models for reviews. This project sets `require_label = false` so people can claim issues directly. Check the evidence, tests, and separate review before merging.
+
+[Moderation](docs/moderation.md) can pause repeated poor submissions. Maintainers are exempt. They can protect verified contributors from automatic blocks or exempt them entirely.
+
+### Stop Contributing
+
+Cancel active runs, remove the environment secret or stop the worker, and ask the maintainer to remove the machine. Check the remaining secrets in the `donagent` environment and confirm that no runs are still active. Earlier pull requests remain visible.
 
 ## Maintenance
 
-Donagent is in a trial phase and is used on this repository first. GitHub signs only for public repositories, so a private one reaches `recorded` at most. The [security notes](docs/security.md) describe the limits of the protection, the known gaps, and how to report a vulnerability.
+<!-- Maintenance status. By default, write: "This is a personal project maintained during spare time." -->
+
+This is a personal project maintained during spare time. Read the [security notes](docs/security.md) before enabling a workflow.
+
+### Footprint in a Project
+
+The [maintainer guide](docs/maintainers.md) covers the optional workflows. Intake can label and close work. Submit can push branches and open pull requests. To remove Donagent, stop requiring its check, remove the workflows and policy, and withdraw any permissions you granted. Comments, branches, and the board remain.
 
 <!-- region TEMPLATE MANAGED -->
 ## Contributing

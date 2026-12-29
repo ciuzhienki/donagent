@@ -1,15 +1,16 @@
 //! Lets the project open the pull request for a run, so that contributors need no fork.
-use std::{fmt::Write as _, path::PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Result, bail, ensure};
 use serde::Serialize;
 
 use crate::{
-    gate::{Contributor, Item, Kind},
+    gate::{Contributor, Item, Kind, Way},
     pack,
-    policy::{Evidence, Policy, hex},
+    policy::{Evidence, Policy, hex, object},
     record::{Means, read},
     verify::{Project, Search},
+    versions,
 };
 
 /// Words with which GitHub skips the checks of a commit.
@@ -56,6 +57,9 @@ pub struct Options {
     /// A commit of the workflow to accept besides those of the policy
     #[arg(long)]
     workflow: String,
+    /// The versions of Donagent that nobody should use any more, as scripts/contribute/withdrawn prints them
+    #[arg(long)]
+    withdrawn: PathBuf,
     /// The directory with change.txt, the subject of the change, and with its proofs under the name `change`
     #[arg(long)]
     proofs: PathBuf,
@@ -90,7 +94,7 @@ struct Submission {
     title: String,
     message: String,
     /// The most open pull requests of the person, counted again once this one is open.
-    pulls: Option<usize>,
+    pulls: usize,
     /// Whether the person may have only one for the issue. A job can have many answers.
     single: bool,
 }
@@ -98,19 +102,16 @@ struct Submission {
 pub fn run(options: &Options) -> Result<()> {
     let mut policy = Policy::read(&options.policy)?;
     ensure!(
-        options.contributor.submit && !options.contributor.rehearse,
-        "this command needs `--submit`"
+        options.contributor.way == Way::Submit && !options.contributor.rehearse,
+        "this command needs `--way submit`"
     );
     ensure!(
         policy.submit,
         "this repository opens no pull requests for others, so open yours from a fork"
     );
     ensure!(policy.open, "this repository takes no work from agents now");
-    ensure!(
-        hex(&options.workflow, 40),
-        "`--workflow` takes a full commit hash"
-    );
-    policy.workflows.push(options.workflow.clone());
+    versions::accept(&mut policy, &options.workflow)?;
+    versions::withdraw(&mut policy, &options.withdrawn)?;
     let project = Project {
         id: options.repository_id,
         branch: options.default_branch.clone(),
@@ -149,7 +150,7 @@ pub fn run(options: &Options) -> Result<()> {
     // These go into a command and into names of files.
     let change = &record.change;
     ensure!(
-        hex(&record.base, 40) && hex(&change.tree, 40) && hex(&change.patch, 64),
+        object(&record.base) && object(&change.tree) && hex(&change.patch, 64),
         "the record names no commit or no change"
     );
 
@@ -167,6 +168,7 @@ pub fn run(options: &Options) -> Result<()> {
         Means::Job { job, .. } => {
             // Many people can answer one job, which has a label of its own.
             policy.claim = None;
+            policy.require_label = true;
             if let Some(job) = policy.jobs.get(job) {
                 policy.label.clone_from(&job.label);
             }
@@ -184,6 +186,15 @@ pub fn run(options: &Options) -> Result<()> {
 
     let (kind, number) = (work.kind, work.number);
     let work_name = format!("{} {number}", kind.words());
+    let changed = kind == Kind::Issue && work.sha256() != task.sha256;
+    // Without a fresh maintainer label nobody has confirmed the new task.
+    ensure!(
+        !changed || policy.require_label,
+        "the issue changed since the run started, so read it and start a new run"
+    );
+    let answer = std::fs::read(&options.answer)?;
+    let answer = harmless(&pack::answer(&String::from_utf8_lossy(&answer), &[]));
+    let (name, answer) = pack::named(&answer);
     let (title, branch) = match work.head {
         Some((_, branch)) => (format!("Answer the feedback on {work_name}"), branch),
         None => (
@@ -191,25 +202,30 @@ pub fn run(options: &Options) -> Result<()> {
             branch(person, kind, number, record.run.run_id),
         ),
     };
-    let answer = std::fs::read(&options.answer)?;
-    let answer = harmless(&pack::answer(&String::from_utf8_lossy(&answer)));
-    let mut body = format!(
-        "## Summary\n\n{answer}\n\n## Tests\n\n`{}` passed in [the run]({link}) of {what}.",
-        record.tests.command
-    );
-    if evidence == Evidence::Attested {
-        body.push_str(" GitHub signed the record.");
-    }
-    let end = match &record.means {
-        Means::Agent { .. } => format!("Closes #{number}"),
-        // A maintainer decides when there are enough answers.
-        Means::Job { .. } => format!("This is an answer for #{number}."),
+    let title = name.unwrap_or(title);
+    let changed = if changed {
+        "\n\nThe issue has changed since the run started, so check whether this still fits."
+    } else {
+        ""
     };
-    write!(
-        body,
-        "\n\n@{} lent the quota or the machine, and asked for this pull request.\n\n{end}\n",
-        record.run.actor
-    )?;
+    let signed = if evidence == Evidence::Attested {
+        " GitHub signed the record."
+    } else {
+        ""
+    };
+    let (tests, actor) = (&record.tests.command, &record.run.actor);
+    let head = format!(
+        "## Summary\n\n{answer}{changed}\n\n## Tests\n\n`{tests}` passed in [the run]({link})"
+    );
+    let body = match &record.means {
+        Means::Agent { .. } => format!(
+            "{head}.{signed}\n\n## Use of AI\n\n{what} wrote this change and its summary. @{actor} lent the quota, and asked for this pull request.\n\nCloses #{number}\n"
+        ),
+        // A maintainer decides when there are enough answers.
+        Means::Job { .. } => format!(
+            "{head} of {what}.{signed} @{actor} lent the machine, and asked for this pull request.\n\nThis is an answer for #{number}.\n"
+        ),
+    };
     let submission = Submission {
         kind,
         number,

@@ -9,6 +9,8 @@ set -euo pipefail
 }
 directory=$1 project=$GITHUB_REPOSITORY
 gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml" >"$directory/donagent.toml"
-label=$("$directory/bin/donagent" policy "$directory/donagent.toml" | jq -r .label)
-gh api graphql -F "query=@$(dirname "$0")/../../queries/duty.graphql" -f "owner=${project%/*}" -f "name=${project#*/}" -f "label=$label" >"$directory/open.json"
+label=$("$directory/bin/donagent" policy "$directory/donagent.toml" | jq -r 'if .require_label then .label else empty end')
+filter=()
+[[ -z $label ]] || filter=(-f "labels[]=$label")
+gh api graphql -F "query=@$(dirname "$0")/../../queries/duty.graphql" -f "owner=${project%/*}" -f "name=${project#*/}" "${filter[@]}" >"$directory/open.json"
 "$directory/bin/donagent" look "$directory/open.json" --before "$(date --utc --date '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"

@@ -3,7 +3,7 @@ name: Rehearsal
 
 on:
   pull_request:
-    paths: [".github/workflows/advise.yml", ".github/workflows/contribute.yml", ".github/workflows/preflight.yml", ".github/workflows/rehearsal.yml", agents/**, crates/**, scripts/contribute/**, scripts/duty/**, scripts/preflight/**, scripts/rehearse, src/**, tests/**, Cargo.*]
+    paths: [".github/workflows/advise.yml", ".github/workflows/contribute.yml", ".github/workflows/preflight.yml", ".github/workflows/rehearsal.yml", agents/**, crates/**, scripts/contribute/**, scripts/duty/**, scripts/preflight/**, scripts/rehearse, src/**, tee/**, tests/**, Cargo.*]
   workflow_dispatch:
     inputs:
       work:
@@ -13,8 +13,9 @@ on:
         description: The advice to rehearse
         type: choice
         options: [split, review]
+        default: review
       number:
-        description: The issue to split, or the pull request to review
+        description: The issue to split, or the pull request to review; without it, no advice
         type: string
 
 permissions:
@@ -25,6 +26,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tee/rehearse
+
   scripts:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -60,7 +70,7 @@ jobs:
   workflow:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
-      contents: write
+      contents: read
       issues: read
       pull-requests: read
       actions: read
@@ -71,7 +81,7 @@ jobs:
       work: ${{ format('{0}', github.event.pull_request.number || inputs.work) }}
       agent: codex
       model: gpt-6.3-astra
-      effort: low
+      effort: high
       tokens: 300000
       rehearse: true
 
@@ -96,7 +106,7 @@ jobs:
 
   # A review of the pull request, or a proposal to split the issue.
   advice:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: inputs.number || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
       issues: read

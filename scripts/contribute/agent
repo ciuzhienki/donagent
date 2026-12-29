@@ -18,7 +18,7 @@ key=$(cat)
 exec </dev/null
 mkdir -p "$directory/proxy"
 printf '%s' "$key" | "$directory/bin/donagent" proxy --provider "$(plan .provider)" --model "$(plan .model)" \
-  --tokens "$(plan .limits.tokens)" --requests "$(plan .limits.requests)" --keep "$(plan .keep)" \
+  --effort "$(plan .effort)" --tokens "$(plan .limits.tokens)" --requests "$(plan .limits.requests)" --minutes "$(plan .policy.limits.minutes)" --keep "$(plan .keep)" \
   --socket "$directory/proxy/socket" --ledger "$directory/ledger.json" \
   ${port:+--test-upstream "http://127.0.0.1:$port"} 2>"$directory/proxy.log" &
 proxy=$!
@@ -31,11 +31,7 @@ done
   exit 1
 }
 
-# A repository of its own, so that the agent can compare files. Nothing reads it afterwards.
-git -c init.defaultBranch=main -C "$directory/files" init --quiet
-git -C "$directory/files" add --all
-git -C "$directory/files" -c user.name=Donagent -c user.email=donagent@localhost commit --quiet --no-verify --message 'Start'
-
+"$here/repository" "$directory"
 programs=()
 for program in "$directory"/agent/*; do programs+=("$program:/donagent/${program##*/}"); done
 code=0

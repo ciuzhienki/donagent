@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/repository DIRECTORY
+# Gives DIRECTORY/files a repository of its own with one commit, in the formats that the Git of an older image can read. Agents compare files with it, and many builds and tests ask it for a version or a list of files. Nothing on this machine reads it afterwards. It replaces the one that an earlier command may have left, whose settings can name commands for Git to run on this machine, next to the key.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+cd "$1/files"
+rm -rf .git
+# Inside a hook, Git would otherwise use the repository of that.
+unset "${!GIT_@}"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DEFAULT_HASH=sha1 GIT_DEFAULT_REF_FORMAT=files
+git -c init.defaultBranch=main init --quiet
+git add --all
+git -c user.name=Donagent -c user.email=donagent@localhost commit --quiet --no-verify --message 'Start'

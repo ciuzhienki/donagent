@@ -17,7 +17,8 @@ use crate::{
     provider::Provider,
     record::{MARK, Source, Summary, read, sources},
     submit,
-    verify::cell,
+    text::grouped,
+    verify::{cell, quote},
 };
 
 /// The most pull requests in the second table.
@@ -45,8 +46,15 @@ struct Data {
 #[serde(rename_all = "camelCase")]
 struct Repository {
     name_with_owner: String,
+    visibility: Option<String>,
     default_branch_ref: Branch,
     pull_requests: Nodes<Pull>,
+}
+
+impl Repository {
+    fn public(&self) -> bool {
+        self.visibility.as_deref() == Some("PUBLIC")
+    }
 }
 
 #[derive(Deserialize)]
@@ -130,23 +138,105 @@ fn evidence(pull: &Pull) -> Option<(Summary, Vec<Source>)> {
     Some((text.lines().next()?.parse().ok()?, sources(text)))
 }
 
-/// Writes a number with a comma between each group of three digits.
-fn grouped(number: u64) -> String {
-    let mut text = number.to_string();
-    let mut end = text.len();
-    while end > 3 {
-        end -= 3;
-        text.insert(end, ',');
+fn issues(repository: &Repository, label: Option<&str>) -> Result<Url> {
+    let page = format!("https://github.com/{}/issues", repository.name_with_owner);
+    let mut search = String::from("is:issue is:open");
+    if let Some(label) = label {
+        write!(search, " label:\"{label}\"")?;
     }
-    text
+    Ok(Url::parse_with_params(&page, [("q", search)])?)
 }
 
-/// Tells what contributors can use here, and where work waits for them.
-fn offer(repository: &Repository, policy: &Policy) -> Result<String> {
+/// Give the first step before the rankings, even when nobody has contributed yet.
+fn invitation(repository: &Repository, policy: &Policy) -> Result<String> {
+    if !policy.open {
+        return Ok(String::new());
+    }
+    let link = issues(repository, policy.require_label.then_some(&policy.label))?;
+    let mut text = format!("**Lend a model**\n\n1. [Choose an issue for an agent]({link}).");
+    if !policy.require_label {
+        text.push_str(" Skip the board and compute jobs. No maintainer label is needed.");
+    }
+    if policy.claim.is_some() {
+        text.push_str(" If it is unassigned, comment `/donagent take` and wait for the reply.");
+    }
+    // Only public projects can be named in a contributor's public repository for runs.
+    if repository.public() {
+        text.push_str("\n2. [Get `join`](https://github.com/ciuzhienki/donagent/blob/main/docs/contributors.md#setup) and replace `LINK` in `bash join --dry-run LINK` with the issue link. Omit `--dry-run` to request a plan.");
+    } else {
+        text.push_str(
+            "\n2. In the Actions form of this repository, enter the issue number under `work`.",
+        );
+    }
+    text.push_str("\n3. Check the plan before approval. If the tests pass, review the change and ");
+    if repository.public() && policy.submit {
+        text.push_str("copy the `/donagent submit` comment from the run summary to the issue.\n\n");
+    } else {
+        text.push_str("follow the run summary to publish it.\n\n");
+    }
+    let jobs = jobs(repository, policy)?;
+    if !jobs.is_empty() {
+        writeln!(
+            text,
+            "**Lend computing time**\n\nChoose a job below. Jobs need no claim or model key.\n\n{jobs}"
+        )?;
+    }
+    Ok(text)
+}
+
+fn jobs(repository: &Repository, policy: &Policy) -> Result<String> {
+    let mut jobs = String::new();
+    for (name, job) in &policy.jobs {
+        if job.tee.is_some() && !repository.public() {
+            continue;
+        }
+        let mut places = Vec::new();
+        if job.on_github() {
+            places.push("GitHub".to_owned());
+        }
+        if let Some(tee) = &job.tee {
+            for platform in [
+                crate::job::tee::Platform::Phala,
+                crate::job::tee::Platform::Gcp,
+            ] {
+                if tee.pins(platform).is_some() {
+                    places.push(format!("{} TDX", platform.name()));
+                }
+            }
+        }
+        places.extend(job.machines.iter().map(|machine| quote(machine)));
+        if job.elsewhere {
+            places.push("any other machine".into());
+        }
+        let place = places.join(", ");
+        let link = issues(repository, Some(&job.label))?;
+        let signed = if !job.on_github() && job.tee.is_none() && !job.elsewhere {
+            " Only a listed owner can bring a signed answer."
+        } else {
+            ""
+        };
+        let how = if !repository.public() {
+            "Choose `compute` in Actions."
+        } else if job.tee.is_some() {
+            "[Check the cost and setup](https://github.com/ciuzhienki/donagent/blob/main/docs/tdx.md)"
+        } else {
+            "[Choose `6` in `join`](https://github.com/ciuzhienki/donagent/blob/main/docs/compute.md#compute-an-answer)."
+        };
+        writeln!(
+            jobs,
+            "- Job {} accepts answers from {place}. [Choose an issue]({link}).{signed} {how}",
+            quote(name)
+        )?;
+    }
+    Ok(jobs)
+}
+
+/// The choices and limits behind the invitation.
+fn offer(policy: &Policy) -> Result<String> {
     let releases = gate::releases()?.into_iter();
     let agents = releases.map(|(agent, release)| format!("{agent:?} {}", release.version));
     let list = |models: &[String]| -> String {
-        let models: Vec<_> = models.iter().map(|model| cell(model)).collect();
+        let models: Vec<_> = models.iter().map(|model| quote(model)).collect();
         models.join(", ")
     };
     let mut models = list(&policy.models);
@@ -158,38 +248,19 @@ fn offer(repository: &Repository, policy: &Policy) -> Result<String> {
         write!(
             models,
             "; with the label {} also {more}",
-            cell(&simple.label)
+            quote(&simple.label)
         )?;
     }
-    let issues = format!("https://github.com/{}/issues", repository.name_with_owner);
-    let find = |label: &str| {
-        let search = format!("is:issue is:open label:\"{label}\"");
-        Url::parse_with_params(&issues, [("q", search)])
-    };
-    let link = find(&policy.label)?;
-    let work = if policy.open {
-        format!("[the open issues for agents]({link}), and pull requests of their own")
+    let work = if policy.open && !policy.require_label {
+        "ordinary issues without a required label and your own pull requests".into()
+    } else if policy.open {
+        format!(
+            "issues with {} and your own pull requests",
+            quote(&policy.label)
+        )
     } else {
         "none for now".into()
     };
-    let mut jobs = String::new();
-    for (name, job) in policy.jobs.iter().filter(|_| policy.open) {
-        let mut places = Vec::new();
-        if !job.run.trim().is_empty() {
-            places.push("GitHub".to_owned());
-        }
-        places.extend(job.machines.iter().map(|machine| cell(machine)));
-        if job.elsewhere {
-            places.push("any other machine".into());
-        }
-        let place = places.join(", ");
-        let link = find(&job.label)?;
-        writeln!(
-            jobs,
-            "- Job {}: [the open issues for it]({link}), on {place}",
-            cell(name)
-        )?;
-    }
     let mut providers: Vec<_> = Provider::value_variants().to_vec();
     providers.retain(|provider| policy.allows_provider(*provider));
     let providers: Vec<_> = providers.iter().map(|provider| provider.name()).collect();
@@ -204,7 +275,7 @@ fn offer(repository: &Repository, policy: &Policy) -> Result<String> {
         )?;
     }
     Ok(format!(
-        "\n## What can help here\n\n- Agents: {}, each with a key or a subscription of the contributor\n- Providers: {}\n- Models: {}\n- Machines for agents: those of GitHub, in the account of the contributor\n- Work: {work}\n{jobs}{machines}",
+        "\n## What can help here\n\n- Agents: {}, each with a key or a subscription of the contributor\n- Providers: {}\n- Models: {}\n- Machines for agents: those of GitHub, in the account of the contributor\n- Work: {work}\n{machines}",
         agents.collect::<Vec<_>>().join(", "),
         providers.join(", "),
         models,
@@ -215,8 +286,9 @@ pub fn run(options: &Options) -> Result<()> {
     let policy = Policy::read(&options.policy)?;
     let pages: Vec<Page> = read(&options.pages)?;
     let first = pages.first().context("GitHub did not answer")?;
-    let offer = offer(&first.data.repository, &policy)?;
-    print!("{}{offer}", board(&pages)?);
+    let start = invitation(&first.data.repository, &policy)?;
+    let offer = offer(&policy)?;
+    print!("{start}{}{offer}", board(&pages)?);
     Ok(())
 }
 

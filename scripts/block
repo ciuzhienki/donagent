@@ -25,7 +25,15 @@ if [[ $person != - && $action == labeled ]]; then
 fi
 [[ $number != 0 && $kind == User && ! $role =~ ^(OWNER|MEMBER|COLLABORATOR)$ ]] || end false
 
+[[ $person != - ]] || person=$(jq -r '(.issue // .pull_request).user.id' "$GITHUB_EVENT_PATH")
+state=$("$here/blocked" "$login" "$person" --status)
+[[ $state != exempt ]] || end false
+if [[ $state == paused && $commenter == - ]]; then
+  end true "Temporarily paused after three items failed the text check this week. No work was closed."
+fi
+
 if [[ $commenter != - ]]; then
+  [[ $state != verified ]] || end false "A maintainer must decide for a verified contributor."
   [[ $commenter == "$codex" ]] || end false
   # Codex updates its summary right after its findings. An older finding counts no more, since a person may have lifted that block.
   found=$(gh api --paginate --slurp "repos/$project/pulls/$number/comments?per_page=100" | jq --arg codex "$codex" --slurpfile event "$GITHUB_EVENT_PATH" '
@@ -37,9 +45,7 @@ if [[ $commenter != - ]]; then
   [[ $role != CONTRIBUTOR ]] || end false "Codex asks to block $login, who has contributed before, so a person has to add the label $label"
   gh api --method POST "repos/$project/issues/$number/labels" -f "labels[]=$label" --silent
 else
-  [[ $person != - ]] || person=$(jq -r '(.issue // .pull_request).user.id' "$GITHUB_EVENT_PATH")
-  blocked=$("$here/blocked" "$login" "$person")
-  [[ $blocked == true ]] || end false
+  [[ $state == blocked ]] || end false
 fi
 
 numbers=$number

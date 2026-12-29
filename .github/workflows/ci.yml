@@ -18,6 +18,8 @@ concurrency:
 jobs:
   # `mise run ci`, once for each tree of files: a run on the same files as a run of this repository that passed, which scripts/ci-tree finds, such as main after the merge of a pull request or a run of the schedule, checks the history again and skips the checks of the files.
   check:
+    # Each sync of a fork is a push there, of commits that were checked here.
+    if: github.event_name != 'push' || !github.event.repository.fork
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

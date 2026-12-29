@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/contribute/test DIRECTORY
-# Runs the tests of the policy on DIRECTORY/files without network access, and prints passed=true or passed=false for later jobs.
+# Runs the tests of the policy on DIRECTORY/files without network access, and prints passed=true or passed=false for later jobs. As in the CI of a project, the change is part of the last commit there.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -8,6 +8,7 @@ set -euo pipefail
   exit 2
 }
 here=$(dirname "$0")
+"$here/repository" "$1"
 passed=true
 "$here/container" "$1" none -- bash -c "$(jq -r .policy.environment.test "$1/plan.json")" >"$1/test.log" 2>&1 || passed=false
 "$here/show" "$1/test.log" >&2

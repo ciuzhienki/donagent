@@ -4,6 +4,7 @@ use tempfile::TempDir;
 use super::{person as person_of, *};
 use crate::{
     change::{sha256, subject},
+    job::tests::offering,
     policy::tests::policy,
     verify::tests::{jobs, record, run_facts},
 };
@@ -28,6 +29,7 @@ fn issue() -> Value {
         "labels": {"nodes": [{"name": "donagent"}]}, "assignees": {"nodes": []},
         "closedByPullRequestsReferences": {"nodes": []},
         "timelineItems": {"nodes": [{"createdAt": "2026-01-01T12:00:00Z", "actor": someone("maintainer", 5), "label": {"name": "donagent"}}]},
+        "comments": {"nodes": []},
     })
 }
 
@@ -47,7 +49,9 @@ struct Case {
     work: Value,
     claims: Value,
     waiting: usize,
+    answer: &'static str,
     paths: &'static str,
+    withdrawn: &'static str,
 }
 
 impl Case {
@@ -68,7 +72,9 @@ impl Case {
             work: issue(),
             claims: json!([]),
             waiting: 0,
+            answer: "Fixed for @all, closes #3 [no ci].",
             paths: "src/a.rs\n",
+            withdrawn: "",
         }
     }
 
@@ -85,10 +91,12 @@ impl Case {
         write("work.json", json!([self.work]).to_string());
         write("claims.json", self.claims.to_string());
         write("branches.txt", String::new());
-        write("answer.md", "Fixed for @all, closes #3 [no ci].".into());
+        write("withdrawn.txt", self.withdrawn.into());
+        write("answer.md", self.answer.into());
         run(&Options {
             policy: path("donagent.toml"),
             workflow: WORKFLOW.into(),
+            withdrawn: path("withdrawn.txt"),
             proofs: path(""),
             repository_id: 1,
             default_branch: "main".into(),
@@ -103,7 +111,8 @@ impl Case {
                 now: NOW,
                 rehearse: false,
                 guest: false,
-                submit: true,
+                way: Way::Submit,
+                closed: false,
             },
             answer: path("answer.md"),
             output: path(""),
@@ -124,18 +133,66 @@ fn a_run_on_an_issue_becomes_a_pull_request() {
     let (submission, body) = Case::new().submit().unwrap();
     assert_eq!(
         (&submission["pulls"], &submission["single"]),
-        (&json!(null), &json!(true))
+        (&json!(3), &json!(true))
     );
     assert_eq!(submission["branch"], "donagent/3/issue-7-9");
     assert_eq!(submission["title"], "Fix empty input (skip ci)");
     assert_eq!(submission["base"], BASE);
     for part in [
         "Fixed for (at)all, closes no. 3 (no ci).",
-        "Agy 1.6.2 with gemini-4-neon",
-        "@someone",
+        "passed in [the run](https://github.com/example/sample/actions/runs/9).",
+        "\n\n## Use of AI\n\nAgy 1.6.2 with gemini-4-neon wrote this change and its summary. @someone lent the quota",
         "Closes #7\n",
     ] {
         assert!(body.contains(part), "{body}");
+    }
+}
+
+#[test]
+fn an_answer_to_a_job_says_nothing_of_ai() {
+    let mut case = Case::new();
+    let mut record = jobs::answer("github", Some(90));
+    for field in ["base", "change", "task", "run"] {
+        record[field] = case.record[field].clone();
+    }
+    case.record = record;
+    case.policy = offering();
+    case.policy.require_label = false;
+    case.policy.submit = true;
+    case.paths = "best.txt\n";
+    case.refuses("no label");
+    let label = json!({"name": "compute"});
+    case.work["labels"]["nodes"] = json!([label]);
+    case.work["timelineItems"]["nodes"][0]["label"] = label;
+    let (submission, body) = case.submit().unwrap();
+    assert_eq!(submission["single"], json!(false));
+    let end = " of the job search. @someone lent the machine, and asked for this pull request.\n\nThis is an answer for #7.\n";
+    assert!(body.ends_with(end) && !body.contains("AI"), "{body}");
+}
+
+#[test]
+fn the_agent_can_name_the_change() {
+    for (work, answer, title) in [
+        (
+            issue(),
+            "Title: Parse empty input for @all [no ci]\n\nFixed.",
+            "Parse empty input for (at)all (no ci)",
+        ),
+        (pull(), "Title: Use a constant\n\nFixed.", "Use a constant"),
+        // Nobody could tell what this one does.
+        (issue(), "Title: x\n\nFixed.", "Fix empty input (skip ci)"),
+    ] {
+        let mut case = Case::new();
+        if work["__typename"] == "PullRequest" {
+            case.record["task"]["kind"] = json!("pull");
+        }
+        (case.work, case.answer) = (work, answer);
+        let (submission, body) = case.submit().unwrap();
+        assert_eq!(submission["title"], title);
+        assert!(
+            body.contains("Fixed.") && !body.contains("Title:"),
+            "{body}"
+        );
     }
 }
 
@@ -145,7 +202,7 @@ fn a_run_on_a_pull_request_adds_to_it() {
     case.work = pull();
     case.record["task"]["kind"] = json!("pull");
     // The limit is only for new pull requests.
-    case.policy.limits.pulls = Some(1);
+    case.policy.limits.pulls = 1;
     case.waiting = 1;
     let (submission, _) = case.submit().unwrap();
     assert_eq!(submission["branch"], "donagent/3/issue-6-8");
@@ -179,7 +236,6 @@ fn work_that_does_not_fit_is_refused() {
     };
     change("/run/actor_id", json!(4)).refuses("another run or person");
     change("/tests/passed", json!(false)).refuses("the tests failed");
-    change("/task/sha256", json!("other")).refuses("has changed since the run");
     change("/task/number", json!(8)).refuses("write the comment there");
     change("/change/tree", json!("t")).refuses("another change");
     change("/change/patch", json!("../p")).refuses("names no commit");
@@ -193,7 +249,7 @@ fn work_that_does_not_fit_is_refused() {
     case.refuses("opens no pull requests");
 
     let mut case = Case::new();
-    case.policy.limits.pulls = Some(1);
+    case.policy.limits.pulls = 1;
     case.waiting = 1;
     case.refuses("you have 1 open");
 
@@ -206,6 +262,38 @@ fn work_that_does_not_fit_is_refused() {
         {"number": 9, "state": "OPEN", "author": robot(), "headRefName": "donagent/3/issue-7-1", "isCrossRepository": false},
     ]);
     case.refuses("your pull request 9 is open");
+}
+
+#[test]
+fn a_direct_submission_must_match_the_issue_that_the_contributor_saw() {
+    let mut case = Case::new();
+    case.policy.require_label = false;
+    case.work["labels"]["nodes"] = json!([]);
+    case.work["timelineItems"]["nodes"] = json!([]);
+    assert!(case.submit().is_ok());
+    case.work["title"] = json!("Fix a different problem");
+    case.refuses("start a new run");
+}
+
+#[test]
+fn a_new_text_of_the_issue_does_not_waste_the_run() {
+    let note = "The issue has changed since the run";
+    let mut case = Case::new();
+    assert!(!case.submit().unwrap().1.contains(note));
+    case.work["bodyText"] = json!("The parser fails on an empty line.");
+    let (submission, body) = case.submit().unwrap();
+    assert!(body.contains(note), "{body}");
+    assert_eq!(submission["tree"], TREE);
+    // A maintainer has to offer the new text too.
+    case.work["lastEditedAt"] = json!("2026-01-01T13:00:00Z");
+    case.refuses("the label must be removed and added again");
+    case.work["timelineItems"]["nodes"][0]["createdAt"] = json!("2026-01-01T14:00:00Z");
+    assert!(case.submit().unwrap().1.contains(note));
+    // What a run on a pull request read is no issue.
+    let mut case = Case::new();
+    case.work = pull();
+    case.record["task"]["kind"] = json!("pull");
+    assert!(!case.submit().unwrap().1.contains(note));
 }
 
 #[test]
@@ -223,8 +311,14 @@ fn a_claim_that_ended_only_matters_if_someone_else_has_one() {
 #[test]
 fn a_new_policy_judges_the_result_of_an_older_run() {
     let mut case = Case::new();
+    case.record["effort"] = json!("low");
+    case.refuses("does not accept low effort");
+    let mut case = Case::new();
     case.policy.deny.push("src/a.rs".into());
     case.refuses("agents may not change src/a.rs");
+    let mut case = Case::new();
+    case.withdrawn = concat!("dddddddddddddddddddddddddddddddddddddddd", " it has a flaw");
+    case.refuses("was withdrawn: it has a flaw");
     let mut case = Case::new();
     case.policy.limits.lines = 1;
     case.refuses("1 files and 2 lines");

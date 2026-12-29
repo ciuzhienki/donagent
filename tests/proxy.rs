@@ -45,7 +45,7 @@ async fn provider(
         "busy" => (
             StatusCode::TOO_MANY_REQUESTS,
             [("retry-after", "7")],
-            format!("slow down, {KEY}"),
+            format!("slow down, {KEY} of org-a1b2c3"),
         )
             .into_response(),
         "unpaid" => (StatusCode::UNAUTHORIZED, format!("wrong key {KEY}")).into_response(),
@@ -189,6 +189,7 @@ fn start(home: &Path, provider: &str, limits: [&str; 2], port: u16, key: &str) -
             "--tokens",
             limits[0],
             "--keep=20",
+            "--minutes=30",
             "--requests",
             limits[1],
         ])
@@ -217,6 +218,7 @@ async fn the_provider_gets_the_key_and_the_agent_gets_the_answer() {
     assert_eq!(status, 200);
     assert!(text.contains("m-20260101"));
     let (target, headers, body) = setup.seen.lock().unwrap().pop().unwrap();
+    assert_eq!(body["output_config"]["effort"], "high");
     assert_eq!((target.as_str(), &body["max_tokens"]), (PATH, &json!(1000)));
     let header = |name: &str| headers.get(name).map(|value| value.to_str().unwrap());
     assert_eq!(header("x-api-key"), Some(KEY));
@@ -238,6 +240,7 @@ async fn the_provider_gets_the_key_and_the_agent_gets_the_answer() {
         (&ledger["simulated"], &ledger["tokens"], &ledger["requests"]),
         (&json!(true), &json!(30), &json!(2))
     );
+    assert_eq!(ledger["sent_effort"], "high");
     let model = &ledger["models"][0];
     assert_eq!(
         (&model["requested"], &model["served"], &model["output"]),
@@ -256,7 +259,7 @@ async fn failures_cost_only_what_may_have_been_used() {
         ),
         (429, "7")
     );
-    assert_eq!(answer.text().await.unwrap(), "slow down, [key]");
+    assert_eq!(answer.text().await.unwrap(), "slow down, [key] of [...]");
     let (status, text) = setup.ask("unpaid").await;
     assert_eq!(status, 403);
     assert!(text.contains("refused the key") && !text.contains(KEY));
@@ -336,6 +339,43 @@ async fn requests_outside_the_rules_never_reach_the_provider() {
 }
 
 #[tokio::test]
+async fn what_an_agent_repeats_does_not_count_for_more_than_before() {
+    let setup = Setup::new("anthropic", ["9000", "9"]).await;
+    let mut body = message("");
+    let block = |letter: &str| json!({"role": "user", "content": letter.repeat(2500)});
+    // Together, these have more bytes than the limit has tokens, but the provider counts ten tokens for each request.
+    for letter in ["a", "b", "c", "d"] {
+        body["messages"].as_array_mut().unwrap().push(block(letter));
+        assert_eq!(setup.send(PATH, &body).await.status(), 200, "{letter}");
+    }
+    assert!(body.to_string().len() > 9000);
+    // With another header, the provider could count what it left out before.
+    let other = setup.client.post(format!("http://localhost{PATH}"));
+    let other = other.header("anthropic-beta", "x").body(body.to_string());
+    assert_eq!(other.send().await.unwrap().status(), 403);
+    // Nobody knows how much something new counts for.
+    body["system"] = json!("e".repeat(9000));
+    assert_eq!(setup.send(PATH, &body).await.status(), 403);
+
+    let left = setup.home.path().join("left");
+    let text = std::fs::read_to_string(&left).unwrap();
+    assert!(
+        text.starts_with("8880 of 9000 tokens, 5 of 9 requests, and ")
+            && text.ends_with("the last request took 30 tokens\n"),
+        "{text}"
+    );
+    // It stays up to date while the agent sends nothing.
+    std::fs::remove_file(&left).unwrap();
+    for _ in 0..100 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if left.exists() {
+            return;
+        }
+    }
+    panic!("the file did not come back");
+}
+
+#[tokio::test]
 async fn a_subscription_keeps_what_its_person_needs() {
     let setup = Setup::new("claude-subscription", ["100000", "9"]).await;
     let answer = setup.send(PATH, &message("plan")).await;
@@ -345,7 +385,8 @@ async fn a_subscription_keeps_what_its_person_needs() {
             .headers()
             .contains_key("anthropic-ratelimit-unified-5h-utilization")
     );
-    let (_, headers, _) = setup.seen.lock().unwrap().pop().unwrap();
+    let (_, headers, body) = setup.seen.lock().unwrap().pop().unwrap();
+    assert_eq!(body["output_config"]["effort"], "high");
     assert_eq!(headers["authorization"], format!("Bearer {KEY}").as_str());
     assert!(!headers.contains_key("x-api-key"));
     assert_eq!(setup.ask("mark").await.0, 200);
@@ -392,6 +433,7 @@ async fn codex_requests_get_a_cap_and_are_not_stored() {
         .await;
     assert_eq!(answer.status(), 200);
     let (_, headers, body) = setup.seen.lock().unwrap().pop().unwrap();
+    assert_eq!(body["reasoning"]["effort"], "high");
     assert_eq!(headers["authorization"], format!("Bearer {KEY}").as_str());
     assert_eq!(
         (&body["store"], &body["max_output_tokens"]),
@@ -419,6 +461,7 @@ fn a_proxy_without_a_key_does_not_start() {
             "--model=m",
             "--tokens=1",
             "--requests=1",
+            "--minutes=1",
             "--socket=s",
             "--ledger=l",
         ])
@@ -426,4 +469,17 @@ fn a_proxy_without_a_key_does_not_start() {
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&elsewhere.stderr).contains("use http://127.0.0.1:PORT"));
+}
+
+#[tokio::test]
+async fn a_different_effort_is_refused_before_any_charge() {
+    let setup = Setup::new("anthropic", ["100000", "9"]).await;
+    let mut body = message("");
+    body["output_config"] = json!({"effort":"low"});
+    let response = setup.send(PATH, &body).await;
+    assert_eq!(response.status(), 403);
+    assert!(setup.seen.lock().unwrap().is_empty());
+    let ledger = setup.stop().await;
+    assert_eq!(ledger["tokens"], 0);
+    assert_eq!(ledger["refused"], 1);
 }

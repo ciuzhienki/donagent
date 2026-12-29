@@ -8,7 +8,7 @@ use crate::{
 };
 
 mod changes;
-mod jobs;
+pub mod jobs;
 mod models;
 mod ordinary;
 mod stale;
@@ -20,7 +20,7 @@ pub fn record() -> Value {
     json!({
         "repository": {"name": "example/sample", "id": 1}, "base": "b", "task": {"kind": "issue", "number": 7, "sha256": "h"},
         "change": {"tree": "t", "patch": "p", "files": 1, "lines": 2},
-        "agent": "agy", "version": "1.6.2", "effort": "low",
+        "agent": "agy", "version": "1.6.2", "effort": "high",
         "use": {
             "provider": "gemini", "host": "h", "simulated": false, "limits": {"tokens": 9000, "requests": 9},
             "tokens": 1200, "requests": 2, "refused": 0, "failed": 0, "unmetered": 0,
@@ -90,7 +90,13 @@ impl Case {
         case.write("9.jobs.json", &jobs());
         case.changes(COMMIT, "src/a.rs\n");
         case.changes(&"e".repeat(40), "src/a.rs\n");
+        case.withdraw("");
         case
+    }
+
+    /// Sets the versions with a flaw.
+    fn withdraw(&self, list: &str) {
+        std::fs::write(self.home.path().join("withdrawn.txt"), list).unwrap();
     }
 
     /// Sets the files that a commit changes.
@@ -115,6 +121,7 @@ impl Case {
             pull: path("pull.json"),
             proofs: path(""),
             workflow: self.workflow.clone(),
+            withdrawn: path("withdrawn.txt"),
             output: path(""),
         })
         .unwrap();
@@ -145,10 +152,11 @@ fn signed_and_kept_records_are_graded() {
     );
     assert!(
         summary.contains(
-            "runs/9/attempts/1) | Agy 1.6.2 | `gemini-4-neon-001` | 1000 | 100 | 200 | passed |"
+            "runs/9/attempts/1) | Agy 1.6.2 (high planned only) | `gemini-4-neon-001` | 1000 | 100 | 200 | passed |"
         ),
         "{summary}"
     );
+    assert!(summary.contains("via `gemini` used 1200 of 9000 tokens and 2 of 9 requests. Refused 0, failed 0, without usage totals 0."));
     let run = |evidence| Source {
         run: 9,
         attempt: 1,
@@ -470,4 +478,5 @@ fn a_second_run_can_go_on_with_a_pull_request() {
 #[test]
 fn a_cell_holds_no_markup() {
     assert_eq!(cell("a`b|c\n<img>"), "`a b\\|c <img>`");
+    assert_eq!(quote("a|b\u{202e}c\u{200b}"), "`a|b\u{fffd}c\u{fffd}`");
 }

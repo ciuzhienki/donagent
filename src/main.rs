@@ -6,8 +6,11 @@ mod change;
 mod claim;
 mod content;
 mod duty;
+mod explain;
 mod gate;
 mod guard;
+mod guides;
+mod input;
 mod job;
 mod key;
 mod ledger;
@@ -20,8 +23,10 @@ mod proxy;
 mod quota;
 mod record;
 mod submit;
+mod suggest;
 mod text;
 mod verify;
+mod versions;
 
 use std::{path::PathBuf, process::ExitCode};
 
@@ -38,6 +43,12 @@ enum Command {
     },
     /// Check the policy of a repository, and print it as JSON
     Policy { file: PathBuf },
+    /// Say in plain words what a policy accepts, and name mistakes that the file alone does not show
+    Explain(explain::Options),
+    /// Print first rules for a project that has none, from its files. The image still needs its digest
+    Suggest(suggest::Options),
+    /// Print what the guides of a project say about AI, from the answer of GitHub to queries/guides.graphql
+    Guides(guides::Options),
     /// Print the policy and the hash of its environment, to test a change without an agent
     Environment(policy::Tested),
     /// Print those paths of standard input that are tests, each with a zero byte at its end
@@ -60,6 +71,8 @@ enum Command {
     Advise(duty::Advise),
     /// Make the last message of an agent fit to be read on GitHub
     Advice(duty::Advice),
+    /// Fail if standard input holds no key for a provider
+    Key { provider: provider::Provider },
     /// Hold an API key, read from standard input, and forward the requests of an agent within a budget
     Proxy(proxy::Options),
     /// Name the artifact that tells what a run may use or has used
@@ -95,6 +108,9 @@ async fn main() -> ExitCode {
         Command::Policy { file } => {
             policy::Policy::read(&file).map(|policy| println!("{}", serde_json::json!(policy)))
         }
+        Command::Explain(options) => explain::run(&options),
+        Command::Suggest(options) => suggest::run(&options),
+        Command::Guides(options) => guides::run(&options),
         Command::Environment(options) => policy::tested(&options),
         Command::Tests(options) => paths::tests(&options),
         Command::Snapshot {
@@ -109,6 +125,7 @@ async fn main() -> ExitCode {
         Command::Look(options) => duty::look(&options),
         Command::Advise(options) => duty::advise(&options),
         Command::Advice(options) => duty::advice(&options),
+        Command::Key { provider } => key::check(provider),
         Command::Proxy(options) => proxy::run(options).await,
         Command::Marker(marker) => {
             println!("{marker}");

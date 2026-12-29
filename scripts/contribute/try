@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# usage: scripts/contribute/try DIRECTORY
+# Tests a copy of the files and home after setup. An agent needs passing tests. A TDX answer needs a check that rejects the base first.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+mkdir "$1/try"
+# Without a setup, there is no home yet.
+[[ -d $1/home ]] || mkdir "$1/home"
+cp --archive "$1/files" "$1/home" "$1/plan.json" "$1/try"
+here=$(dirname "$0")
+if jq -e '.machine == "tdx"' "$1/plan.json" >/dev/null; then
+  "$here/repository" "$1/try"
+  check=$(jq -er '.policy.environment.test | select(test("\\S"))' "$1/plan.json")
+  # Interpret the exit status inside the container. Docker itself can fail with 1.
+  # shellcheck disable=SC2016 # Bash in the container gets the check as its first argument.
+  if ! result=$("$here/container" "$1/try" none -- bash -c 'bash -c "$1" >&2; echo "$?"' before "$check" 2>"$1/before.log") || [[ $result != 1 ]]; then
+    "$here/show" "$1/before.log" >&2
+    echo '::error::The check must exit 1 without the TDX answer and 0 with it.' >&2
+    exit 1
+  fi
+  echo "base_exit=$result"
+elif [[ $("$here/test" "$1/try") != passed=true ]]; then
+  jq --raw-output '"::error::The tests of \(.repository.name) fail before any change, so no agent started, and the run used no tokens. Often a test needs the network, or the image lacks a tool. " +
+    if .guest then "Change your rules for the project. If you have none yet, the summary of the plan has a link that creates them." else "Tell the maintainers of the project, who can check it with Preflight." end +
+    " If the issue is about these tests, run all jobs again, and the agent starts."' "$1/plan.json"
+  exit 1
+fi
+# Go, for one, locks the directories of its modules.
+chmod --recursive u+w "$1/try"
+rm --recursive --force "$1/try"

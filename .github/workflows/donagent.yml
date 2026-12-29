@@ -1,4 +1,4 @@
-# Lets contributors run their agent on an issue or on a pull request of theirs, with their own key. A fork of Donagent has this file and serves any project that they name. A project can also add it, with `ciuzhienki/donagent/.github/workflows/contribute.yml@<commit>` as the workflow, and then each fork of the project has it too.
+# Copy just this file to a repository for runs. Keep secrets in the `donagent` environment. For help, see https://github.com/ciuzhienki/donagent/blob/main/docs/contributors.md
 name: Donagent
 run-name: ${{ inputs.agent }} with ${{ inputs.model }}${{ inputs.work && format(' on {0}', inputs.work) || '' }}${{ inputs.project && format(' of {0}', inputs.project) || '' }}
 
@@ -6,40 +6,41 @@ on:
   workflow_dispatch:
     inputs:
       project:
-        description: "The project to help, as in owner/name, or your fork of it to go through the fork; empty: the project that this repository is a fork of"
+        description: "Project to help, such as owner/name. Give your fork for a push there. Leave empty for this project or its parent."
         type: string
       work:
-        description: "Issues with the label donagent or pull requests of yours, the most wanted first, as in 12 34; empty: your own first, then others"
+        description: "Issue or pull request numbers, such as 12 or 12 34. Leave empty to find work, yours first."
         type: string
       agent:
+        description: Choose agy for Gemini, claude for Claude, codex for OpenAI, or compute for a job without a model.
         type: choice
-        description: compute does a job of the project on a machine, without an agent
         options: [agy, claude, codex, compute]
+      provider:
+        description: "Choose usual for the API of the maker or to compute on GitHub. Check the cost before approval."
+        type: choice
+        options: [usual, openrouter, claude-subscription]
       model:
-        description: "The name of the model at the provider, such as gemini-4-neon; compute: the name of the job"
+        description: "Public model name or, for compute, job name from the policy. Never put a key here."
         type: string
         required: true
       answer:
-        description: "compute: the branch of your fork with an answer from another machine; empty: a machine of GitHub computes it"
+        description: "For compute only. Leave empty to run the job or enter the branch of your fork with an answer."
         type: string
       effort:
+        description: Choose high unless the project allows other levels.
         type: choice
-        options: [low, medium, high]
-        default: medium
-      provider:
-        description: usual is the API of the maker of the agent
-        type: choice
-        options: [usual, openrouter, claude-subscription]
+        options: [high, medium, low]
+        default: high
       tokens:
-        description: The most tokens for this run
+        description: Token limit for this run with a model.
         type: number
         default: 1000000
       daily-tokens:
-        description: The most tokens for all runs of a day
+        description: Token limit across runs in this repository for the day in UTC.
         type: number
         default: 3000000
       keep:
-        description: "claude-subscription: the percent of each limit of your plan to leave unused"
+        description: "For claude-subscription only. Percent of each limit to keep in reserve."
         type: number
         default: 5
 
@@ -55,7 +56,7 @@ jobs:
       id-token: write
       attestations: write
     # With a path instead, GitHub would name the fork as the signer, whose signature does not count. The policy lists the same commit.
-    uses: ciuzhienki/donagent/.github/workflows/contribute.yml@57fdda881cda5b8ca19a4f271fe35fda5d7639ce
+    uses: ciuzhienki/donagent/.github/workflows/contribute.yml@a09b6dc4dada7e3e9c18e0fb73eb7795fc2628ec
     with:
       project: ${{ inputs.project }}
       work: ${{ inputs.work }}

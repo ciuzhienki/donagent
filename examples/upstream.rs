@@ -13,6 +13,9 @@ use axum::{
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
+/// The last words of the agent, in the form that the prompt asks for.
+const LAST: &str = "Title: Do what the rehearsal asks\n\nFinished.";
+
 struct Script {
     key: String,
     command: String,
@@ -46,7 +49,7 @@ fn ran(body: &Value) -> bool {
 
 fn gemini(command: &str, body: &Value, model: &str) -> Response {
     let part = if ran(body) {
-        json!({"text": "Finished."})
+        json!({"text": LAST})
     } else {
         json!({"functionCall": {"name": "run_command", "args": {"CommandLine": command, "WaitMsBeforeAsync": 10000, "toolSummary": "Rehearsal"}}})
     };
@@ -61,7 +64,7 @@ fn messages(command: &str, body: &Value, model: &str) -> Response {
     let (block, delta, reason) = if ran(body) {
         (
             json!({"type": "text", "text": ""}),
-            json!({"type": "text_delta", "text": "Finished."}),
+            json!({"type": "text_delta", "text": LAST}),
             "end_turn",
         )
     } else {
@@ -86,7 +89,7 @@ fn messages(command: &str, body: &Value, model: &str) -> Response {
 
 fn responses(command: &str, body: &Value, model: &str) -> Response {
     let item = if ran(body) {
-        json!({"type": "message", "id": "msg_1", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "Finished.", "annotations": []}]})
+        json!({"type": "message", "id": "msg_1", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": LAST, "annotations": []}]})
     } else if body.to_string().contains("\"additional_tools\"") {
         // GPT-6 calls the shell from a line of JavaScript.
         let input = format!(

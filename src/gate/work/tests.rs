@@ -5,6 +5,8 @@ use super::*;
 use crate::policy::tests::{policy, simple};
 
 mod feedback;
+mod guest;
+mod pulls;
 
 const ME: u64 = 3;
 /// The time of the last commit of the pull request.
@@ -23,6 +25,7 @@ fn issue(number: u64) -> Value {
         "author": person("reporter", 4), "authorAssociation": "NONE", "lastEditedAt": "2026-01-01T11:00:00Z",
         "labels": {"nodes": [{"name": "bug"}, {"name": "donagent"}]},
         "assignees": {"nodes": []}, "closedByPullRequestsReferences": {"nodes": []},
+        "comments": {"nodes": []},
         "timelineItems": {"nodes": [
             {"createdAt": "2026-01-01T10:00:00Z", "actor": person("reporter", 4)},
             {"createdAt": "2026-01-01T11:30:00Z", "actor": person("triager", 6), "label": {"name": "bug"}},
@@ -73,7 +76,8 @@ impl Setup {
                 now: 0,
                 rehearse: false,
                 guest: false,
-                submit: false,
+                way: Way::Push,
+                closed: false,
             },
             home,
         }
@@ -141,9 +145,9 @@ fn new_issues_wait_while_a_contributor_has_enough_open() {
     let mut setup = Setup::new(&[]);
     setup.contributor.waiting = 2;
     assert_eq!(setup.pick(&[issue(7)]), Ok(7), "no limit");
-    setup.policy.limits.pulls = Some(3);
+    setup.policy.limits.pulls = 3;
     assert_eq!(setup.pick(&[issue(7)]), Ok(7), "below the limit");
-    setup.policy.limits.pulls = Some(2);
+    setup.policy.limits.pulls = 2;
     // Their own pull requests still get answers.
     assert_eq!(setup.pick(&[issue(7), pull(9)]), Ok(9));
     let reasons = setup.pick(&[issue(7), issue(8)]).unwrap_err();
@@ -252,8 +256,46 @@ fn an_issue_goes_to_one_person_at_a_time() {
     assert!(refused(&setup).contains("needs a claim"));
     setup.claim(&[]);
     setup.contributor.waiting = 2;
-    setup.policy.limits.pulls = Some(2);
+    setup.policy.limits.pulls = 2;
     assert!(refused(&setup).contains("2 open pull requests"));
+}
+
+#[test]
+fn direct_claims_still_check_the_issue_and_its_holder() {
+    let mut setup = Setup::new(&[7]);
+    setup.policy.require_label = false;
+    setup.claim(&[]);
+    let mut plain = issue(7);
+    plain["labels"]["nodes"] = json!([]);
+    plain["timelineItems"]["nodes"] = json!([]);
+    let items = [serde_json::from_value(plain.clone()).unwrap()];
+    assert_eq!(
+        setup.contributor.take(&items, &setup.policy).unwrap(),
+        10800
+    );
+    let pick = |setup: &Setup, item: &Value| setup.pick(std::slice::from_ref(item));
+    assert!(
+        pick(&setup, &plain)
+            .unwrap_err()
+            .contains("nobody has claimed")
+    );
+    setup.claim(&[(7, ME, 0, 10800)]);
+    assert_eq!(pick(&setup, &plain), Ok(7));
+    setup.policy.board = Some(7);
+    assert!(pick(&setup, &plain).unwrap_err().contains("board"));
+    setup.policy.board = None;
+    setup.policy.jobs = crate::job::tests::offering().jobs;
+    let mut job = plain.clone();
+    job["labels"]["nodes"] = json!([{"name": "compute"}]);
+    assert!(pick(&setup, &job).unwrap_err().contains("compute job"));
+    let mut hidden = plain.clone();
+    hidden["bodyText"] = json!("Read this\u{200b} instruction first");
+    assert!(pick(&setup, &hidden).unwrap_err().contains("hidden"));
+    setup.policy.simple = Some(simple("easy"));
+    setup.model = "z-ai/glm-5.3";
+    assert!(pick(&setup, &plain).unwrap_err().contains("simple work"));
+    plain["labels"]["nodes"] = json!([{"name":"easy"}]);
+    assert_eq!(pick(&setup, &plain), Ok(7));
 }
 
 #[test]
@@ -433,68 +475,4 @@ fn work_that_waits_for_someone_is_left_alone() {
             "{line}"
         );
     }
-}
-
-#[test]
-fn a_project_without_rules_gets_no_work_that_nobody_wanted() {
-    let mut own = issue(8);
-    own["author"] = person("me", ME);
-    own["labels"]["nodes"] = json!([]);
-    let mut waiting = issue(9);
-    waiting["assignees"]["nodes"] = json!([person("me", ME)]);
-    // An offer to anyone, one without an offer, one of the contributor, and one that waits for them.
-    let mut plain = issue(6);
-    plain["labels"]["nodes"] = json!([]);
-    for (wanted, item, picked) in [
-        (&[][..], issue(7), Err("only its number")),
-        (&[7][..], issue(7), Ok(7)),
-        (&[6][..], plain, Err("no label")),
-        (&[][..], own.clone(), Ok(8)),
-        (&[][..], waiting, Ok(9)),
-        (&[][..], pull(5), Ok(5)),
-    ] {
-        let mut setup = Setup::new(wanted);
-        setup.contributor.guest = true;
-        match (setup.pick(&[item]), picked) {
-            (Ok(number), Ok(expected)) => assert_eq!(number, expected),
-            (Err(error), Err(reason)) => assert!(error.contains(reason), "{error}"),
-            (result, _) => panic!("{result:?} instead of {picked:?}"),
-        }
-    }
-    // A project with rules decides about the issues of the contributor too.
-    let refused = Setup::new(&[]).pick(&[own]);
-    assert!(refused.unwrap_err().contains("no label"));
-}
-
-#[test]
-fn a_run_goes_on_with_a_pull_request_of_the_contributor_only() {
-    for (field, value, reason) in [
-        ("/state", json!("CLOSED"), "not open"),
-        ("/author", person("other", 8), "only its author"),
-        ("/author", Value::Null, "only its author"),
-        ("/headRepository/databaseId", json!(1), "branch is not in"),
-        ("/headRepository", Value::Null, "branch is not in"),
-        ("/reviewThreads/nodes", json!([]), "asks for a change"),
-    ] {
-        let mut pull = pull(9);
-        *pull.pointer_mut(field).unwrap() = value;
-        for wanted in [&[][..], &[9][..]] {
-            let error = Setup::new(wanted).pick(&[pull.clone()]).unwrap_err();
-            assert!(error.contains(reason), "{field}: {error}");
-        }
-    }
-    let mut foreign = pull(9);
-    foreign["author"] = person("other", 8);
-    foreign["reviewThreads"]["nodes"] = json!([]);
-    let mut rehearsal = Setup::new(&[]);
-    rehearsal.contributor.rehearse = true;
-    assert_eq!(rehearsal.pick(&[foreign]), Ok(9));
-
-    let (work, _) = Setup::new(&[]).choose(&[pull(9)]).unwrap();
-    let head = ("c".repeat(40), "donagent/issue-7-1".to_owned());
-    assert_eq!((work.kind, work.head), (Kind::Pull, Some(head)));
-    assert_eq!(
-        work.text,
-        "Summary\nReturns early.\n\n# Feedback at commit cccccccccccccccccccccccccccccccccccccccc\n\n## On src/a.rs, line 7\n\nmaintainer, a maintainer, wrote:\n\nUse a constant.\n"
-    );
 }

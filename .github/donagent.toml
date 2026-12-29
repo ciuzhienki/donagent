@@ -1,11 +1,13 @@
 # What Donagent accepts from agents here. Workflows read this file from the default branch, so a pull request cannot change its own rules.
 
-# Whether agents may start on issues that carry the label.
+# Contributors can claim ordinary issues directly. Compute jobs still need approval.
 open = true
+require_label = false
+# Intake uses this label for pull requests with an agent record.
 label = "donagent"
 # How many hours an issue belongs to the person who claims it with a comment, and nobody else can start on it.
 claim = 3
-# Whether the workflow Submit opens the pull requests for runs, so that contributors need no fork of this repository.
+# Whether the workflow Submit opens the pull requests for runs, once contributors ask for it in a comment.
 submit = true
 # Whether to check the text of all issues and pull requests, also those that people write without an agent.
 text = true
@@ -15,15 +17,7 @@ ordinary = true
 # The least evidence that the pull request of an agent needs: reported lets each one pass and only shows what is known, recorded asks for a run of the workflow in this repository, and attested for a signature of GitHub on an approved commit of the workflow.
 evidence = "attested"
 # The approved commits of the workflow, besides the one of Intake, which runs from the default branch here.
-workflows = [
-  "57fdda881cda5b8ca19a4f271fe35fda5d7639ce",
-  "c87f7f0755acb9692612a60de90cddde7176c3ea",
-  "23ad40fc6cf71c74707dfc6f61138e93e565d084",
-  "aa848dd9e4f39e03ecf491f0f9001d4d5cfa2eb8",
-  "291a7c7549ca5e7722abb6e115c145de99474e9e",
-  "3821b0495e4f6fe2d4bc534306acbc127c62ddb7",
-  "94b2be42744caeb7866c286e3a58502115b35629",
-]
+workflows = ["a09b6dc4dada7e3e9c18e0fb73eb7795fc2628ec"]
 
 # The APIs that may serve them, all if empty. This lists each one that Donagent knows, so remove what you do not want.
 providers = [
@@ -35,7 +29,16 @@ providers = [
 ]
 
 # The models that may do any work here, all if empty: those that reach 50 or more in the Coding Agent Index of Artificial Analysis, as of 2026-12-24. The API of OpenRouter lists its values at https://openrouter.ai/api/v1/models.
+# Keep the exact names for older workflows. A plus also allows newer versions of the same model.
 models = [
+  "claude-fable-5-1+",
+  "claude-opus-5-5+",
+  "claude-sonnet-5-5+",
+  "gemini-4-carbon+",
+  "gemini-4-hydrogen+",
+  "gemini-4-neon+",
+  "gpt-6-astra+",
+  "gpt-6.1-sol+",
   "claude-fable-5-1",
   "claude-fable-5-2",
   "claude-opus-5-5",
@@ -54,53 +57,44 @@ models = [
   "subquadratic/subq-savant-1.5",
 ]
 
+# Only high effort is allowed by default. Older workflows reject unknown settings. After updating them, list other levels here if needed.
+# efforts = ["high"]
+
 # The issue whose description lists the contributors.
 board = 1
 
-# Agents may not change these, nor .github/. They hold the key, judge the evidence, or instruct other agents.
+# Agents may not change these, nor .github/. They hold the key, judge the evidence, instruct other agents, or have the workflows that other projects copy. The program is closed as a whole, so that no new part of it is open by accident.
 deny = [
   ".agents/",
+  ".cargo/",
   ".claude/",
   ".codex/",
   ".config/",
   "/agents/",
-  "/crates/relay/",
+  "/crates/",
+  "/docs/setup.md",
+  "/queries/",
   "/scripts/",
+  "/src/",
+  "/tee/",
+  "/worker/",
+  "/tests/programs.rs",
+  "/tests/rehearsal/",
+  "/tests/secrets.rs",
+  "/tests/settings.rs",
   "AGENTS.md",
   "CLAUDE.md",
   "Cargo.lock",
+  "Cargo.toml",
   "LICENSE.txt",
+  "build.rs",
   "mise.toml",
-  "src/change.rs",
-  "src/content.rs",
-  "src/duty",
-  "src/duty.rs",
-  "src/gate",
-  "src/gate.rs",
-  "src/guard.rs",
-  "src/job.rs",
-  "src/ledger.rs",
-  "src/meter.rs",
-  "src/pack.rs",
-  "src/paths.rs",
-  "src/policy.rs",
-  "src/provider",
-  "src/provider.rs",
-  "src/proxy.rs",
-  "src/quota.rs",
-  "src/record.rs",
-  "src/submit",
-  "src/submit.rs",
-  "src/text.rs",
-  "src/verify",
-  "src/verify.rs",
-  "tests/secrets.rs",
 ]
 
 # Which files are tests, so that the comment of Intake shows what a change does to them.
 tests = ["tests.rs", "tests/"]
 
-# What the duty agent may do besides listing facts. A maintainer starts each review by hand, and it only shows in the summary of the run.
+# What the duty agent may do besides listing facts. A contributor requests each review, and it only shows in the summary of the run.
 [duty]
 review = true
 
@@ -146,9 +140,9 @@ id = 75015912
 key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICLceWaK1NQ4Nb+hFFpcDFBNdtjJ4ZrGKvAVcF74xo+s"
 about = "aarch64, 3.5 CPUs, 12 GiB of memory"
 
-# Runs all tests on ARM, which CI does not have. The check only reads the report, so nobody but a known machine may answer.
+# Runs all tests on ARM, which CI does not have. Check that the source matches. Only a known machine can vouch for the result.
 [jobs.aarch64]
 label = "compute"
 paths = ["docs/platforms/aarch64.txt"]
 machines = ["osaka"]
-check = "scripts/platform --check aarch64"
+check = "scripts/platform --check-source aarch64"

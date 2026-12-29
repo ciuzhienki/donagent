@@ -2,6 +2,7 @@
 query ($owner: String!, $name: String!, $label: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     nameWithOwner
+    visibility
     defaultBranchRef { name }
     pullRequests(first: 100, after: $endCursor, labels: [$label], orderBy: {field: CREATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }

@@ -1,5 +1,5 @@
 //! Plans the run that a contributor pays for.
-use std::{collections::BTreeMap, fmt::Write as _, path::PathBuf};
+use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -8,18 +8,18 @@ use crate::{
     change::Repository,
     job::{self, Planned},
     ledger,
-    policy::{Policy, hex},
+    policy::{Policy, object},
     provider::Provider,
     record::read,
 };
 
+mod words;
 mod work;
 
 use work::Work;
 pub use work::{Contributor, Item, Kind};
 
 const RELEASES: &str = include_str!("../agents/releases.toml");
-const PROMPT: &str = include_str!("../agents/prompt.md");
 /// Fewer tokens than this are gone before an agent has read a project.
 pub const LEAST_TOKENS: u64 = 20_000;
 
@@ -33,12 +33,25 @@ pub enum Agent {
     Codex,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, clap::ValueEnum)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum Effort {
     Low,
     Medium,
     High,
+}
+
+/// How the change of a run gets to the project.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Way {
+    /// The run pushes a branch to its own repository, or to a fork with a token for it.
+    #[default]
+    Push,
+    /// The contributor publishes it from their machine, so the run needs no access to anything.
+    Send,
+    /// A workflow of the project opens the pull request, once the contributor asks for it.
+    Submit,
 }
 
 /// The program of an agent, fixed by its checksum.
@@ -76,10 +89,9 @@ pub struct Task {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Plan {
     pub repository: Repository,
-    /// The repository that gets the branch, which has the base too.
+    /// The repository that has the base, and that gets the branch if the run pushes one: a fork of the contributor, or the project itself.
     pub fork: String,
-    /// Whether the project itself opens the pull request, once the contributor asks for it.
-    pub submit: bool,
+    pub way: Way,
     pub base: String,
     pub task: Task,
     pub title: String,
@@ -91,6 +103,8 @@ pub struct Plan {
     pub policy: Policy,
     /// Whether the policy is that of the contributor, as the project has none.
     pub guest: bool,
+    /// Whether the tests have to pass before the agent starts, which can hardly make others pass than those for its task.
+    pub tested: bool,
 }
 
 /// What does the work.
@@ -125,7 +139,7 @@ pub struct Options {
     /// The number of the project on GitHub
     #[arg(long)]
     repository_id: u64,
-    /// The name of the repository that gets the branch
+    /// The name of the repository with the base, which gets the branch if the run pushes one
     #[arg(long)]
     fork: String,
     /// The list of issues and pull requests to choose from, as queries/work.graphql asks for them, with null for each one that does not exist
@@ -147,12 +161,15 @@ pub struct Options {
     /// The branch of the fork with an answer to the job that another machine computed
     #[arg(long, requires = "job")]
     answer: Option<String>,
+    /// Select a measured worker for this run
+    #[arg(long, requires = "job", conflicts_with_all = ["answer", "provider"])]
+    tee: Option<crate::job::tee::Platform>,
     /// The provider of the key, if not the usual one of the agent
     #[arg(long)]
     provider: Option<Provider>,
     #[arg(long, default_value = "")]
     model: String,
-    #[arg(long, default_value = "medium")]
+    #[arg(long, default_value = "high")]
     effort: Effort,
     /// The most tokens for this run
     #[arg(long, default_value_t = 0)]
@@ -165,6 +182,9 @@ pub struct Options {
     /// The percent of each limit of a subscription that the run leaves unused
     #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u8).range(..100))]
     keep: u8,
+    /// The attempt of the run, of which only the first one tries the tests before the agent starts
+    #[arg(long, default_value_t = 1)]
+    attempt: u32,
     /// The day in UTC, as in 20261231
     #[arg(long)]
     day: String,
@@ -202,113 +222,6 @@ pub fn releases() -> Result<BTreeMap<Agent, Release>> {
     Ok(toml::from_str(RELEASES)?)
 }
 
-fn prompt(plan: &Plan, text: &str) -> String {
-    let number = plan.task.number;
-    let (work, source) = match plan.task.kind {
-        Kind::Issue if plan.guest => (format!("issue {number}"), "The issue follows."),
-        Kind::Issue => (
-            format!("issue {number}"),
-            "The issue follows. A maintainer has read it, but someone else may have written it.",
-        ),
-        Kind::Pull => (
-            format!("pull request {number}"),
-            "The pull request follows, with the feedback that still needs an answer. The files already hold its changes. Answer each point of the feedback, and do not start over.",
-        ),
-    };
-    let deny = plan.policy.deny.iter().map(String::as_str);
-    let closed: Vec<_> = [".github/"].into_iter().chain(deny).collect();
-    let head = PROMPT
-        .replace("{repository}", &plan.repository.name)
-        .replace("{closed}", &closed.join("`, `"))
-        .replace("{files}", &plan.policy.limits.files.to_string())
-        .replace("{lines}", &plan.policy.limits.lines.to_string())
-        .replace("{test}", &plan.policy.environment.test)
-        .replace("{work}", &work)
-        .replace("{source}", source);
-    format!("{head}\n# {}\n\n{text}\n", plan.title)
-}
-
-/// Tells the contributor what a run will do, before the key is used.
-fn summary(plan: &Plan, skipped: &[(u64, String)]) -> Result<String> {
-    let mut text = String::new();
-    writeln!(text, "## Planned run\n\n| Item | Value |\n| --- | --- |")?;
-    let (name, number) = (&plan.repository.name, plan.task.number);
-    // GitHub leads from here to the pull request, if it is one.
-    let link = format!("[{name}#{number}](https://github.com/{name}/issues/{number})");
-    let item = match plan.task.kind {
-        Kind::Issue => "Issue",
-        Kind::Pull => "Pull request",
-    };
-    let mut rows = vec![(item, link)];
-    match &plan.means {
-        Means::Agent(lent) => {
-            let host = lent.provider.base().trim_start_matches("https://");
-            rows.extend([
-                (
-                    "Agent",
-                    format!("{:?} {}", lent.agent, lent.release.version),
-                ),
-                ("Provider", host.to_owned()),
-                ("Model", format!("{} ({:?})", lent.model, lent.effort)),
-                ("Most tokens", lent.limits.tokens.to_string()),
-                ("Most requests", lent.limits.requests.to_string()),
-            ]);
-            if lent.provider == Provider::Subscription {
-                let left = format!("{} percent or more", lent.keep);
-                rows.push(("Left of each limit of your plan", left));
-            }
-        }
-        Means::Job(job) => rows.extend([
-            ("Job", job.job.clone()),
-            ("Computed on", job.machine.name().to_owned()),
-            ("Paths", job.paths.join(", ")),
-        ]),
-    }
-    rows.push(("Most minutes", plan.policy.limits.minutes.to_string()));
-    if plan.submit {
-        let how = "opened by the project, once you ask for it in a comment";
-        rows.push(("Pull request", how.to_owned()));
-    }
-    if plan.guest {
-        rows.push(("Rules", "yours, as the project has none".to_owned()));
-    }
-    for (item, value) in rows {
-        writeln!(text, "| {item} | {value} |")?;
-    }
-    if !skipped.is_empty() {
-        writeln!(text, "\n## Skipped\n")?;
-    }
-    for (number, reason) in skipped {
-        writeln!(text, "- {name}#{number}: {reason}")?;
-    }
-    let (about, shown) = match &plan.means {
-        // The page of the issue may say something else by now.
-        Means::Agent(lent) => (
-            "The agent gets this text, whatever the page says later.",
-            lent.prompt.clone(),
-        ),
-        Means::Job(job) => {
-            let check = &plan.policy.environment.test;
-            let command = match &job.answer {
-                Some(branch) => format!("the answer comes from the branch {branch}"),
-                None => job.run.clone(),
-            };
-            (
-                "The first line gives the answer, and the rest checks it on a clean machine.",
-                format!("{command}\n{check}"),
-            )
-        }
-    };
-    let longest = shown.split(|c| c != '`').map(str::len).max();
-    let fence = "`".repeat(longest.unwrap_or(0).max(2) + 1);
-    writeln!(
-        text,
-        "\n## Task\n\n{about}\n\n{fence}text\n{}\n{fence}",
-        shown.trim_end()
-    )?;
-    Ok(text)
-}
-
 /// Checks the name of the model.
 pub fn model<'a>(model: &'a str, policy: &Policy) -> Result<&'a str> {
     let model = model.trim();
@@ -330,20 +243,29 @@ pub fn model<'a>(model: &'a str, policy: &Policy) -> Result<&'a str> {
     );
     ensure!(
         policy.allows_model(model, true),
-        "this repository does not accept {model}"
+        "this repository does not accept {model}, only {}",
+        policy.known_models().join(", ")
     );
     Ok(model)
+}
+
+/// Finds the provider that pays for an agent, if the project accepts it.
+pub fn provider(agent: Agent, wanted: Option<Provider>, policy: &Policy) -> Result<Provider> {
+    let provider = agent.provider(wanted)?;
+    let known: Vec<_> = policy.providers.iter().map(|known| known.name()).collect();
+    ensure!(
+        policy.allows_provider(provider),
+        "this repository does not accept the provider {}, only {}",
+        provider.name(),
+        known.join(", ")
+    );
+    Ok(provider)
 }
 
 /// Plans the use of an agent, whose prompt follows once the work is known.
 fn lend(options: &Options, policy: &Policy, model: &str, artifacts: &str) -> Result<Lent> {
     let agent = options.agent.context("name an agent or a job")?;
-    let provider = agent.provider(options.provider)?;
-    ensure!(
-        policy.allows_provider(provider),
-        "this repository does not accept the provider {}",
-        provider.name()
-    );
+    let provider = provider(agent, options.provider, policy)?;
     let spent = ledger::spent(artifacts.lines(), &options.day);
     let left = options.daily_tokens.saturating_sub(spent);
     let tokens = options.tokens.min(left);
@@ -395,6 +317,10 @@ pub fn run(options: &Options) -> Result<()> {
     if options.job.is_some() || options.contributor.guest {
         policy.claim = None;
     }
+    ensure!(
+        options.tee.is_none() || (!options.contributor.guest && !options.contributor.rehearse),
+        "TDX work needs the policy of the project and cannot run in a rehearsal"
+    );
     let mut items: Vec<Item> = read::<Vec<Option<Item>>>(&options.work)?
         .into_iter()
         .flatten()
@@ -407,10 +333,12 @@ pub fn run(options: &Options) -> Result<()> {
             name,
             options.answer.as_deref(),
             options.contributor.actor_id,
+            options.tee,
         )?;
         job.rehearsal = options.contributor.rehearse;
         ("", Some(job))
     } else {
+        policy.check_effort(options.effort)?;
         (model(&options.model, &policy)?, None)
     };
     let artifacts = std::fs::read_to_string(&options.artifacts)?;
@@ -424,24 +352,28 @@ pub fn run(options: &Options) -> Result<()> {
         text,
         head,
         simple,
+        way,
+        rivals,
     } = work;
     let (base, branch) = head.map_or((options.base.clone(), None), |(base, branch)| {
         (base, Some(branch))
     });
 
-    ensure!(hex(&base, 40), "the base is no commit");
+    ensure!(object(&base), "the base is no commit");
 
     let means = match job {
         Some(job) => Means::Job(job),
         None => Means::Agent(Box::new(lend(options, &policy, model, &artifacts)?)),
     };
+    // A pull request may need its tests repaired, and so may an issue, for which a second attempt goes on. GitHub ends a job after six hours, and the agent needs its time too.
+    let first = kind == Kind::Issue && options.attempt == 1 && policy.limits.minutes <= 100;
     let mut plan = Plan {
         repository: Repository {
             name: options.repository.clone(),
             id: options.repository_id,
         },
         fork: options.fork.clone(),
-        submit: options.contributor.submit,
+        way,
         base,
         task: Task {
             kind,
@@ -451,16 +383,18 @@ pub fn run(options: &Options) -> Result<()> {
         },
         title,
         branch,
+        tested: first && matches!(means, Means::Agent(_)),
         means,
         policy,
         guest: options.contributor.guest,
     };
-    let words = prompt(&plan, &text);
+    let prompt = words::prompt(&plan, &text);
     if let Means::Agent(lent) = &mut plan.means {
-        lent.prompt = words;
+        lent.prompt = prompt;
     }
     let write = |name: &str, text: String| std::fs::write(options.output.join(name), text);
-    write("summary.md", summary(&plan, &skipped)?)?;
+    let summary = words::summary(&plan, options.contributor.rehearse, &rivals, &skipped)?;
+    write("summary.md", summary)?;
     write("plan.json", serde_json::to_string(&plan)?)?;
     Ok(())
 }

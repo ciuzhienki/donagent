@@ -19,6 +19,13 @@ cp -R "$1/bin" "$directory/bin"
 cp -R "$fixtures/project/." "$directory/files"
 git -C "$directory/files" -c init.defaultBranch=main init --quiet
 git -C "$directory/files" add --all
+if [[ $agent == hostile ]]; then
+  # This one leaves traps in its setup, one of them in the place of a submodule.
+  install -m 755 "$fixtures/traps" "$directory/files/traps"
+  git -C "$directory/files" add traps
+  git -C "$directory/files" update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,module
+  mkdir "$directory/files/module"
+fi
 git -C "$directory/files" -c user.name=Donagent -c user.email=donagent@localhost commit --quiet --no-verify --message 'Start'
 base=$(git -C "$directory/files" rev-parse HEAD)
 
@@ -27,6 +34,7 @@ touch "$directory/artifacts.txt" "$directory/branches.txt"
 cp "$fixtures/work.json" "$directory/work.json"
 options=(--agent "${agent/hostile/agy}" ${provider:+--provider "$provider"} --model "${models[$agent]:-}")
 cp "$fixtures/donagent.toml" "$directory/donagent.toml"
+[[ $agent != hostile ]] || sed 's/^setup = .*/setup = "bash traps"/' "$fixtures/donagent.toml" >"$directory/donagent.toml"
 if [[ $agent =~ ^(compute|elsewhere|known)$ ]]; then
   sed 's/"name": "donagent"/"name": "compute"/g' "$fixtures/work.json" >"$directory/work.json"
   options=(--job solve)
@@ -45,10 +53,11 @@ if [[ $agent == elsewhere || $agent == known ]]; then
     git add --all && git -c user.name=Donagent -c user.email=donagent@localhost commit --quiet --no-verify --message 'Answer')
   options+=(--answer found)
 fi
+# The test of this project fails until its issue is solved, so only a second attempt lets the agent start.
 "$directory/bin/donagent" plan --policy "$directory/donagent.toml" --repository example/sample --repository-id 1 \
   --work "$directory/work.json" --actor-id 3 --own-id 2 --fork example/sample --branches "$directory/branches.txt" --artifacts "$directory/artifacts.txt" \
-  --base "$base" "${options[@]}" --effort low \
-  --tokens 300000 --daily-tokens 300000 --requests 6 --day 20260101 --output "$directory"
+  --base "$base" "${options[@]}" --effort high \
+  --tokens 300000 --daily-tokens 300000 --requests 6 --day 20260101 --attempt 2 --output "$directory"
 "$steps/prepare" "$directory"
 
 key=canary-key-of-the-rehearsal port=$((4200 + RANDOM % 1000))
@@ -88,10 +97,12 @@ if [[ $agent =~ ^(compute|elsewhere|known)$ ]]; then
 else
   "$steps/fetch" "$directory"
   printf '%s' "$key" | "$steps/agent" "$directory" "$port"
+  [[ $(<"$directory/proxy/left") == '298000 of 300000 tokens, 4 of 6 requests, and '* ]]
   # shellcheck disable=SC2016 # jq knows this name.
   expected='.use.simulated and .use.tokens == 2000 and .use.requests == 2 and .use.models[0].served == $model'
 fi
 "$directory/bin/donagent" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$directory/files" --answer "$directory/answer.txt" --output "$directory"
+[[ $agent =~ ^(compute|elsewhere|known)$ || $(head -n 1 "$directory/answer.md") == 'Title: Do what the rehearsal asks' ]]
 
 # As in the job for tests, which starts from the base again.
 facts() { PLAN=$(<"$directory/plan.json") CHANGE=$(<"$directory/change.json") LEDGER=$(<"$directory/ledger.json") "$@"; }

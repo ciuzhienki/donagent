@@ -1,9 +1,10 @@
 //! What speaks against a change that has a proof: its origin, which never changes, and the policy, which may be another one than at the time of the run.
 use crate::{
-    job::{self, Machine, Signer},
+    gate::Kind,
+    job::{self, Source},
     ledger::{ModelUse, Report},
-    paths::denied,
-    policy::Policy,
+    paths::refusal,
+    policy::{Policy, hex},
     record::{Means, Record},
 };
 
@@ -45,27 +46,68 @@ pub fn judge(
     record: &Record,
     paths: Option<&[String]>,
 ) -> Verdict {
+    let mut origin = origin(person, record);
     let mut against: Vec<_> = size(policy, record).into_iter().collect();
     against.extend(closed(policy, record, paths));
+    let mut stale = stale(policy, record);
     match &record.means {
-        Means::Agent { usage, .. } => against.extend(models(policy, record.task.simple, usage)),
+        Means::Agent { effort, usage, .. } => {
+            if let Err(reason) = policy.check_effort(*effort) {
+                against.push(reason.to_string());
+            }
+            against.extend(models(policy, record.task.simple, usage));
+        }
         Means::Job {
             job,
             machine,
-            signer,
+            spent,
+            cloud,
             ..
-        } => against.extend(source(
-            policy,
-            record.run.actor_id,
-            job,
-            *machine,
-            signer.as_ref(),
-        )),
+        } => {
+            let source = spent.source(*machine);
+            let offered = match &source {
+                Ok(place) => match place.allowed(policy, record.run.actor_id, job) {
+                    Ok(job) => Some(job),
+                    Err(error) => {
+                        against.push(error.to_string());
+                        None
+                    }
+                },
+                Err(error) => {
+                    origin.push(error.to_string());
+                    None
+                }
+            };
+            if let Ok(Source::Tdx(proof)) = source {
+                if !proof.valid(record.run.run_id, record.run.attempt) {
+                    origin.push("the TDX proof is incomplete or belongs to another run".into());
+                }
+                if record.change.files != 1
+                    || paths.is_some_and(|paths| !matches!(paths, [name] if *name == proof.output))
+                {
+                    origin.push("the change must contain only the verified TDX answer file".into());
+                }
+                if let (Some(facts), Some(job)) = (cloud, offered)
+                    && !proof.fits(job, &facts.requested_sha256)
+                {
+                    against.push(
+                        "the TDX platform, measurements, command, or output differ from policy"
+                            .into(),
+                    );
+                }
+            }
+            // A passing test on the merge cannot tell what the check did without the answer.
+            if record.in_cloud() && stale.take().is_some() {
+                against.push(
+                    "run the TDX job again for both checks in the current environment".into(),
+                );
+            }
+        }
     }
     Verdict {
-        origin: origin(person, record),
+        origin,
         policy: against,
-        stale: stale(policy, record),
+        stale,
     }
 }
 
@@ -92,7 +134,10 @@ fn origin(person: Option<u64>, record: &Record) -> Vec<String> {
         reasons.push("the run followed rules of the contributor, not those of this project".into());
     }
     match &record.means {
-        Means::Agent { usage, .. } => {
+        Means::Agent { usage, effort, .. } => {
+            if usage.sent_effort.is_some_and(|sent| sent != *effort) {
+                reasons.push("the effort of the proxy differs from the plan".into());
+            }
             if usage.simulated {
                 reasons.push("the run was a rehearsal without a real model".into());
             }
@@ -100,7 +145,25 @@ fn origin(person: Option<u64>, record: &Record) -> Vec<String> {
                 reasons.push("no answer of the provider named its model and its use".into());
             }
         }
-        Means::Job { rehearsal, .. } => {
+        Means::Job {
+            rehearsal, cloud, ..
+        } => {
+            if record.task.kind != Kind::Issue {
+                reasons.push("a job must answer an issue".into());
+            }
+            if record.in_cloud() {
+                match cloud {
+                    Some(facts) if facts.base_exit == 1 => {
+                        if !hex(&facts.requested_sha256, 64) {
+                            reasons.push("the TDX record lacks a valid command digest".into());
+                        }
+                    }
+                    _ => reasons
+                        .push("the check did not reject the base without the TDX answer".into()),
+                }
+            } else if cloud.is_some() {
+                reasons.push("only a TDX answer can have a cloud record".into());
+            }
             if *rehearsal {
                 reasons.push("the run was a rehearsal".into());
             }
@@ -126,10 +189,14 @@ fn closed(policy: &Policy, record: &Record, paths: Option<&[String]>) -> Option<
     let Some(paths) = paths.filter(|paths| paths.len() >= record.change.files) else {
         return Some("nobody could tell which files the change has".into());
     };
-    if let Some(path) = paths.iter().find(|path| denied(&policy.deny, path)) {
-        return Some(format!("agents may not change {path}"));
+    let job = job(record);
+    let mut reasons = paths
+        .iter()
+        .filter_map(|path| refusal(policy, path, job.is_some()));
+    if let Some(reason) = reasons.next() {
+        return Some(reason);
     }
-    let job = policy.jobs.get(job(record)?)?;
+    let job = policy.jobs.get(job?)?;
     let other = paths.iter().find(|path| !job::holds(&job.paths, path))?;
     Some(format!("{other} is not among the paths of the job"))
 }
@@ -140,29 +207,11 @@ fn stale(policy: &Policy, record: &Record) -> Option<String> {
     let environment = policy.environment(job(record))?;
     let digest = environment.digest().ok()?;
     // An older record does not say how the setup and the variables were, so the tests have to run again.
-    let same = record.tests.environment.as_ref() == Some(&digest);
+    let same = record.tests.environment.as_ref() == Some(&digest)
+        && (!record.in_cloud()
+            || (environment.test == record.tests.command
+                && environment.image == record.tests.image));
     (!same).then_some(digest)
-}
-
-/// The reason against the machine that answered a job, if any. The policy may have dropped the machine since.
-fn source(
-    policy: &Policy,
-    actor: u64,
-    name: &str,
-    machine: Machine,
-    signer: Option<&Signer>,
-) -> Option<String> {
-    let Some(job) = policy.jobs.get(name) else {
-        return Some(format!("this repository has no job {name}"));
-    };
-    if let Some(Signer { name: signer, key }) = signer {
-        let known = policy.machines.get(signer);
-        let good = known.is_some_and(|known| known.key == *key && known.id == actor);
-        return (!good || !job.machines.contains(signer))
-            .then(|| format!("the job {name} takes no answers from the machine {signer}"));
-    }
-    (machine == Machine::Elsewhere && !job.elsewhere)
-        .then(|| format!("the job {name} takes no answers from unknown machines"))
 }
 
 /// Reasons against the models of an agent.

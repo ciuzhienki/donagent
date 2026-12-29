@@ -6,7 +6,3 @@
 
 [vars]
 coverage_floor = 90
-
-[tasks.demo]
-description = "Run the offline demonstration"
-run = "cargo run --locked -- demo"

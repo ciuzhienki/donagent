@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+# usage: send RUN [--dry-run] [ARGUMENT]...
+# usage: send --dry-run RUN
+# Publishes a run from your machine with GitHub CLI and Git. RUN is the link to the run. Use --dry-run to see the change and its destination without publishing. Otherwise, after you agree, the script opens a pull request from your fork, creating the fork if needed, or updates your own pull request. Other arguments such as --draft or --web go to GitHub CLI when opening a pull request. No file of the change gets into a folder of yours, and nothing of it runs.
+set -euo pipefail
+
+usage() {
+  sed -n 's/^# usage: /usage: /p' "$0"
+  echo '  Give the GitHub link of a successful run you started. Use Git and GitHub CLI.
+  With --dry-run, fetch and check the result on GitHub without publishing.
+  Check the patch, author, text, and destination. Repeat without --dry-run to confirm.
+  Add --draft or --web when opening a pull request. The run determines the branch.'
+}
+stop() {
+  echo "$*" >&2
+  exit 1
+}
+repository() { [[ $1 =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ && ! $1 =~ /\.\.?$ ]]; }
+agree() {
+  local answer
+  read -r -p "$1 [y/N] " answer && [[ $answer == [yY] || $answer == [yY][eE][sS] ]]
+}
+
+if [[ $# == 1 && ($1 == --help || $1 == -h) ]]; then
+  usage
+  exit 0
+fi
+invalid() {
+  usage >&2
+  exit 2
+}
+preview=false
+if [[ ${1:-} == --dry-run ]]; then
+  preview=true
+  shift
+fi
+link='^https://github\.com/([^/]+/[^/]+)/actions/runs/([1-9][0-9]*)(/attempts/([1-9][0-9]*))?/?([?#][^[:space:]]*)?$'
+[[ $# != 0 && $1 =~ $link ]] || invalid
+runs=${BASH_REMATCH[1]} run=${BASH_REMATCH[2]} attempt=${BASH_REMATCH[4]:-}
+repository "$runs" || invalid
+shift
+for option; do
+  case $option in
+  --dry-run | --dry-run=true) preview=true ;;
+  --dry-run=* | --help | -h) invalid ;;
+  --repo | --repo=* | -R* | --head | --head=* | -H*)
+    stop 'The run determines the project and branch. Leave out --repo and --head.'
+    ;;
+  esac
+done
+
+# The owner of the repository and the person who started the run must both be you.
+command -v gh >/dev/null || stop 'Install GitHub CLI from https://cli.github.com and run gh auth login first.'
+command -v git >/dev/null || stop 'Install Git to check the files before publishing.'
+export GH_HOST=github.com
+me=$(gh api user --jq '"\(.login) \(.id)"')
+read -r login id <<<"$me"
+[[ $login =~ ^[A-Za-z0-9_-]+$ && $id =~ ^[1-9][0-9]*$ ]] || stop 'GitHub did not confirm your account.'
+[[ ${runs%/*} == "$login" ]] || stop "$runs does not belong to $login, and you can only answer for your own runs."
+# shellcheck disable=SC2016 # jq binds $versions.
+result=$(gh api "repos/$runs/actions/runs/$run" --jq '
+  [.referenced_workflows[]? | select(.path | startswith("ciuzhienki/donagent/.github/workflows/contribute.yml@")) | .sha] as $versions
+  | [.actor.id, .run_attempt, .conclusion, .repository.id, .repository.private, .event, ($versions | unique | join(","))] | @tsv')
+read -r actor latest conclusion origin private event workflow <<<"$result"
+[[ $actor == "$id" ]] || stop 'Only the person who started this run can publish it.'
+[[ $latest =~ ^[1-9][0-9]*$ && (! $attempt || $attempt == "$latest") ]] ||
+  stop 'Only the latest attempt is available. Read its summary and use its link.'
+[[ $conclusion == success ]] || stop 'This run must finish successfully before you can send it. Check the summary on GitHub.'
+[[ $origin =~ ^[1-9][0-9]*$ && $event == workflow_dispatch && $workflow =~ ^[a-f0-9]{40}$ ]] ||
+  stop 'Choose a run you started by hand with the Contribute workflow of Donagent.'
+# The signature covers the machine that signed. Check the other jobs as Intake does, including those kept from a previous attempt.
+# shellcheck disable=SC2016 # jq binds $owned and $id.
+hosted=$(gh api "repos/$runs/actions/runs/$run/jobs?filter=all&per_page=100" --jq '
+  [.jobs[] | select(.runner_group_id == 0) | .runner_id | select(. != null)] as $owned
+  | .total_count == (.jobs | length) and ($owned | length) > 0 and all(.jobs[];
+      if .runner_group_id != null then .runner_group_id == 0
+      elif .runner_id != null then .runner_id as $id | ($owned | index($id)) != null
+      else .conclusion != "success" end)') || stop 'Could not read the jobs of this run. Try again later.'
+[[ $hosted == true ]] || stop 'GitHub did not confirm a GitHub runner for every job that ran. Check the jobs in Actions.'
+withdrawn=$(gh api --header 'Accept: application/vnd.github.raw+json' repos/ciuzhienki/donagent/contents/src/withdrawn.txt) ||
+  stop 'Could not check whether this version of Donagent is still in use. Try again later.'
+[[ $'\n'$withdrawn != *$'\n'"$workflow "* ]] || stop 'This version of Donagent was withdrawn. Update with join and start a new run.'
+
+# Keep everything from the download separate from the new Git repository, even its settings.
+directory=$(mktemp -d)
+trap 'rm -rf "$directory"' EXIT
+files=$directory/send
+mkdir "$files"
+gh run download "$run" --repo "$runs" --name donagent-send --dir "$files" ||
+  stop 'The run left nothing to send. Its change may have expired or the project may expect a comment. Check the summary on GitHub.'
+for name in facts change.patch message body.md; do
+  [[ ! -L $files/$name && -f $files/$name && -s $files/$name ]] || stop "The run has no usable $name. Check its summary on GitHub."
+done
+IFS= read -r title <"$files/message" || stop 'The commit message is incomplete.'
+[[ $title == *[![:space:]]* && ! $title =~ [[:cntrl:]] ]] || stop 'The commit message has no usable title.'
+facts() {
+  read -r project base tree kind number time guest <"$files/facts" &&
+    repository "$project" &&
+    [[ $base =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ && $tree =~ ^[0-9a-f]+$ && ${#base} == "${#tree}" ]] &&
+    [[ $kind == issue || $kind == pull ]] &&
+    [[ $number =~ ^[1-9][0-9]*$ && $time =~ ^[1-9][0-9]*$ && ($guest == true || $guest == false) ]] &&
+    cmp -s "$files/facts" - <<<"$project $base $tree $kind $number $time $guest"
+}
+facts || stop 'The facts of the run are incomplete or invalid. Check the run link and use the script in its summary.'
+
+# Anyone who can add a job could replace the download. Ask GitHub independently about the files, the task and the run. A retry of the last job can still have the signature of an earlier attempt.
+verify() {
+  local project_id source predicate records signed uri fields
+  project_id=$(gh api "repos/$project" --jq .id) || return 1
+  [[ $project_id =~ ^[1-9][0-9]*$ ]] || return 1
+  printf 'donagent change v1\nrepository %s\nbase %s\ntree %s\n' "$project_id" "$base" "$tree" >"$directory/change.txt" || return 1
+  source=ciuzhienki/donagent/.github/workflows/contribute.yml
+  predicate=https://github.com/ciuzhienki/donagent/contribution/v1
+  # shellcheck disable=SC2016 # jq binds $cert.
+  records=$(gh attestation verify "$directory/change.txt" --repo "$runs" --signer-workflow "$source" --signer-digest "$workflow" \
+    --predicate-type "$predicate" --deny-self-hosted-runners --format json --jq '
+      .[].verificationResult | .signature.certificate as $cert | .statement.predicate
+      | select(.run.workflow == $cert.buildSignerDigest and (.run.repository_id | tostring) == $cert.sourceRepositoryIdentifier)
+      | select(.tests.passed == true and (if .job then .rehearsal == false else .use.simulated == false end))
+      | [.run.attempt, $cert.runInvocationURI, .run.actor_id, .run.repository_id, .run.run_id, .repository.id, .base, .change.tree, .task.kind, .task.number, .guest]
+      | map(tostring) | join(" ")') || return 1
+  while read -r signed uri fields; do
+    [[ $signed =~ ^[1-9][0-9]*$ && $signed -le $latest ]] || continue
+    [[ $uri == "https://github.com/$runs/actions/runs/$run/attempts/$signed" ]] || continue
+    [[ $fields == "$id $origin $run $project_id $base $tree $kind $number $guest" ]] && return 0
+  done <<<"$records"
+  return 1
+}
+if [[ $private == false ]]; then
+  verify || stop 'Could not verify the GitHub signature for this run, task and change. Check the run summary and try again.'
+  echo 'GitHub signed the file tree for this task and run. Read the title and text yourself before you publish.'
+elif [[ $private == true && $project == "$runs" ]]; then
+  echo 'This private run has no GitHub signature. Check the run and every change before you publish.'
+else
+  stop 'To help another project, choose a run in a public repository.'
+fi
+
+# Your own settings only count for the network, so that they cannot change the files.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+own() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git --git-dir="$directory/git" "$@"; }
+hub() { git --git-dir="$directory/git" -c credential.helper= -c credential.helper='!gh auth git-credential' -c core.hooksPath=/dev/null "$@"; }
+# A project can use either hash, and so can your Git by default.
+formats=([40]=sha1 [64]=sha256)
+own init --quiet --bare --template= --object-format="${formats[${#base}]}"
+hub fetch --quiet --depth 1 --no-tags "https://github.com/$project.git" "$base"
+own read-tree "$base"
+own apply --cached --whitespace=nowarn "$files/change.patch"
+[[ $(own write-tree) == "$tree" ]] || stop 'The change does not match the files listed by the run.'
+# With the time of the run, a second start makes the same commit again, and so goes on where the first one stopped.
+export GIT_AUTHOR_NAME=$login GIT_AUTHOR_EMAIL=$id+$login@users.noreply.github.com GIT_AUTHOR_DATE="@$time +0000"
+export GIT_COMMITTER_NAME=$login GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL GIT_COMMITTER_DATE=$GIT_AUTHOR_DATE
+make() { commit=$(own commit-tree "$tree" -p "$base" -F "$files/message"); }
+make
+
+if [[ $kind == issue ]]; then
+  work=https://github.com/$project/issues/$number
+  issue() {
+    local open
+    open=$(gh api "repos/$project/issues/$number" --jq 'select(.state == "open" and .pull_request == null) | .html_url')
+    [[ $open == "$work" ]] || stop "GitHub did not confirm an open issue at $work. Check it before starting another run."
+  }
+  issue
+  branch=donagent/issue-$number-$run place=$project
+  destination=$project
+  [[ ${project%/*} == "$login" ]] || destination="your fork of $project (GitHub will create it if needed)"
+  question="Push this branch and open a pull request in $project?"
+else
+  work=https://github.com/$project/pull/$number
+  pull() { gh api "repos/$project/pulls/$number" --jq '"\(.base.repo.full_name) \(.number) \(.state) \(.user.id) \(.head.sha) \(.head.repo.full_name) \(.head.ref // "")"'; }
+  head=$(pull)
+  read -r target found state author tip place branch <<<"$head"
+  [[ $target == "$project" && $found == "$number" ]] || stop "GitHub did not confirm the pull request at $work."
+  [[ $state == open ]] || stop "This pull request is not open. Check $work."
+  [[ $author == "$id" ]] || stop "Only the author of $work can add this change."
+  repository "$place" || stop "The repository with the branch of your pull request $number is gone."
+  own check-ref-format "refs/heads/$branch" || stop "GitHub did not confirm the branch of $work."
+  if [[ $tip == "$commit" ]]; then
+    echo "Your pull request already has this change. $work"
+    exit 0
+  fi
+  [[ $tip == "$base" ]] || stop "The branch of $work has changed. Check the latest commit and start a new run."
+  destination=$place
+  question="Push this change to your pull request $number?"
+fi
+
+# Without control characters, which could hide a part of the change from you.
+clean() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }
+printf 'Review the change for %s\n\n' "$work"
+own --no-pager show --no-color --no-ext-diff --no-textconv --stat --patch "$commit" | clean
+body() { printf '\nThe pull request will say:\n\n%s\n\n' "$(<"$files/body.md")" | clean; }
+[[ $kind != issue ]] || body
+line="Signed-off-by: $login <$GIT_AUTHOR_EMAIL>"
+if [[ $preview != true ]]; then
+  # Some projects only take a commit if a person vouches for it, which their other commits show.
+  vouched='[.[] | select((.parents | length) < 2).commit.message | contains("\nSigned-off-by: ")] | (map(select(.)) | length) * 2 > length'
+  if [[ $(gh api "repos/$project/commits?per_page=30" --jq "$vouched") == true ]] &&
+    agree "Commits of $project say who vouches for them, as https://developercertificate.org explains. Add '$line' to yours?"; then
+    printf '\n%s\n' "$line" >>"$files/message"
+    make
+  fi
+  # A project without a policy may still expect the answers to its own template.
+  template=''
+  [[ $kind != issue || $guest != true ]] ||
+    template=$(gh repo view "$project" --json pullRequestTemplates --jq '.pullRequestTemplates | if length == 1 then .[0].body else empty end' || true)
+  if [[ $template ]] && agree "$project has a template for pull requests. Fill it in now, below the text above?"; then
+    editor=$(git var GIT_EDITOR)
+    printf '\n%s\n' "${template//$'\r'/}" >>"$files/body.md"
+    bash -c "$editor \"\$1\"" editor "$files/body.md"
+    body
+  fi
+fi
+
+printf '\nRun     https://github.com/%s/actions/runs/%s/attempts/%s\n' "$runs" "$run" "$latest"
+printf 'Work    %s\nAuthor  %s <%s>\nPush    %s on branch %s\n' "$work" "$login" "$GIT_AUTHOR_EMAIL" "$destination" "$branch"
+if [[ $kind == issue && $# != 0 ]]; then
+  printf 'Options'
+  printf ' %q' "$@"
+  printf '\n'
+fi
+if [[ $preview == true ]]; then
+  echo 'Preview only. To publish, run the same command without --dry-run and confirm.'
+  exit 0
+fi
+agree "$question" || stop 'Nothing was published.'
+
+if [[ $kind == issue ]]; then
+  issue
+  # GitHub answers with the fork that you have, or starts to create one. Nobody can fork a project of their own.
+  [[ ${project%/*} == "$login" ]] || place=$(gh api --method POST "repos/$project/forks" -F default_branch_only=true --jq .full_name)
+  repository "$place" && [[ ${place%/*} == "$login" ]] || stop "GitHub did not confirm a repository of $login for the branch."
+  # All forks share their commits, so the branch can start from the commit of the run even if your fork is older. A new fork takes a moment.
+  for wait in 1 2 4 8 16 32 0; do
+    problem=$(gh api --method POST "repos/$place/git/refs" -f "ref=refs/heads/$branch" -f "sha=$base" --silent 2>&1) && break
+    [[ $problem != *'already exists'* ]] || break
+    ((wait)) || stop "GitHub did not create the branch $branch in $place: $problem"
+    sleep "$wait"
+  done
+else
+  latest=$(pull)
+  [[ $latest == "$head" ]] || stop "The pull request changed while you read it. Check $work and start a new run."
+fi
+# The commit has exactly one parent, $base. Require that parent on the remote too, even if the branch was deleted while you read.
+hub push --quiet --force-with-lease="refs/heads/$branch:$base" "https://github.com/$place.git" "$commit:refs/heads/$branch" ||
+  stop "GitHub did not take the change. Check the branch $branch of $place. If it changed, start a new run."
+if [[ $kind == issue ]]; then
+  head=$branch
+  [[ $place == "$project" ]] || head=$login:$branch
+  gh pr create --repo "$project" --head "$head" --title "$title" --body-file "$files/body.md" "$@" ||
+    stop "The branch $branch is on $place. Check $project for a pull request. If there is none, try again with the same sign-off choice."
+else
+  echo "Your pull request has the change now: $work"
+fi

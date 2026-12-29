@@ -14,7 +14,11 @@ fn graded() -> Case {
 #[test]
 fn a_new_policy_refuses_old_work_but_keeps_its_evidence() {
     type Case = (fn(&mut Policy), &'static str);
-    let changes: [Case; 5] = [
+    let changes: [Case; 6] = [
+        (
+            |policy| policy.efforts = vec![crate::gate::Effort::Medium],
+            "does not accept high effort",
+        ),
         (|policy| policy.limits.files = 1, ""),
         (|policy| policy.limits.lines = 1, "1 files and 2 lines"),
         (
@@ -41,7 +45,7 @@ fn a_new_policy_refuses_old_work_but_keeps_its_evidence() {
         };
         assert_eq!(state, expected, "{description}");
         assert!(comment.contains(reason), "{comment}");
-        assert!(comment.contains("- **Origin:** proven"), "{comment}");
+        assert!(comment.contains("- **Origin:** GitHub signed"), "{comment}");
         let first = comment.strip_prefix(MARK).unwrap().lines().next().unwrap();
         let summary: Summary = first.parse().unwrap();
         assert_eq!(summary.evidence, Evidence::Attested);
@@ -160,7 +164,7 @@ fn a_new_failure_counts_even_if_the_record_is_still_good() {
         let (state, description, comment) = case.grade();
         assert_eq!(state, "failure");
         assert!(description.contains("failed when Preflight ran them again"));
-        assert!(comment.contains("- **Origin:** proven"), "{comment}");
+        assert!(comment.contains("- **Origin:** GitHub signed"), "{comment}");
     }
     case.write("tests.json", &retest("success", "unknown", &first, &digest));
     assert_eq!(case.grade().0, "success");
@@ -182,5 +186,5 @@ fn an_older_record_does_not_tell_its_environment() {
     case.write(&format!("{COMMIT}.attested.json"), &attested(&older));
     let (state, _, comment) = case.grade();
     assert_eq!(state, "failure");
-    assert!(comment.contains("- **Origin:** proven") && comment.contains("with Preflight"));
+    assert!(comment.contains("- **Origin:** GitHub signed") && comment.contains("with Preflight"));
 }

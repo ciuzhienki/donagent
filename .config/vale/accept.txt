@@ -9,3 +9,6 @@ Sigstore
 # endregion
 arbitre
 Donagent
+Phala
+dstack('s)?
+CVMs?

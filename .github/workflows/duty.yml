@@ -1,10 +1,17 @@
 # The duty agent, which only starts by hand. With the task look, it lists facts without a key. The policy decides about the rest. The guide in docs/duty.md says how to open more.
 name: Duty
-run-name: ${{ inputs.task }}${{ inputs.number && format(' at {0}', inputs.number) || '' }}
+run-name: ${{ inputs.task }}${{ inputs.number && format(' at {0}', inputs.number) || '' }}${{ inputs.project && format(' of {0} with {1} ({2})', inputs.project, inputs.model, inputs.effort) || '' }}
 
 on:
   workflow_dispatch:
     inputs:
+      project:
+        description: A public owner/name for a review from your own repository. Leave empty for this repository.
+        type: string
+      effort:
+        type: choice
+        options: [high, medium, low]
+        default: high
       task:
         description: look needs nothing else; review and split only work if the policy allows them
         type: choice
@@ -36,6 +43,8 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/advise.yml
     with:
+      project: ${{ inputs.project }}
+      effort: ${{ inputs.effort }}
       task: ${{ inputs.task }}
       number: ${{ inputs.number }}
       agent: ${{ inputs.agent }}

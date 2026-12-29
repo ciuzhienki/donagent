@@ -6,6 +6,8 @@
 /queries/ @ciuzhienki
 /scripts/ @ciuzhienki
 /src/ @ciuzhienki
+/tee/ @ciuzhienki
+/worker/ @ciuzhienki
 /AGENTS.md @ciuzhienki
 /Cargo.lock @ciuzhienki
 /Cargo.toml @ciuzhienki

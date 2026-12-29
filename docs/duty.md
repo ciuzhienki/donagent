@@ -13,11 +13,21 @@ The duty agent helps maintainers to keep an eye on open work. It decides nothing
 
 It has no ability to push, merge, approve, close, or label, and no setting adds one. Without the ability to comment, the results only appear in the summary of the run.
 
+## Offer a Review
+
+If the public project has `[duty]` with `review = true`, an eligible contributor can review an open pull request against the default branch. With the current script, use `bash scripts/join --review --effort high https://github.com/owner/project/pull/42` with the actual link. Use `--dry-run` first to preview the form. The personal workflow needs a version of Donagent that includes this feature on its default branch.
+
+You approve the use of your own quota in your own public repository. Personal reviews allow up to 200,000 tokens and 30 minutes. A project asking for more stops the run. Check the revision in the summary before sharing findings. The workflow cannot post advice on your behalf.
+
+A review gets a new home directory and a new session with the base files and patch. It skips project setup. It receives no chat or working directory from the implementation run. Files and the pull request description are still visible. This isolation does not control what a model provider retains.
+
+By default the same person may use the same model. To require different models, set the top level `models` to an explicit list for implementation and add, for example, `review_only = ["claude-opus-5-6+"]` under `[duty]`. The review model must fall outside both implementation lists, including `[simple]`. This compares the current rules, without looking up which model wrote each old commit.
+
 ## Set It Up
 
 Copy [`duty.yml`](../.github/workflows/duty.yml) to `.github/workflows/`, and replace the path after `uses` with `ciuzhienki/donagent/.github/workflows/advise.yml@<commit>`. For facts alone, you can remove `secrets`. The project needs a [policy](maintainers.md#write-the-policy).
 
-Only people who can write to the project can start the workflow, and it only starts by hand. For a regular list of facts, add a `schedule` of your own that calls `advise.yml` with the task `look`.
+Only people who can write to the project can start the workflow in that project, and it only starts by hand. For a regular list of facts, add a `schedule` of your own that calls `advise.yml` with the task `look`.
 
 ## Open More
 
@@ -33,7 +43,7 @@ Only people who can write to the project can start the workflow, and it only sta
 
    `tokens` is the most that one piece of advice can use. The policy also limits the `models` and the `providers`.
 
-2. Store a key in the environment `donagent` of the project, under the [names for contributors](contributors.md#setup). Make yourself a required reviewer there, so that nothing uses the key before you agree. With a Claude subscription, a run leaves half of each limit of your plan unused.
+2. Store a key in the environment `donagent` of the project, under the [names for contributors](contributors.md#choose-a-model). Make yourself a required reviewer there, so that nothing uses the key before you agree. In a public project, the workflow stops without one. With a Claude subscription, a run leaves half of each limit of your plan unused.
 
 3. To post the advice, also add this job to `duty.yml`. Without it, the setting `comment` does nothing, since the other jobs can only read.
 

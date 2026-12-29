@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# usage: scripts/required BRANCH
+# Prints whether the rules of BRANCH in GITHUB_REPOSITORY ask for the status donagent/evidence, without which nobody could merge: true, or false. If GitHub does not tell, it prints true, since a status too many does no harm.
+set -euo pipefail
+
+[[ $# == 1 ]] || {
+  sed -n 's/^# usage: /usage: /p' "$0" >&2
+  exit 2
+}
+branch=$(jq -rn --arg name "$1" '$name | @uri')
+# Rules of today, and then the older protection of a branch.
+if new=$(gh api --paginate "repos/$GITHUB_REPOSITORY/rules/branches/$branch" --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context') &&
+  old=$(gh api "repos/$GITHUB_REPOSITORY/branches/$branch" --jq '.protection.required_status_checks.contexts[]?'); then
+  grep --quiet --line-regexp --fixed-strings donagent/evidence <<<"$new"$'\n'"$old" && echo true || echo false
+else
+  echo true
+fi

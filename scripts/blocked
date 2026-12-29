@@ -1,14 +1,50 @@
 #!/usr/bin/env bash
-# usage: scripts/blocked LOGIN ID
-# Prints whether the person with this name and number is blocked in GITHUB_REPOSITORY: true if the label donagent-blocked is on anything of theirs, also on a pull request that Submit opened for them.
+# usage: scripts/blocked LOGIN ID [--status]
+# A permanent block closes work. A pause only stops new actions. Always decide against the account of the person, including when Submit opened a pull request.
 set -euo pipefail
-
-[[ $# == 2 ]] || {
-  sed -n 's/^# usage: /usage: /p' "$0" >&2
-  exit 2
+[[ ($# == 2 || ($# == 3 && $3 == --status)) && $1 =~ ^[a-zA-Z0-9_-]+$ && $2 =~ ^[1-9][0-9]*$ ]] || exit 2
+login=$1 actor=$2 detail=${3:-} repo=repos/$GITHUB_REPOSITORY
+result() {
+  if [[ $detail ]]; then
+    echo "$1"
+  elif [[ $1 == blocked || $1 == paused ]]; then
+    echo true
+  else
+    echo false
+  fi
+  exit 0
 }
+
+# Check current permissions even for an account with hidden membership. An API failure must never authorize a lock.
+access=$(gh api "$repo/collaborators/$login/permission" | jq -er --argjson id "$actor" '
+  select(.user.id == $id or (.permission == "none" and .user == null)) | .permission')
+case $access in
+admin | maintain | write) result exempt ;;
+none | read | triage) ;;
+*) exit 1 ;;
+esac
+
+# Only a file on the default branch can grant an exemption. Use account numbers so a change of name cannot transfer one.
+if ! rules=$(gh api --header 'Accept: application/vnd.github.raw+json' "$repo/contents/.github/donagent-moderation.json" 2>&1); then
+  [[ $rules == *'HTTP 404'* ]] || exit 1
+  rules='{}'
+fi
+state=$(jq -er --arg id "$actor" '
+  def listed($list): ((.[$list] // []) | index($id | tonumber)) != null;
+  if listed("exempt") then "exempt"
+  elif listed("blocked") then "blocked"
+  elif listed("verified") then "verified"
+  else "ordinary" end' <<<"$rules")
+[[ $state != exempt && $state != blocked ]] || result "$state"
 label=donagent-blocked
-own=$(gh api "repos/$GITHUB_REPOSITORY/issues?creator=$1&labels=$label&state=all&per_page=1" | jq length)
+own=$(gh api "$repo/issues?creator=$login&labels=$label&state=all&per_page=1" | jq length)
 submitted=$(gh pr list --repo "$GITHUB_REPOSITORY" --state all --label "$label" --limit 1000 --json headRefName,isCrossRepository |
-  jq --arg start "donagent/$2/" '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith($start)))] | length')
-((own + submitted)) && echo true || echo false
+  jq --arg start "donagent/$actor/" '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith($start)))] | length')
+((own + submitted == 0)) || result blocked
+[[ $state != verified ]] || result verified
+
+# Three distinct recent items, never edits of one item. Removing a mark also removes its effect.
+recent=$(gh api "$repo/issues?creator=$login&labels=donagent-quality&state=all&sort=created&direction=desc&per_page=3" |
+  jq -er --argjson actor "$actor" '[.[] | select(.user.id == $actor and (.created_at | fromdate) > now - 604800) | .number] | unique | length')
+((recent < 3)) || result paused
+result ordinary

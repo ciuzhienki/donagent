@@ -1,4 +1,6 @@
 //! Checks the scripts that repeat the tests of a pull request.
+#[path = "scripts/again.rs"]
+mod again;
 mod scripts;
 
 use std::{path::Path, process::Command};
@@ -97,17 +99,8 @@ fn a_repeated_test_gets_the_files_of_the_merge() {
     let facts = [("WORKFLOW_SHA", HEAD)];
     let change = |arguments: &[&str]| script(home, "preflight/change", arguments, "", &facts);
     std::fs::write(run.join("files/cache"), "").unwrap();
-    assert!(change(&["run"]).status.success());
-    // What the setup leaves without a rule to ignore it would look like the work of an agent.
-    std::fs::write(run.join("files/left.txt"), "").unwrap();
-    let output = change(&["run", &commit]);
-    assert!(!output.status.success());
-    assert!(
-        String::from_utf8(output.stderr)
-            .unwrap()
-            .contains("left.txt")
-    );
-    std::fs::remove_file(run.join("files/left.txt")).unwrap();
+    let output = change(&["run"]);
+    assert!(output.status.success() && output.stdout.is_empty());
     let output = change(&["run", &commit]);
     assert!(output.status.success(), "{output:?}");
     let there = |name: &str| run.join("files").join(name).exists();
@@ -115,6 +108,153 @@ fn a_repeated_test_gets_the_files_of_the_merge() {
     let printed = String::from_utf8(output.stdout).unwrap();
     let hash = printed.trim().strip_prefix("snapshot=").unwrap();
     assert_eq!(hash.len(), 64);
+}
+
+#[test]
+fn the_words_about_a_policy_need_no_labels() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let run = home.join("run");
+    program(&run);
+    serve(&run.join("files"));
+    save(
+        &run.join("files"),
+        &[("a.txt", "a"), ("Makefile", "all:\n")],
+    );
+    let labels = "*repos/other/project/labels*) printf 'bug\\nhelp wanted\\n' ;;\n";
+    for (cases, there, branch) in [(labels, true, ""), ("", false, "new-rules")] {
+        let arguments = ["run", "other/project", branch];
+        let output = script(home, "preflight/explain", &arguments, cases, &[]);
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            text.contains("- **Files:** 1 of 2. Open as a whole: `a.txt`.\n"),
+            "{text}"
+        );
+        assert!(text.contains("`tests` has no file for `tests/`."), "{text}");
+        assert_eq!(text.contains("has no label `donagent`,"), there, "{text}");
+        let trial = text.starts_with("These are the rules of `new-rules`, which only count once");
+        assert_eq!(trial, !branch.is_empty(), "{text}");
+    }
+}
+
+#[test]
+fn rules_on_a_branch_can_be_tried_before_they_count() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let run = home.join("run");
+    program(&run);
+    std::fs::rename(run.join("donagent.toml"), home.join("policy.toml")).unwrap();
+    let cases = "*donagent.toml*) cat policy.toml ;;\n*pulls/7*) echo open main new ;;\n*commits/main*) echo last ;;\n*repos/example/sample\\ --jq*) echo example/sample main ;;\n*repos/other/project\\ --jq*) echo other/project main ;;\n";
+    for (project, number, reference, base, trial) in [
+        ("", "", "refs/heads/new-rules", HEAD, "new-rules"),
+        (
+            "example/sample/",
+            "",
+            "refs/heads/new-rules",
+            HEAD,
+            "new-rules",
+        ),
+        ("", "", "refs/pull/7/merge", HEAD, "7/merge"),
+        ("", "", "refs/heads/main", "last", ""),
+        // The rules that count decide about a pull request, and so do those of any other project.
+        ("", "7", "refs/heads/new-rules", "last", ""),
+        ("other/project", "", "refs/heads/new-rules", "last", ""),
+    ] {
+        let name = reference.strip_prefix("refs/heads/");
+        let name = name.or_else(|| reference.strip_prefix("refs/pull/"));
+        let facts = [
+            ("PROJECT", project),
+            ("NUMBER", number),
+            ("JOB", ""),
+            ("WORKFLOW_SHA", HEAD),
+            ("GITHUB_REF", reference),
+            ("GITHUB_REF_NAME", name.unwrap()),
+        ];
+        let output = script(home, "preflight/plan", &["run"], cases, &facts);
+        assert!(output.status.success(), "{output:?}");
+        let printed = String::from_utf8(output.stdout).unwrap();
+        let expected = format!("\nbase={base}\ntrial={trial}\nrules=own\n");
+        assert!(printed.contains(&expected), "{reference}: {printed}");
+    }
+}
+
+#[test]
+fn a_trigger_that_github_blocks_is_named() {
+    if !ready() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let file = |name: &str, trigger: &str| {
+        format!("*contents/.github/workflows/{name}.yml) printf 'on:\\n  {trigger}:\\n' ;;\n")
+    };
+    let intake = file("intake", "pull_request_target");
+    let public = "*repos/other/project\\ --jq*) echo public ;;\n";
+    let last = |conclusion: &str| {
+        format!("*yml/runs\\?event=pull_request_target*) echo {conclusion} ;;\n")
+    };
+    let blocked = "GitHub blocked `intake.yml` for the last pull request";
+    let never = "No pull request has started `intake.yml` yet";
+    let form = "workflow_dispatch";
+    for (cases, event, expected) in [
+        ([public, &intake, &last("startup_failure")], "push", blocked),
+        ([public, &intake, &last("startup_failure")], form, blocked),
+        ([public, &intake, &last("none")], form, never),
+        // Nobody can know more before the first pull request.
+        ([public, &intake, &last("none")], "push", ""),
+        ([public, &intake, &last("success")], form, ""),
+        // One that is on its way was not blocked.
+        ([public, &intake, &last("")], form, ""),
+        (
+            [public, &file("intake", "schedule"), &last("none")],
+            form,
+            "",
+        ),
+        // A private project can use the trigger. Without an answer, there is no advice.
+        (
+            [
+                &public.replace("echo public", "echo private"),
+                &intake,
+                &last("none"),
+            ],
+            form,
+            "",
+        ),
+        (["", &intake, &last("none")], form, ""),
+        ([public, &intake, ""], form, ""),
+        ([public, "", &last("none")], form, ""),
+    ] {
+        let cases = cases.concat();
+        let facts = [("GITHUB_EVENT_NAME", event)];
+        let output = script(home, "preflight/starts", &["other/project"], &cases, &facts);
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(text.is_empty(), expected.is_empty(), "{cases}{text}");
+        assert!(text.contains(expected), "{cases}{text}");
+        let log = String::from_utf8(output.stderr).unwrap();
+        let warned = log.contains("::warning::GitHub blocked intake.yml");
+        assert_eq!(warned, expected == blocked, "{log}");
+    }
+    // Whoever only wants the check of the evidence has the other file.
+    let cases = [
+        public,
+        &file("evidence", "pull_request_target"),
+        &last("startup_failure"),
+    ]
+    .concat();
+    let output = script(home, "preflight/starts", &["other/project"], &cases, &[]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains("blocked `evidence.yml`") && !text.contains("intake"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -226,6 +366,11 @@ fn a_merge_can_have_two_last_common_commits() {
 }
 
 #[test]
+fn a_project_with_the_other_hash_gets_the_same() {
+    again::with_sha_256(&["a_repeated_test", "only_the_tests", "a_merge"]);
+}
+
+#[test]
 fn a_second_job_keeps_to_the_commits_of_the_first() {
     if !ready() {
         return;
@@ -239,7 +384,12 @@ fn a_second_job_keeps_to_the_commits_of_the_first() {
     let cases = format!(
         "*donagent.toml?ref={base}*) cat policy.toml ;;\n*pulls/7*) echo open main new ;;\n*commits/main*) echo new ;;\n*sample\\ --jq*) echo example/sample main ;;\n"
     );
-    let mut facts = vec![("PROJECT", ""), ("NUMBER", "7"), ("JOB", "")];
+    let mut facts = vec![
+        ("PROJECT", ""),
+        ("NUMBER", "7"),
+        ("JOB", ""),
+        ("WORKFLOW_SHA", HEAD),
+    ];
     // The branch below has another policy by now, or here none.
     assert!(
         !script(home, "preflight/plan", &["run"], &cases, &facts)
@@ -261,18 +411,20 @@ fn a_report_replaces_all_that_the_one_before_said() {
         return;
     }
     let snapshot = "a".repeat(64);
-    for (main, alone, expected) in [
-        ("true", "true", "passed"),
-        ("true", "false", "failed"),
-        ("false", "", "broken"),
-        ("true", "", "unknown"),
-        ("", "", "unknown"),
+    // Some projects use SHA-256 for the names of commits.
+    let long = "c".repeat(64);
+    for (head, main, alone, expected) in [
+        (HEAD, "true", "true", "passed"),
+        (&long, "true", "false", "failed"),
+        (HEAD, "false", "", "broken"),
+        (HEAD, "true", "", "unknown"),
+        (HEAD, "", "", "unknown"),
     ] {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
         // It stops where it would grade, since there is no pull request.
         let facts = [
-            ("HEAD", HEAD),
+            ("HEAD", head),
             ("SNAPSHOT", snapshot.as_str()),
             ("WORKFLOW_SHA", HEAD),
             ("PASSED", "true"),

@@ -9,11 +9,11 @@ use crate::{
     gate::{self, Agent, Effort, Lent},
     ledger::Limits,
     pack,
-    policy::{Policy, hex},
+    policy::{Policy, object},
     provider::Provider,
     record::read,
     text,
-    verify::cell,
+    verify::quote,
 };
 
 /// Where the agent finds the change that it reviews.
@@ -114,7 +114,7 @@ fn report(open: &Open, before: &str) -> Result<String> {
     }
     for (numbers, paths) in &shared {
         let numbers: Vec<_> = numbers.iter().map(|number| format!("#{number}")).collect();
-        let few: Vec<_> = paths.iter().take(5).map(|path| cell(path)).collect();
+        let few: Vec<_> = paths.iter().take(5).map(|path| quote(path)).collect();
         let more = paths.len().saturating_sub(few.len());
         write!(text, "- {}: {}", numbers.join(", "), few.join(", "))?;
         if more > 0 {
@@ -132,7 +132,7 @@ fn report(open: &Open, before: &str) -> Result<String> {
         }
         for (number, title, time) in items {
             let last = time.get(..10).unwrap_or(time);
-            writeln!(text, "- #{number} {}, last changed on {last}", cell(title))?;
+            writeln!(text, "- #{number} {}, last changed on {last}", quote(title))?;
         }
         Ok(())
     };
@@ -187,7 +187,7 @@ pub struct Advise {
     provider: Option<Provider>,
     #[arg(long)]
     model: String,
-    #[arg(long, default_value = "medium")]
+    #[arg(long, default_value = "high")]
     effort: Effort,
     /// Plan it whether the policy allows it or not, since a test server stands in for the provider
     #[arg(long)]
@@ -219,8 +219,8 @@ struct Plan {
 }
 
 pub fn advise(options: &Advise) -> Result<()> {
-    let policy = Policy::read(&options.policy)?;
-    let duty = policy.duty;
+    let mut policy = Policy::read(&options.policy)?;
+    let duty = policy.duty.clone();
     let (allowed, name, start) = match options.task {
         Task::Review => (duty.review, "review", include_str!("../agents/review.md")),
         Task::Split => (duty.split, "split", include_str!("../agents/split.md")),
@@ -229,14 +229,26 @@ pub fn advise(options: &Advise) -> Result<()> {
         allowed || options.rehearse,
         "the policy does not allow this, so set `{name} = true` under `[duty]` first"
     );
-    ensure!(hex(&options.base, 40), "the base is no commit");
-    let provider = options.agent.provider(options.provider)?;
-    ensure!(
-        policy.allows_provider(provider),
-        "this repository does not accept the provider {}",
-        provider.name()
-    );
-    let model = gate::model(&options.model, &policy)?;
+    ensure!(object(&options.base), "the base is no commit");
+    policy.check_effort(options.effort)?;
+    let provider = gate::provider(options.agent, options.provider, &policy)?;
+    let mut rules = policy.clone();
+    rules.simple = None;
+    if options.task == Task::Review {
+        if !duty.review_only.is_empty() {
+            ensure!(
+                !policy.allows_model(options.model.trim(), true),
+                "choose a model outside the implementation lists for this review"
+            );
+            rules.models.clone_from(&duty.review_only);
+        }
+        // A fresh home and a fixed image. Never restore settings, run setup, or fetch modules from the project under review.
+        policy.environment.image = "debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979".into();
+        policy.environment.variables.clear();
+        policy.environment.setup.clear();
+        policy.environment.submodules = false;
+    }
+    let model = gate::model(&options.model, &rules)?;
     let item: Item = read(&options.item)?;
     let body = text::clean(item.body.as_deref().unwrap_or_default());
     let body: String = body.chars().take(LONGEST).collect();
@@ -245,6 +257,8 @@ pub fn advise(options: &Advise) -> Result<()> {
         .replace("{repository}", &options.repository)
         .replace("{patch}", PATCH)
         .replace("{base}", &options.base)
+        .replace("{tokens}", &duty.tokens.to_string())
+        .replace("{minutes}", &policy.limits.minutes.to_string())
         .replace("{files}", &policy.limits.files.to_string())
         .replace("{lines}", &policy.limits.lines.to_string());
     let plan = Plan {
@@ -283,19 +297,42 @@ pub struct Advice {
     /// The last message of the agent
     #[arg(long)]
     answer: PathBuf,
+    #[arg(long)]
+    ledger: PathBuf,
 }
 
 pub fn advice(options: &Advice) -> Result<()> {
     let plan: Plan = read(&options.plan)?;
+    plan.policy.check_effort(plan.lent.effort)?;
+    let usage: crate::ledger::Report = read(&options.ledger)?;
+    ensure!(
+        usage.sent_effort == Some(plan.lent.effort),
+        "the proxy did not confirm the planned effort"
+    );
+    ensure!(
+        usage.provider == plan.lent.provider
+            && !usage.models.is_empty()
+            && usage.unmetered == 0
+            && usage
+                .models
+                .iter()
+                .all(|entry| entry.requested == plan.lent.model
+                    && crate::verify::same(&entry.requested, &entry.served)
+                    && (plan.task != Task::Review
+                        || plan.policy.duty.review_only.is_empty()
+                        || !plan.policy.allows_model(&entry.served, true))),
+        "cannot confirm the model that gave this advice"
+    );
     let answer = std::fs::read(&options.answer)?;
     let answer = pack::shown(&String::from_utf8_lossy(&answer), ROOM);
     let what = match plan.task {
         Task::Review => "A first review",
         Task::Split => "A proposal to split this issue",
     };
-    let (agent, model) = (plan.lent.agent, cell(&plan.lent.model));
+    let (agent, model) = (plan.lent.agent, quote(&plan.lent.model));
+    let effort = plan.lent.effort.name();
     println!(
-        "**{what} by {agent:?} with {model}.** It is only advice. A model can be wrong, and the text that it read can mislead it, so a person decides.\n\n{answer}"
+        "**{what} by {agent:?} with {model} ({effort} effort requested).** It is only advice. A model can be wrong, and the text that it read can mislead it, so a person decides.\n\n{answer}"
     );
     Ok(())
 }

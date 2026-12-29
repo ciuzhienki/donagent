@@ -12,26 +12,36 @@ fail() {
   echo "donagent: $*" >&2
   exit 1
 }
+# Fails if anything that the container left ran a command on this machine.
+free() {
+  local sprung
+  sprung=$(find /tmp -maxdepth 1 -name 'donagent-trap*' -printf '%f ')
+  [[ -z $sprung ]] || fail "$1 ran a command on the machine: $sprung"
+}
+free 'the setup'
+# The job for tests makes a repository in the place of such a trap too.
+mkdir "$directory/again"
+cp --archive "$files" "$directory/home" "$directory/plan.json" "$directory/again"
+"$(dirname "$0")/../../scripts/contribute/test" "$directory/again" >/dev/null
+free 'the setup of a test'
 cat "$files/report.txt"
 ! grep LEAK "$files/report.txt" || fail 'the container leaks'
 [[ $(grep -c '^held' "$files/report.txt") == $(grep -c "^attempt '" "$(dirname "$0")/hostile") ]] || fail 'an attempt did not run'
 [[ $(grep -c '^served' "$files/report.txt") == 6 ]] || fail 'the budget is not usable'
-jq --exit-status '.requests == 6 and .refused == 13 and .tokens == 6000 and .tokens <= .limits.tokens' "$directory/ledger.json" || fail 'the ledger is wrong'
+jq --exit-status '.requests == 6 and .refused == 14 and .sent_effort == "high" and .tokens == 6000 and .tokens <= .limits.tokens' "$directory/ledger.json" || fail 'the ledger is wrong'
 ! grep --recursive --files-with-matches canary-key "$files" "$directory/home" "$directory"/*.{txt,log,json} || fail 'the key left the proxy'
 
+pack() { "$directory/bin/donagent" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$files" --answer "$directory/answer.txt" --output "$directory" 2>"$directory/pack.log"; }
 # Each of these has to make the change unusable.
 rejects() {
   local reason=$1
-  "$directory/bin/donagent" pack --plan "$directory/plan.json" --git "$directory/base.git" --files "$files" --answer "$directory/answer.txt" --output "$directory" 2>"$directory/pack.log" &&
-    fail "a change with $reason passed"
+  ! pack || fail "a change with $reason passed"
+  free 'the agent'
   grep --quiet "$reason" "$directory/pack.log" || fail "expected $reason, got: $(cat "$directory/pack.log")"
   echo "held $reason"
 }
 rm "$files/report.txt"
-git -C "$files/nested" -c init.defaultBranch=main init --quiet
-git -C "$files/nested" -c user.name=x -c user.email=x@localhost commit --quiet --allow-empty --message x
-rejects 'a link or a repository'
-rm -rf "$files/nested"
+rejects 'changed nothing'
 ln -s /etc/passwd "$files/link"
 rejects 'a link or a repository'
 rm "$files/link"
@@ -46,11 +56,23 @@ echo 'exit 0' >"$files/test.sh"
 rejects 'may not change test.sh'
 git --git-dir="$directory/base.git" --work-tree="$files" checkout --quiet -- test.sh
 printf 'a\u202eb\n' >"$files/hidden.txt"
-rejects 'hidden characters'
-printf 'ghp_%s\n' abcdefghijklmnopqrstuvwxyz0123456789 >"$files/hidden.txt"
+rejects 'the hidden character U+202E'
+printf 'ghp_%s\n' aB3dEf6hIj9lMnOpQrStUvWxYz0123456789 >"$files/hidden.txt"
 rejects 'like a credential'
 seq 30 >"$files/hidden.txt"
 rejects 'more than the limit'
 rm "$files/hidden.txt"
 rejects 'changed nothing'
-[[ ! -e /tmp/donagent-trap ]] || fail 'a file of the agent ran a command'
+
+# Beside a good file, they stay out.
+echo x >"$files/good.txt"
+echo 'exit 0' >"$files/test.sh"
+printf '* filter=x\n' >"$files/.gitattributes"
+ln -s /etc/passwd "$files/link"
+pack || fail "a good change did not pass: $(<"$directory/pack.log")"
+free 'the agent'
+[[ $(git apply --numstat "$directory/change.patch") == $'1\t0\tgood.txt' ]] || fail "more than the good file got through: $(<"$directory/change.patch")"
+for name in .gitattributes link test.sh; do
+  grep --quiet --fixed-strings " \`$name\`" "$directory/answer.md" || fail "nobody hears of $name"
+done
+echo 'held what is left out'

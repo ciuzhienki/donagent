@@ -1,109 +1,5 @@
-//! Checks the scripts that turn the run of a contributor into a pull request of the project.
-use std::{
-    os::unix::fs::PermissionsExt as _,
-    path::Path,
-    process::{Command, Output},
-};
-
-use serde_json::{Value, json};
-
-/// Whether jq is there. The image in which agents work has none. Their changes cannot reach these scripts, and CI has it.
-fn ready() -> bool {
-    let found = Command::new("jq").arg("--version").output().is_ok();
-    assert!(found || std::env::var_os("CI").is_none(), "jq is missing");
-    found
-}
-
-/// Runs a script with a stand-in for the program of GitHub, which writes down each change.
-fn script(home: &Path, name: &str, arguments: &[&str], event: &Value) -> Output {
-    let program = home.join("gh");
-    let answers = r#"#!/bin/sh
-case "$*" in
-*pulls?state=open*) cat others.json ;;
-*PATCH*) echo "$*" >>calls.txt ;;
-*repos/example/sample/pulls*) echo "$*" >>calls.txt; cat pulls.txt ;;
-*--method*) echo "$*" >>calls.txt ;;
-*comments*) echo '[]' ;;
-*labels=donagent-blocked*) cat marked.json ;;
-'pr list'*) cat submitted.json ;;
-*) exit 1 ;;
-esac
-"#;
-    std::fs::write(&program, answers).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::write(home.join("event.json"), event.to_string()).unwrap();
-    let path = format!("{}:{}", home.display(), std::env::var("PATH").unwrap());
-    Command::new(format!(
-        "{}/scripts/submit/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .args(arguments)
-    .env("PATH", path)
-    .env("GITHUB_EVENT_PATH", home.join("event.json"))
-    .env("GITHUB_REPOSITORY", "example/sample")
-    .env("GITHUB_SERVER_URL", format!("file://{}", home.display()))
-    .current_dir(home)
-    .output()
-    .unwrap()
-}
-
-fn event(comment: &str) -> Value {
-    json!({
-        "issue": {"number": 7, "state": "open"}, "repository": {"default_branch": "main"},
-        "comment": {"body": comment, "user": {"login": "someone", "id": 3, "type": "User"}},
-    })
-}
-
-fn git(directory: &Path, arguments: &[&str]) -> String {
-    let output = Command::new("git")
-        .args(["-c", "user.name=x", "-c", "user.email=x@localhost"])
-        .arg("-C")
-        .arg(directory)
-        .args(arguments)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{arguments:?}: {output:?}");
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
-#[test]
-fn only_a_link_to_a_run_is_taken_from_a_comment() {
-    if !ready() {
-        return;
-    }
-    let home = tempfile::tempdir().unwrap();
-    let home = home.path();
-    let ask = |event: &Value, marked: Value, submitted: Value| {
-        std::fs::write(home.join("marked.json"), marked.to_string()).unwrap();
-        std::fs::write(home.join("submitted.json"), submitted.to_string()).unwrap();
-        let output = script(home, "ask", &[], event);
-        assert!(output.status.success(), "{output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    };
-    let (good, none) = (
-        "/donagent submit https://github.com/someone/donagent/actions/runs/9",
-        json!([]),
-    );
-    let found = "run=someone/donagent/actions/runs/9\n";
-    for text in [good.to_owned(), format!("{good}/attempts/2 \n")] {
-        assert_eq!(ask(&event(&text), none.clone(), none.clone()), found);
-    }
-    for text in [
-        "/donagent submit",
-        "/donagent submit https://example.org/a/b/actions/runs/9",
-        "/donagent submit https://github.com/a/../actions/runs/9",
-        "/donagent submit https://github.com/a/b/actions/runs/9\nrun=x",
-        "/donagent submit https://github.com/a/$(id)/actions/runs/9",
-    ] {
-        assert_eq!(ask(&event(text), none.clone(), none.clone()), "", "{text}");
-    }
-    // The label on anything of the person, or on what the project opened for them, blocks them.
-    let label = |branch: &str| json!([{"headRefName": branch, "isCrossRepository": false}]);
-    let good = event(good);
-    assert_eq!(ask(&good, json!([{"number": 1}]), none.clone()), "");
-    assert_eq!(ask(&good, none.clone(), label("donagent/3/issue-1-2")), "");
-    assert_eq!(ask(&good, none, label("donagent/33/issue-1-2")), found);
-}
+//! Makes the commit and the pull request from what the check found.
+use super::*;
 
 #[test]
 fn a_change_becomes_one_commit_on_a_new_branch() {
@@ -124,12 +20,17 @@ fn a_change_becomes_one_commit_on_a_new_branch() {
     git(&project, &["add", "--all"]);
     let tree = git(&project, &["write-tree"]);
 
-    let open = |name: &str, kind: &str, tree: &str, pulls: &str| {
+    let publish = |name: &str,
+                   kind: &str,
+                   tree: &str,
+                   pulls: &str,
+                   single: bool,
+                   visibility: &str| {
         let directory = home.join(name);
         std::fs::create_dir(&directory).unwrap();
         let facts = json!({
             "kind": kind, "number": 7, "base": base, "tree": tree, "patch": "p",
-            "branch": format!("donagent/3/issue-7-{name}"), "title": "Fix `$(id)`", "message": "Words", "pulls": 2, "single": true,
+            "branch": format!("donagent/3/issue-7-{name}"), "title": "Fix `$(id)`", "message": "Words", "pulls": 2, "single": single,
         });
         for (file, text) in [
             ("submission.json", facts.to_string()),
@@ -144,15 +45,32 @@ fn a_change_becomes_one_commit_on_a_new_branch() {
             std::fs::write(others, "[]").unwrap();
         }
         std::fs::write(home.join("calls.txt"), "").unwrap();
-        let output = script(home, "open", &[directory.to_str().unwrap()], &event(""));
+        let mut request = event("");
+        request["repository"]["visibility"] = json!(visibility);
+        let output = script(home, "open", &[directory.to_str().unwrap()], &request);
         let calls = std::fs::read_to_string(home.join("calls.txt")).unwrap();
         let printed = String::from_utf8(output.stdout.clone()).unwrap();
-        assert!(printed.is_empty() || output.status.success(), "{output:?}");
+        // Whoever got no answer yet gets one from another step.
+        assert_eq!(
+            printed.contains("answered=true"),
+            calls.contains("/comments")
+        );
+        assert_eq!(printed.contains("number="), output.status.success());
         (output.status.success(), printed, calls)
     };
+    let open = |name: &str, kind: &str, tree: &str, pulls: &str| {
+        publish(name, kind, tree, pulls, true, "public")
+    };
     let (good, printed, calls) = open("1", "issue", &tree, "12\n");
-    assert!(good && printed == "number=12\n", "{printed}");
+    assert!(good && printed == "answered=true\nnumber=12\n", "{printed}");
     assert!(calls.contains("head=donagent/3/issue-7-1") && calls.contains("base=main"));
+    let answer = |name| std::fs::read_to_string(home.join(name).join("comment.md")).unwrap();
+    assert!(answer("1").contains("bash join --review https://github.com/example/sample/pull/12\n"));
+    assert!(answer("1").contains("bash join --revise https://github.com/example/sample/pull/12\n"));
+    assert!(publish("11", "issue", &tree, "13\n", false, "public").0);
+    assert!(answer("11").contains("more answers") && !answer("11").contains("bash join"));
+    assert!(publish("12", "issue", &tree, "14\n", true, "private").0);
+    assert!(answer("12").contains("in Actions") && !answer("12").contains("bash join"));
     let format = "--format=%P|%T|%an|%ae|%cn|%s";
     let commit = git(&project, &["log", "-1", format, "donagent/3/issue-7-1"]);
     let person = "someone|3+someone@users.noreply.github.com|github-actions[bot]";
@@ -211,7 +129,7 @@ fn a_change_becomes_one_commit_on_a_new_branch() {
     // The change of a run on a pull request joins its branch, but only while nothing else has.
     git(&project, &["branch", "donagent/3/issue-7-3", &base]);
     let (good, printed, calls) = open("3", "pull", &tree, "");
-    assert!(good && printed == "number=7\n", "{printed}");
+    assert!(good && printed == "answered=true\nnumber=7\n", "{printed}");
     assert!(calls.contains("issues/7/comments") && !calls.contains("/pulls"));
     let newer = git(&project, &["rev-parse", "donagent/3/issue-7-3"]);
     assert_eq!(git(&project, &["rev-parse", &format!("{newer}^")]), base);

@@ -8,6 +8,10 @@ set -euo pipefail
   exit 2
 }
 fork=$(jq -r .fork "$1/plan.json")
+[[ $TOKEN == github_pat_* ]] || {
+  echo "::error::The secret DONAGENT_FORK_TOKEN is missing or no fine-grained token. Any other kind could write to all your repositories, so revoke it if you saved one."
+  exit 1
+}
 printf 'user = "x-access-token:%s"\n' "$TOKEN" |
   curl --config - --fail --silent --output /dev/null --retry 3 --max-time 60 "$GITHUB_SERVER_URL/$fork.git/info/refs?service=git-receive-pack" || {
     echo "::error::The secret DONAGENT_FORK_TOKEN cannot push to $fork. Give a fine-grained token the permission Contents: read and write for that repository, and save it in the environment donagent."

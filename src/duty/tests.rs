@@ -56,7 +56,7 @@ fn advice_waits_for_the_policy() {
             agent: Agent::Agy,
             provider: None,
             model: "gemini-4-neon".into(),
-            effort: Effort::Low,
+            effort: Effort::High,
             rehearse,
             output: path("plan.json"),
         })
@@ -82,6 +82,18 @@ fn advice_waits_for_the_policy() {
     policy.duty.comment = true;
     assert_eq!(plan(&policy, Task::Review, false).unwrap()["comment"], true);
     assert_eq!(plan(&policy, Task::Split, true).unwrap()["comment"], false);
+    policy.efforts = vec![Effort::Medium];
+    assert!(
+        plan(&policy, Task::Review, false)
+            .unwrap_err()
+            .contains("does not accept high effort")
+    );
+    policy.efforts.push(Effort::High);
+    policy.duty.review_only = vec!["gemini-4-neon+".into()];
+    assert!(plan(&policy, Task::Review, false).is_err());
     policy.models = vec!["claude-*".into()];
+    let review = plan(&policy, Task::Review, false).unwrap();
+    assert_eq!(review["policy"]["environment"]["setup"], "");
+    policy.duty.review_only.clear();
     assert!(plan(&policy, Task::Review, false).is_err());
 }

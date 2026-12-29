@@ -15,16 +15,19 @@ use crate::{
     provider::Provider,
 };
 
+mod efforts;
+mod models;
+
 /// How well the origin of a change is known, from least to most.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Evidence {
     /// Nothing but the word of the author.
-    #[default]
     Reported,
     /// A run of the workflow in this repository left the record, which people who can write here could forge.
     Recorded,
     /// GitHub signed the record for a run of an approved workflow.
+    #[default]
     Attested,
 }
 
@@ -44,7 +47,10 @@ pub struct Policy {
     /// Whether agents may work on issues.
     #[serde(default = "yes")]
     pub open: bool,
-    /// The label with which a maintainer offers an issue to agents.
+    /// Whether a maintainer must label each issue before model work can start.
+    #[serde(default = "yes")]
+    pub require_label: bool,
+    /// Intake marks agent pull requests with this label. It can also open issues to agents.
     #[serde(default = "label")]
     pub label: String,
     /// How many hours a claim on an issue lasts. Without it, nobody has to claim one before a run.
@@ -62,19 +68,28 @@ pub struct Policy {
     /// Whether a pull request without any sign of an agent passes. The least evidence is only for the others.
     #[serde(default = "yes")]
     pub ordinary: bool,
-    /// Commits of the workflow whose signed records count, besides the one that Intake itself runs from.
+    /// Commits of the workflow whose signed records count, besides the one that Intake itself runs from and the versions before it.
     #[serde(default)]
     pub workflows: Vec<String>,
+    /// Commits of the workflow that Donagent has withdrawn, and why. Their records never count, and no policy can say so itself.
+    #[serde(skip)]
+    pub withdrawn: BTreeMap<String, String>,
     /// Models that may do any work here, all if empty. A final `*` stands for any ending.
     #[serde(default)]
     pub models: Vec<String>,
+    /// These effort levels apply to all model work including advice.
+    #[serde(default = "efforts::defaults")]
+    pub efforts: Vec<crate::gate::Effort>,
     /// The providers whose answers count, all if empty. A run with any other one stops before it uses the key.
     #[serde(default)]
     pub providers: Vec<Provider>,
     /// What weaker models may do, if anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub simple: Option<Simple>,
-    /// Paths that agents may not change, besides the protected ones.
+    /// The only paths that agents may change. Hidden files, those that instruct agents, and those that others build with need a pattern with their name.
+    #[serde(default = "everything")]
+    pub allow: Vec<String>,
+    /// Paths that agents may not change, besides the protected ones, even if they are among those above.
     #[serde(default)]
     pub deny: Vec<String>,
     /// Paths of tests. Intake shows what a change does to them, and Preflight runs them without the rest of the change.
@@ -101,7 +116,7 @@ pub struct Policy {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Simple {
-    /// The label of such work, besides the one that offers an issue.
+    /// The label required for weaker models even when other work needs none.
     pub label: String,
     pub models: Vec<String>,
 }
@@ -113,9 +128,8 @@ pub struct Limits {
     pub lines: u64,
     /// The longest time for the agent, and for the tests.
     pub minutes: u64,
-    /// How many open pull requests from agents one contributor may have before a run starts on another issue, any number if absent.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pulls: Option<usize>,
+    /// How many open pull requests from agents one contributor may have before a run starts on another issue.
+    pub pulls: usize,
 }
 
 impl Default for Limits {
@@ -124,17 +138,20 @@ impl Default for Limits {
             files: 10,
             lines: 400,
             minutes: 30,
-            pulls: None,
+            pulls: 3,
         }
     }
 }
 
 /// Each of these is off until a maintainer turns it on.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Duty {
     /// Whether a model may read a pull request and write a first review.
     pub review: bool,
+    /// If present, only these models may review. They must be outside the list for implementation.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub review_only: Vec<String>,
     /// Whether a model may propose how to split an issue.
     pub split: bool,
     /// Whether the workflow may hand the advice to a job that posts it as a comment.
@@ -147,6 +164,7 @@ impl Default for Duty {
     fn default() -> Self {
         Self {
             review: false,
+            review_only: Vec::new(),
             split: false,
             comment: false,
             tokens: 200_000,
@@ -158,8 +176,15 @@ fn yes() -> bool {
     true
 }
 
+/// The label of a policy that names none.
+pub const LABEL: &str = "donagent";
+
 fn label() -> String {
-    "donagent".into()
+    LABEL.into()
+}
+
+fn everything() -> Vec<String> {
+    vec!["*".into()]
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -167,6 +192,9 @@ fn label() -> String {
 pub struct Environment {
     /// The container image, with its digest.
     pub image: String,
+    /// Whether a run also gets the files of the submodules, which agents cannot change.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub submodules: bool,
     /// Prepares the files with network access before an agent has touched them.
     #[serde(default)]
     pub setup: String,
@@ -224,10 +252,26 @@ impl Policy {
             }),
             "`simple` needs a label of its own and models, and `models` those for other work"
         );
+        efforts::validate(&self.efforts)?;
+        models::validate(self.known_models())?;
+        models::validate(self.duty.review_only.iter().map(String::as_str).collect())?;
+        ensure!(
+            self.duty.review_only.is_empty() || !self.models.is_empty(),
+            "list implementation models before setting duty.review_only"
+        );
         let digest = self.environment.image.split_once("@sha256:");
         ensure!(
             digest.is_some_and(|(name, digest)| !name.is_empty() && hex(digest, 64)),
             "`environment.image` needs a digest, as in name@sha256:..."
+        );
+        // An empty command always succeeds, and so would the tests of any change.
+        ensure!(
+            !self.environment.test.trim().is_empty(),
+            "`environment.test` is empty"
+        );
+        ensure!(
+            !self.allow.is_empty(),
+            "`allow` is empty, so agents could change nothing, and `open = false` says that better"
         );
         ensure!(
             self.workflows.iter().all(|commit| hex(commit, 40)),
@@ -240,7 +284,7 @@ impl Policy {
             pulls,
         } = self.limits;
         ensure!(
-            files > 0 && lines > 0 && pulls != Some(0) && (1..=300).contains(&minutes),
+            files > 0 && lines > 0 && pulls > 0 && (1..=300).contains(&minutes),
             "`limits` must be positive, and at most 300 minutes"
         );
         ensure!(
@@ -254,8 +298,10 @@ impl Policy {
         );
         ensure!(
             self.environment.variables.keys().all(|name| {
-                name.chars()
-                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                name.starts_with(|c: char| c.is_ascii_uppercase() || c == '_')
+                    && name
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
             }),
             "`environment.variables` takes names in upper case"
         );
@@ -280,16 +326,19 @@ impl Policy {
         self.providers.is_empty() || self.providers.contains(&provider)
     }
 
+    /// The models that may work here at all. Those for simple work come last.
+    pub fn known_models(&self) -> Vec<&str> {
+        let simple = self.simple.iter().flat_map(|simple| &simple.models);
+        self.models
+            .iter()
+            .chain(simple)
+            .map(String::as_str)
+            .collect()
+    }
+
     /// Whether a model may do the work, which is simple if it has the label for that.
     pub fn allows_model(&self, model: &str, simple: bool) -> bool {
-        let model = common(model);
-        let known = |list: &[String]| {
-            list.iter().map(|known| common(known)).any(|known| {
-                known
-                    .strip_suffix('*')
-                    .map_or(known == model, |start| model.starts_with(start))
-            })
-        };
+        let known = |list: &[String]| models::matches(list, model);
         let weaker = self.simple.as_ref().filter(|_| simple);
         self.models.is_empty()
             || known(&self.models)
@@ -297,137 +346,15 @@ impl Policy {
     }
 }
 
-/// The name of a model without what OpenRouter changes: it puts the maker in front, and writes `5.6` where Anthropic writes `5-6`. The makers here are those of the agents, whose names nobody else can use there.
-fn common(model: &str) -> String {
-    let makers = ["anthropic/", "google/", "openai/"];
-    let name = makers.iter().find_map(|maker| model.strip_prefix(maker));
-    name.unwrap_or(model).replace('.', "-")
-}
-
 /// Whether the text is a hash of this many lower-case hexadecimal digits.
 pub fn hex(text: &str, length: usize) -> bool {
     text.len() == length && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-#[cfg(test)]
-pub mod tests {
-    use super::*;
-
-    pub fn policy() -> Policy {
-        toml::from_str(&format!(
-            "open = true\nlabel = \"donagent\"\ndeny = [\"scripts/\", \"AGENTS.md\", \"src/main.rs\"]\nmodels = [\"gemini-4-*\", \"gpt-5.5-codex\"]\n[limits]\nfiles = 3\nlines = 50\nminutes = 20\n[environment]\nimage = \"rust@sha256:{}\"\nsetup = \"cargo fetch\"\ntest = \"cargo test\"\n",
-            "a".repeat(64)
-        )).unwrap()
-    }
-
-    pub fn simple(label: &str) -> Simple {
-        Simple {
-            label: label.into(),
-            models: vec!["z-ai/glm-5.3".into()],
-        }
-    }
-
-    #[test]
-    fn weaker_models_get_only_simple_work() {
-        let mut policy = policy();
-        policy.models = vec!["claude-opus-5-6".into(), "gpt-6.3-astra".into()];
-        policy.simple = Some(simple("easy"));
-        policy.validate().unwrap();
-        for (model, any, easy) in [
-            ("claude-opus-5-6", true, true),
-            ("anthropic/claude-opus-5.6", true, true),
-            ("openai/gpt-6.3-astra", true, true),
-            ("someone/claude-opus-5.6", false, false),
-            ("claude-opus-5", false, false),
-            ("anthropic/claude-opus-5.6:batch", false, false),
-            ("z-ai/glm-5.3", false, true),
-            ("z-ai/glm-5.3:free", false, false),
-            ("glm-5.3", false, false),
-        ] {
-            let found = [false, true].map(|simple| policy.allows_model(model, simple));
-            assert_eq!(found, [any, easy], "{model}");
-        }
-    }
-
-    #[test]
-    fn mistakes_in_a_policy_are_found() {
-        policy().validate().unwrap();
-        let claimed = Policy {
-            claim: Some(2),
-            ..policy()
-        };
-        claimed.validate().unwrap();
-        type Case = (fn(&mut Policy), &'static str);
-        let cases: [Case; 11] = [
-            (|p| p.label = " ".into(), "label"),
-            (|p| p.environment.image = "rust:latest".into(), "digest"),
-            (|p| p.workflows = vec!["main".into()], "commit"),
-            (|p| p.simple = Some(simple("donagent")), "simple"),
-            (
-                |p| {
-                    p.models.clear();
-                    p.simple = Some(simple("easy"));
-                },
-                "simple",
-            ),
-            (|p| p.limits.minutes = 301, "limits"),
-            (|p| p.limits.files = 0, "limits"),
-            (|p| p.limits.pulls = Some(0), "limits"),
-            (|p| p.claim = Some(1), "claim"),
-            (|p| p.claim = Some(169), "claim"),
-            (
-                |p| {
-                    p.environment.variables = [("a b".to_owned(), String::new())].into();
-                },
-                "variables",
-            ),
-        ];
-        for (change, part) in cases {
-            let mut policy = policy();
-            change(&mut policy);
-            let error = policy.validate().unwrap_err().to_string();
-            assert!(error.contains(part), "{error}");
-        }
-    }
-
-    #[test]
-    fn a_policy_needs_only_an_environment() {
-        let text = format!(
-            "[environment]\nimage = \"rust@sha256:{}\"\ntest = \"cargo test\"\n",
-            "a".repeat(64)
-        );
-        let policy: Policy = toml::from_str(&text).unwrap();
-        policy.validate().unwrap();
-        let duty = policy.duty;
-        assert!(!duty.review && !duty.split && !duty.comment);
-        assert!(policy.open && policy.ordinary && !policy.text && policy.label == "donagent");
-        let part: Policy = toml::from_str(&format!("[limits]\nfiles = 3\n{text}")).unwrap();
-        assert_eq!((part.limits.files, part.limits.lines), (3, 400));
-        assert!(toml::from_str::<Policy>("open = true").is_err());
-    }
-
-    #[test]
-    fn unknown_settings_are_errors() {
-        let home = tempfile::tempdir().unwrap();
-        let path = home.path().join("donagent.toml");
-        let text = toml::to_string(&policy()).unwrap();
-        std::fs::write(&path, &text).unwrap();
-        assert_eq!(Policy::read(&path).unwrap().limits.files, 3);
-        std::fs::write(&path, format!("evidense = \"attested\"\n{text}")).unwrap();
-        assert!(Policy::read(&path).is_err());
-        assert!(Policy::read(home.path()).is_err());
-    }
-
-    #[test]
-    fn models_match_their_patterns() {
-        let policy = policy();
-        for (model, expected) in [
-            ("gemini-4-neon", true),
-            ("gpt-5.5-codex", true),
-            ("gpt-5.5-codex-mini", false),
-            ("gemini-3.8-flash", false),
-        ] {
-            assert_eq!(policy.allows_model(model, false), expected, "{model}");
-        }
-    }
+/// Whether the text is the full name of a commit or a tree. Some projects on GitHub use SHA-256 for them.
+pub fn object(text: &str) -> bool {
+    hex(text, 40) || hex(text, 64)
 }
+
+#[cfg(test)]
+pub mod tests;

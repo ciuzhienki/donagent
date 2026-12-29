@@ -9,29 +9,46 @@ Each layer costs less than the next one, so set up the first ones first.
 | When | What to Do | What It Stops |
 | --- | --- | --- |
 | Before a pull request | In a public repository, open Settings → Moderation options → Interaction limits and set a [pull request limit](https://docs.github.com/en/communities/moderating-comments-and-conversations/limiting-interactions-in-your-repository). Two for each person is a good start. Count drafts, and exempt only people with merged work | One person with many pull requests |
+| Before a pull request | Open Settings → General → Features, let only collaborators open pull requests, and [add Submit](submit.md#set-up-a-project), which can still open them | Every pull request of a stranger without a signed run, even if a person wrote it |
 | Before a pull request | [Block the account](https://docs.github.com/en/communities/maintaining-your-safety-on-github/blocking-a-user-from-your-personal-account) on GitHub | Everything from this person in all your repositories |
 | Before any check | Block the person in Donagent, as described below | Everything from this person in this repository |
-| Before a cloud review | Set `evidence = "attested"`, and only ask for a review if `donagent/evidence` passes | Forged models, tokens, and test results |
+| Before a cloud review | Leave `evidence` at `attested`, and only ask for a review if `donagent/evidence` passes | Forged models, tokens, and test results |
 | During an attack | Limit interactions to prior contributors for a while, and set `open = false` | Many new accounts |
 
 A block does not stop someone who keeps making new accounts. The limit on pull requests and the evidence do more against that: a signed record exists only if a real run paid for its tokens. It still does not show that the change is useful.
 
 ## Manage the List of Blocked People
 
-The label `donagent-blocked` is the list. If an issue or a pull request has it, its author is blocked in this repository.
+Check both the [moderation file](../.github/donagent-moderation.json) and the label `donagent-blocked`. The label blocks the author in this repository unless the account is exempt.
 
 | Goal | How to Do It |
 | --- | --- |
 | See the list | Filter the pull requests with `is:pr label:donagent-blocked`, and the issues with `is:issue label:donagent-blocked`. Clear `is:open` from the filter, since the items are closed |
 | See who added a label, and when | Open the item and read its timeline |
 | Block a person | Add the label to any of their issues or pull requests, or to one that Submit opened for them |
-| Unblock a person | Remove the label from all their items. Then unlock and reopen what you want to go on with |
+| Unblock a person | Remove the account from `blocked` and the label from all their items. Then unlock and reopen what you want to go on with |
 
 When you add the label, Intake closes and locks everything that the person has open here. Before it builds or checks anything, it does the same to whatever they open or edit later. The lock also keeps them from asking for a review in a comment.
 
-People who can write to the repository are never blocked, unless they hide their membership of your organization, since GitHub then shows them as strangers. Everyone can see the label in a public repository. For a block that nobody sees, use the one of GitHub.
+Intake checks current permissions. Anyone with write access or higher is exempt, even with hidden membership. Everyone can see the label in a public repository. For a block that nobody sees, use the one of GitHub.
 
-The label works once Intake has the triggers `labeled` and, for issues, `issues`. The [setup guide](setup.md#3-add-intake) has the full list.
+The label works once Intake has the triggers of the [setup guide](setup.md#add-intake), and [pull requests can start it](setup.md#let-pull-requests-start-it).
+
+## Pause Repeated Submissions
+
+Create a label named `donagent-quality` in the project. With `text = true`, Intake marks an issue or pull request when its author opens it and its text fails the project checks. Edits, test failures and changes of policy do not add marks. The checks cover form and content requirements. They cannot judge the merits of a proposal.
+
+Three distinct marked items created in the past seven days pause new claims, submissions and personal reviews, and the [worker](worker.md) stops taking jobs. A pause leaves work open. Remove an incorrect mark to lift it early. The next check uses the current labels and dates. No timer needs to run on GitHub.
+
+Maintainers can edit [the moderation file](../.github/donagent-moderation.json) on the default branch. Use numeric GitHub account IDs. A missing file acts like three empty lists.
+
+| List | Effect |
+| --- | --- |
+| `exempt` | Ignore all blocks and pauses, even a manual block |
+| `blocked` | Block the account on the next check, even if verified |
+| `verified` | Skip automatic pauses and new blocks by Codex. A manual block or an existing block label still applies |
+
+To lift a block, remove the ID from `blocked` and remove any remaining block labels. Check closed and locked work separately. Granting an exemption changes future decisions. It does not reopen past work.
 
 ## Use Codex Sparingly
 

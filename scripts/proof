@@ -1,43 +1,83 @@
 #!/usr/bin/env bash
-# usage: scripts/proof DIRECTORY NAME DIGEST VISIBILITY OWNER...
-# Saves in DIRECTORY/proofs what GitHub knows about the change whose subject is the file NAME.txt there, with this SHA-256 hash. For a PUBLIC project, that is a signature for a run in a repository of one of the OWNERs. Without one, it is what runs in GITHUB_REPOSITORY left, which proves less. There is no file if there is no proof.
+# usage: scripts/proof DIRECTORY VISIBILITY OWNER...
+# Saves in DIRECTORY/proofs what GitHub knows about changes. Each line of DIRECTORY/subjects.txt names one by its file NAME.txt in proofs, and the SHA-256 hash of that. For a PUBLIC project, the proof is a signature for a run in a repository of one of the OWNERs, and NAME.refused says that there is one, but not a good one. For any other project, where GitHub signs nothing, it is what a run in GITHUB_REPOSITORY left, which proves less. There is no file if there is no proof. If GitHub gives no clear answer, this fails, so that nobody takes that for a verdict.
 set -euo pipefail
 
-(($# >= 5)) || {
+(($# >= 3)) || {
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }
-directory=$1 proofs=$1/proofs name=$2 digest=$3 visibility=$4 project=$GITHUB_REPOSITORY
-shift 4
+directory=$1 proofs=$1/proofs visibility=$2 project=$GITHUB_REPOSITORY
+shift 2
 source=ciuzhienki/donagent/.github/workflows/contribute.yml
 kind=https://github.com/ciuzhienki/donagent/contribution/v1
+mapfile -t subjects <"$directory/subjects.txt"
+((${#subjects[@]})) || exit 0
 
-# Saves an answer of GitHub in a file, or no file if there is none, and then the proof that needs it fails.
-save() { gh api "$1" >"$2" || rm "$2"; }
+# Saves an answer of GitHub in FILE, or no file if GitHub says that it has none.
+save() { # FILE ARGUMENT...
+  local file=$1
+  shift
+  if gh api "$@" >"$file" 2>"$directory/problem.txt"; then return; fi
+  rm "$file"
+  grep --quiet --extended-regexp 'HTTP (404|410)' "$directory/problem.txt" || {
+    echo "donagent: GitHub gives no answer about the evidence: $(<"$directory/problem.txt")" >&2
+    exit 1
+  }
+}
+# Saves the jobs of a run, which tell on what machines it was. Without them, the proof does not count.
+jobs() { save "$proofs/${1##*/}.jobs.json" "repos/$1/jobs?filter=all&per_page=100"; }
 
-runs=
-if [[ $visibility == PUBLIC ]]; then
-  signed=$proofs/$name.attested.json
+if [[ $visibility != PUBLIC ]]; then
+  for subject in "${subjects[@]}"; do
+    read -r name digest <<<"$subject"
+    artifacts=$(gh api "repos/$project/actions/artifacts?name=donagent-record-$digest&per_page=10" --jq '.artifacts[] | select(.expired | not) | "\(.id) \(.workflow_run.id)"')
+    while read -r artifact run; do
+      [[ $artifact ]] || continue
+      # Anyone who can open a pull request can leave an artifact of any name and content, which must not stop the others.
+      gh api "repos/$project/actions/artifacts/$artifact/zip" >"$directory/record.zip" || continue
+      { unzip -p "$directory/record.zip" record.json 2>/dev/null || true; } | head -c 100000 >"$proofs/$name.$run.$artifact.record.json"
+      save "$proofs/$run.run.json" "repos/$project/actions/runs/$run"
+      jobs "$project/actions/runs/$run"
+    done <<<"$artifacts"
+  done
+  exit
+fi
+
+# Checks that the workflow of Donagent signed a change on a machine of GitHub. The run can be in any repository of the owner, whose number the record has.
+verify() { # NAME OWNER
+  local signed=$proofs/$1.attested.json
+  if gh attestation verify "$proofs/$1.txt" --owner "$2" --signer-workflow "$source" --predicate-type "$kind" \
+    --deny-self-hosted-runners --format json >"$signed"; then return; fi
+  rm "$signed"
+  return 1
+}
+printf '%s\n' "${subjects[@]}" |
+  jq --raw-input --null-input --arg kind "$kind" '{subject_digests: [inputs | "sha256:" + split(" ")[1]], predicate_type: $kind}' >"$directory/question.json"
+# Most pull requests have no signature at all, and one question for all commits is much faster than a check of each.
+for owner in "$@"; do
+  list=$directory/signed.$owner.json
+  save "$list" --method POST "orgs/$owner/attestations/bulk-list?per_page=100" --input "$directory/question.json"
+  [[ ! -e $list ]] || jq --exit-status '.attestations_subject_digests | objects' "$list" >/dev/null || {
+    echo 'donagent: GitHub gives no list of signatures' >&2
+    exit 1
+  }
+done
+for subject in "${subjects[@]}"; do
+  read -r name digest <<<"$subject"
   for owner in "$@"; do
-    # Without a signature the command fails. The run can be in any repository of the owner, whose number the record has.
-    if gh attestation verify "$proofs/$name.txt" --owner "$owner" --signer-workflow "$source" --predicate-type "$kind" \
-      --deny-self-hosted-runners --format json >"$signed"; then
-      runs=$(jq -r '.[].verificationResult.signature.certificate.runInvocationURI | capture("^https://github.com/(?<run>[^/]+/[^/]+/actions/runs/[0-9]+)/").run' "$signed")
+    list=$directory/signed.$owner.json
+    [[ -e $list ]] || continue
+    # One page has a hundred signatures, and nobody knows for whom there are more.
+    listed=$(jq -r --arg digest "sha256:$digest" 'if .attestations_subject_digests[$digest] then "yes" elif .page_info.has_next then "maybe" else "no" end' "$list")
+    [[ $listed != no ]] || continue
+    # A download that fails for a moment looks the same as a signature that is not good.
+    if verify "$name" "$owner" || { sleep 5 && verify "$name" "$owner"; }; then
+      while read -r run; do
+        jobs "$run"
+      done < <(jq -r '.[].verificationResult.signature.certificate.runInvocationURI | capture("^https://github.com/(?<run>[^/]+/[^/]+/actions/runs/[0-9]+)/").run' "$proofs/$name.attested.json" | sort -u)
       break
     fi
-    rm "$signed"
+    [[ $listed == maybe ]] || touch "$proofs/$name.refused"
   done
-fi
-if [[ -z $runs ]]; then
-  # GitHub signs nothing for private repositories, and a public one may have been private at the time of the run.
-  while read -r artifact run; do
-    gh api "repos/$project/actions/artifacts/$artifact/zip" >"$directory/record.zip" || continue
-    # A stranger can leave an artifact of any name and content from a pull request, which must not stop the others.
-    { unzip -p "$directory/record.zip" record.json 2>/dev/null || true; } | head -c 100000 >"$proofs/$name.$run.$artifact.record.json"
-    save "repos/$project/actions/runs/$run" "$proofs/$run.run.json"
-    runs+=" $project/actions/runs/$run"
-  done < <(gh api "repos/$project/actions/artifacts?name=donagent-record-$digest&per_page=10" --jq '.artifacts[] | select(.expired | not) | "\(.id) \(.workflow_run.id)"')
-fi
-for run in $runs; do
-  save "repos/$run/jobs?filter=all&per_page=100" "$proofs/${run##*/}.jobs.json"
 done

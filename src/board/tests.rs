@@ -46,48 +46,107 @@ fn page(nodes: &[Value]) -> Page {
 
 #[test]
 fn people_see_what_can_help() {
-    let repository = page(&[]).data.repository;
     let mut policy = policy();
     policy.label = "for agents".into();
-    let text = offer(&repository, &policy).unwrap();
+    let text = offer(&policy).unwrap();
     for part in [
         "Claude 2.",
         "`gemini-4-*`, `gpt-5.5-codex`",
-        "](https://github.com/e/s/issues?q=is%3Aissue+is%3Aopen+label%3A%22for+agents%22)",
+        "issues with `for agents`",
     ] {
         assert!(text.contains(part), "{text}");
     }
     policy.simple = Some(simple("easy"));
-    let text = offer(&repository, &policy).unwrap();
+    let text = offer(&policy).unwrap();
     assert!(text.contains("`gpt-5.5-codex`; with the label `easy` also `z-ai/glm-5.3`\n"));
     (policy.open, policy.models, policy.simple) = (false, Vec::new(), None);
-    let text = offer(&repository, &policy).unwrap();
+    let text = offer(&policy).unwrap();
     assert!(text.contains("Models: any\n") && text.contains("Work: none"));
 
     let mut policy = offering();
-    let text = offer(&repository, &policy).unwrap();
-    assert!(text.contains("label%3A%22compute%22), on GitHub, `lab`, any other machine\n"));
-    policy.jobs.get_mut("search").unwrap().run.clear();
-    let text = offer(&repository, &policy).unwrap();
-    assert!(text.contains("- Job `search`: ") && text.contains("), on `lab`, any"));
+    let text = offer(&policy).unwrap();
     assert!(text.contains("| `lab` | `someone` | `aarch64` | A maintainer"));
     policy.providers = vec![Provider::OpenRouter];
-    let text = offer(&repository, &policy).unwrap();
+    let text = offer(&policy).unwrap();
     assert!(text.contains("- Providers: openrouter\n"));
-    policy.open = false;
-    assert!(!offer(&repository, &policy).unwrap().contains("Job"));
 }
 
 #[test]
-fn digits_are_grouped_in_threes() {
-    for (number, text) in [
-        (0, "0"),
-        (999, "999"),
-        (1000, "1,000"),
-        (9_000_000, "9,000,000"),
-    ] {
-        assert_eq!(grouped(number), text);
+fn the_first_step_depends_on_the_work_and_who_can_see_it() {
+    let mut repository = page(&[]).data.repository;
+    let mut policy = offering();
+    policy.label = "for agents".into();
+    policy.submit = true;
+    for visibility in [None, Some("PRIVATE"), Some("INTERNAL")] {
+        repository.visibility = visibility.map(String::from);
+        let text = invitation(&repository, &policy).unwrap();
+        assert!(text.contains("under `work`") && text.contains("`compute` in Actions"));
+        assert!(
+            !text.contains("join")
+                && !text.contains("compute.md")
+                && !text.contains("/donagent submit")
+        );
     }
+    repository.visibility = Some("PUBLIC".into());
+    policy.claim = Some(3);
+    let text = invitation(&repository, &policy).unwrap();
+    for part in [
+        "](https://github.com/e/s/issues?q=is%3Aissue+is%3Aopen+label%3A%22for+agents%22)",
+        "/donagent take",
+        "/donagent submit",
+        "bash join --dry-run LINK",
+        "Jobs need no claim or model key",
+        "label%3A%22compute%22)",
+        "from GitHub, `lab`, any other machine.",
+        "compute.md#compute-an-answer",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+    policy.require_label = false;
+    let text = invitation(&repository, &policy).unwrap();
+    assert!(text.contains("is%3Aissue+is%3Aopen)") && text.contains("label%3A%22compute%22)"));
+    assert!(offer(&policy).unwrap().contains("without a required label"));
+    policy.claim = None;
+    policy.submit = false;
+    let job = policy.jobs.get_mut("search").unwrap();
+    job.run.clear();
+    job.elsewhere = false;
+    let text = invitation(&repository, &policy).unwrap();
+    assert!(!text.contains("/donagent take") && !text.contains("any other machine"));
+    assert!(
+        text.contains("Job `search` accepts answers from `lab`.") && text.contains("signed answer")
+    );
+    assert!(text.contains("follow the run summary") && !text.contains("/donagent submit"));
+    policy.open = false;
+    assert!(invitation(&repository, &policy).unwrap().is_empty());
+}
+
+#[test]
+fn the_board_only_offers_a_paid_worker_in_a_public_project() {
+    use crate::job::tee;
+    let mut repository = page(&[]).data.repository;
+    let mut policy = offering();
+    let job = policy.jobs.get_mut("search").unwrap();
+    job.paths = vec!["best.txt".into()];
+    job.run.clear();
+    job.machines.clear();
+    job.elsewhere = false;
+    job.tee = Some(tee::Policy {
+        command: "sh solve".into(),
+        phala: None,
+        gcp: Some(tee::Pins {
+            os: "a".repeat(64),
+            kms: "b".repeat(64),
+            compose: "c".repeat(64),
+            measurement: "d".repeat(64),
+        }),
+    });
+    let text = invitation(&repository, &policy).unwrap();
+    assert!(!text.contains("computing time") && !text.contains("TDX"));
+    repository.visibility = Some("PUBLIC".into());
+    let text = invitation(&repository, &policy).unwrap();
+    assert!(text.contains("GCP TDX") && text.contains("cost") && text.contains("docs/tdx.md"));
+    assert!(!text.contains("Phala") && !text.contains("compute.md"));
 }
 
 #[test]

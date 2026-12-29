@@ -4,11 +4,19 @@ The workflow Preflight runs the tests of a project the way a contribution would,
 
 | What You Want | What to Enter |
 | --- | --- |
-| Try the policy of any public project | The `project`, in a fork of Donagent |
+| Get a first policy for a public project without one | The `project`, in a [fork of Donagent](https://github.com/ciuzhienki/donagent/fork) |
+| Try the policy of any public project | The same |
 | Try the policy of your own project | Nothing, in your project |
+| Try a change of it before it counts | The same, but choose the branch with the change |
 | Repeat the tests of a pull request | Its `number`, in the project itself |
 | See if the tests of a pull request depend on its change | Its `number`, with `tests` in the policy |
 | Run the check of a [job](compute.md) instead of the tests | Also the `job` |
+
+## Get a First Policy
+
+If the project has no `.github/donagent.toml`, Preflight looks at the names of its files, writes a policy for its language, and tries that one. It knows Rust, Go, Java and Kotlin with Maven or Gradle, .NET, PHP with Composer, Ruby with Bundler, Python with `pip`, `uv`, or `poetry`, JavaScript with `npm`, `pnpm`, `yarn`, or `bun`, and C++ with CMake. The policy opens only the directories that usually hold code, tests, and documents.
+
+The summary shows the policy, and whether the tests pass with it. Its links lead to forms of GitHub that hold the new files, so nobody has to copy anything, and nothing changes before a person commits. Maintainers put the policy into the project. To change it a few times first, keep it in the fork of Donagent as `.github/donagent/<owner>/<name>.toml`, where Preflight finds it the next time. Contributors need no Preflight for this, since [a run without a policy](contributors.md#help-a-project-without-a-policy) starts with one by itself.
 
 ## Try a Policy
 
@@ -20,7 +28,7 @@ Open Actions → Preflight → Run workflow. The run stops at the first problem:
 4. `setup` leaves nothing behind that Git does not ignore.
 5. `test` succeeds without network access.
 
-It cannot see the settings of the repository. Whether GitHub Actions may open pull requests, for example, only shows with the first use of [Submit](submit.md). To try a policy for a project that has none, put it in your fork as `.github/donagent/<owner>/<name>.toml`.
+The summary says in plain words what the policy accepts, such as how many files are open to agents. It also names likely mistakes: a label that the project does not have, a pattern that fits no file, or a setting whose workflow is missing. It cannot see the settings of the repository, only what follows from them: whether the last pull request [could start Intake](setup.md#let-pull-requests-start-it), but not whether GitHub Actions may open pull requests for [Submit](submit.md).
 
 ## Repeat the Tests of a Pull Request
 
@@ -44,7 +52,7 @@ A test that passes with a change only proves something if it fails without it. T
 tests = ["tests/", "*.test.ts"]
 ```
 
-The patterns work like those of [`deny`](maintainers.md#write-the-policy). They only see whole files, so tests in the same file as the code, as in many Rust projects, do not count.
+The patterns work like those of [`deny`](policy.md#what-it-may-change). They only see whole files, so tests in the same file as the code, as in many Rust projects, do not count.
 
 The comment of Intake then lists the test files that a pull request adds, changes, or removes. It quotes lines that are gone from tests, and new lines with words such as `skip` or `ignore`. Lines that only moved do not count as gone.
 
@@ -88,3 +96,8 @@ jobs:
 ```
 
 Only people who can write to the project can start it. The job that runs the change has read access and no secret. A second job writes the status and the grade. It runs nothing of the change.
+
+Two more triggers under `on` save you from starting it by hand:
+
+- **`pull_request:` with `paths: [.github/donagent.toml]`** tries each change of the policy before it counts.
+- **`schedule:` with `- cron: "17 5 * * 1"`** runs the tests each Monday. If they stop working in the environment of the policy, for example because a new one needs the network, GitHub [notifies](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs) the person who last changed that line. Otherwise you hear of it from contributors, whose runs then stop before the agent starts.

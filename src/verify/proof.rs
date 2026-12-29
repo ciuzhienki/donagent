@@ -1,7 +1,7 @@
 //! Reads what GitHub signed or kept about a change, and tells how much that proves.
 use std::{cmp::Reverse, collections::HashSet, path::Path};
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 
 use super::{
     facts::{Attestation, Certificate, Job, Jobs, Project, Run, Statement, Verification},
@@ -24,7 +24,7 @@ pub struct Proof {
 
 /// Where the proofs are, and what they have to fit.
 pub struct Search<'a> {
-    /// The directory with `NAME.attested.json` from `gh attestation verify`, or `NAME.RUN.ARTIFACT.record.json` and `RUN.run.json`, with `RUN.jobs.json`, and with `NAME.paths`, the files that the change has
+    /// The directory with what scripts/proof saves, and with `NAME.paths`, the files that the change has: `NAME.attested.json` from `gh attestation verify`, or `NAME.refused` if that finds no good signature, or `NAME.RUN.ARTIFACT.record.json` and `RUN.run.json`, each with `RUN.jobs.json`
     pub proofs: &'a Path,
     pub policy: &'a Policy,
     pub project: &'a Project,
@@ -54,8 +54,20 @@ fn hosted(proofs: &Path, run: u64) -> Result<()> {
         (None, None) => job.conclusion.as_deref() != Some("success"),
     };
     ensure!(
-        jobs.jobs.iter().all(known),
+        jobs.jobs.iter().any(|job| job.runner_group_id == Some(0)) && jobs.jobs.iter().all(known),
         "a job of the run used a machine that GitHub does not control"
+    );
+    Ok(())
+}
+
+/// Checks that the records of this commit of the workflow count.
+fn approved(policy: &Policy, commit: &str) -> Result<()> {
+    if let Some(reason) = policy.withdrawn.get(commit) {
+        bail!("the workflow commit {commit:.10} was withdrawn: {reason}");
+    }
+    ensure!(
+        policy.workflows.is_empty() || policy.workflows.iter().any(|good| good == commit),
+        "the workflow commit {commit} is not approved here"
     );
     Ok(())
 }
@@ -82,15 +94,16 @@ fn signed(proofs: &Path, attestation: &Attestation, policy: &Policy) -> Result<E
     } else {
         Evidence::Attested
     };
-    ensure!(
-        policy.workflows.is_empty() || policy.workflows.contains(build_signer_digest),
-        "the workflow commit {build_signer_digest} is not approved here"
-    );
+    approved(policy, build_signer_digest)?;
     ensure!(
         runner_environment == "github-hosted",
         "the run used a machine that GitHub does not control"
     );
     let run = &predicate.run;
+    ensure!(
+        run.workflow == *build_signer_digest,
+        "the record names a different workflow commit than the signature"
+    );
     let end = format!("/actions/runs/{}/attempts/{}", run.run_id, run.attempt);
     ensure!(
         *source_repository_identifier == run.repository_id.to_string()
@@ -118,10 +131,10 @@ fn kept(run: &Run, record: &Record, project: &Project, policy: &Policy) -> Resul
         .iter()
         .find(|used| used.path.split('@').next() == Some(WORKFLOW))
         .context("the run did not use the workflow for contributions")?;
+    approved(policy, &used.sha)?;
     ensure!(
-        policy.workflows.is_empty() || policy.workflows.contains(&used.sha),
-        "the workflow commit {} is not approved here",
-        used.sha
+        record.run.workflow == used.sha,
+        "the record names a different workflow commit than the run"
     );
     ensure!(
         run.id == record.run.run_id && run.actor.id == record.run.actor_id,
@@ -132,8 +145,19 @@ fn kept(run: &Run, record: &Record, project: &Project, policy: &Policy) -> Resul
 
 impl Search<'_> {
     fn attested(&self, path: &Path) -> Result<Vec<Result<Proof>>> {
-        let attestations: Vec<Attestation> = read(path)?;
-        let check = |attestation: Attestation| {
+        // A record in another format cannot speak for the change, or prevent a second one from doing so.
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Candidate {
+            Known(Box<Attestation>),
+            Other(serde::de::IgnoredAny),
+        }
+        let attestations: Vec<Candidate> = read(path)?;
+        ensure!(!attestations.is_empty(), "the list of signatures is empty");
+        let check = |candidate| {
+            let Candidate::Known(attestation) = candidate else {
+                bail!("the signature has no readable record of a single agent or job");
+            };
             let evidence = signed(self.proofs, &attestation, self.policy)?;
             let Verification {
                 signature,
@@ -174,6 +198,10 @@ impl Search<'_> {
             }
             if kind == "attested.json" {
                 proofs.extend(self.attested(&path)?);
+            } else if kind == "refused" {
+                proofs.push(Err(anyhow!(
+                    "GitHub has a signature for this change, but not from the workflow of Donagent on a machine of GitHub"
+                )));
             } else if let Some((run, _)) = kind
                 .strip_suffix(".record.json")
                 .and_then(|kind| kind.split_once('.'))
@@ -196,8 +224,15 @@ impl Search<'_> {
         let mut reasons = Vec::new();
         for proof in self.all(name).unwrap_or_else(|error| vec![Err(error)]) {
             match proof {
-                Ok(proof) if known(&proof) => good.push(proof),
-                Ok(_) => reasons.push("the record is for another change".to_owned()),
+                Ok(proof) if !known(&proof) => {
+                    reasons.push("the record is for another change".to_owned())
+                }
+                Ok(proof) if proof.record.in_cloud() && proof.evidence != Evidence::Attested => {
+                    reasons.push(
+                        "a TDX answer needs a GitHub signature from an approved workflow".into(),
+                    );
+                }
+                Ok(proof) => good.push(proof),
                 Err(error) => reasons.push(format!("{error:#}")),
             }
         }

@@ -9,6 +9,9 @@ use std::{
 
 use serde_json::{Value, json};
 
+#[path = "scripts/again.rs"]
+mod again;
+
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/rehearsal");
 
 fn donagent(home: &Path, arguments: &[&str]) -> Output {
@@ -137,7 +140,7 @@ fn a_change_goes_from_the_issue_to_the_graded_pull_request() {
     );
 
     let ledger = json!({
-        "provider": "openai", "host": "api.openai.com", "simulated": false, "limits": {"tokens": 250_000, "requests": 300},
+        "provider": "openai", "host": "api.openai.com", "sent_effort":"high", "simulated": false, "limits": {"tokens": 250_000, "requests": 300},
         "tokens": 1500, "requests": 1, "refused": 0, "failed": 0, "unmetered": 0,
         "models": [{"requested": "gpt-5.5-codex", "served": "gpt-5.5-codex", "requests": 1, "input": 1000, "cached": 0, "output": 500, "reasoning": 0}],
     });
@@ -205,6 +208,8 @@ fn a_change_goes_from_the_issue_to_the_graded_pull_request() {
             "pull.json",
             "--proofs",
             ".",
+            "--withdrawn",
+            "/dev/null",
             "--output",
             ".",
         ],
@@ -275,10 +280,12 @@ fn text_and_boards_are_checked_from_files() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).starts_with("donagent: please use a title"));
     let page = json!({"data": {"repository": {
-        "nameWithOwner": "example/sample", "defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": []},
+        "nameWithOwner": "example/sample", "visibility": "PUBLIC", "defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": []},
     }}});
     std::fs::write(home.join("pulls.json"), json!([page]).to_string()).unwrap();
     let board = works(home, &["board", "--policy", &policy, "pulls.json"]);
+    let (first, _) = board.split_once("## Contributors").unwrap();
+    assert!(first.contains("bash join --dry-run") && first.contains("Job `solve`"));
     assert!(board.contains("No recorded work yet") && board.contains("example/sample/issues"));
 }
 
@@ -298,6 +305,9 @@ fn blocked_people_are_shut_out() {
 case "$*" in
 *--method*) echo "$*" >>calls.txt ;;
 *pulls/12/comments*) cat findings.json ;;
+*collaborators/*/permission*) echo '{"permission":"read","user":{"id":7}}' ;;
+*donagent-moderation.json*) echo '{}' ;;
+*labels=donagent-quality*) echo '[]' ;;
 *labels=donagent-blocked*) cat marked.json ;;
 *'--state all --label'*) echo '[]' ;;
 'pr list'*'--state open'*) echo '[{"number":15,"isCrossRepository":false,"headRefName":"donagent/7/issue-1-2"},{"number":16,"isCrossRepository":true,"headRefName":"donagent/7/issue-1-2"}]' ;;
@@ -403,4 +413,9 @@ esac
             "{event}: {calls}"
         );
     }
+}
+
+#[test]
+fn a_project_with_the_other_hash_gets_the_same() {
+    again::with_sha_256(&["a_change_goes"]);
 }

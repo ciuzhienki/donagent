@@ -1,19 +1,22 @@
-//! Finds the work for a run: an issue that a maintainer offered to agents, or a pull request of the contributor that still needs an answer.
+//! Finds the work for a run: an eligible issue, or a pull request of the contributor that still needs an answer.
 use std::path::PathBuf;
 
-use anyhow::{Context as _, Result, anyhow, bail, ensure};
+use anyhow::{Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 
+use super::Way;
 use crate::{change::sha256, policy::Policy, text};
 
 mod claims;
 mod feedback;
+mod offer;
 mod submit;
 
-use feedback::{Comment, Review, Thread};
+use feedback::{Author, Comment, Review, Thread};
 
-/// The most characters that an agent reads about a pull request.
+/// The most characters that an agent reads about a pull request, and about an issue that nobody wrote for it. Each request sends them again.
 const LONGEST: usize = 20_000;
+const LONGEST_ISSUE: usize = 8000;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -69,9 +72,11 @@ pub struct Contributor {
     /// The project has no rules for agents, so the policy is that of the contributor
     #[arg(long)]
     pub guest: bool,
-    /// The project opens the pull request itself, so the contributor pushes nothing
+    #[arg(long, default_value = "push")]
+    pub way: Way,
+    /// Only collaborators may open pull requests in the project, and the contributor does not seem to be one
     #[arg(long)]
-    pub submit: bool,
+    pub closed: bool,
 }
 
 /// Work that fits, with all that a plan needs to know about it.
@@ -85,6 +90,9 @@ pub struct Work {
     pub head: Option<(String, String)>,
     /// Whether it has the label for simple work.
     pub simple: bool,
+    pub way: Way,
+    /// The open pull requests of others that say they close the issue.
+    pub rivals: Vec<u64>,
 }
 
 impl Work {
@@ -120,6 +128,7 @@ pub struct Issue {
     #[serde(rename = "closedByPullRequestsReferences")]
     solutions: Nodes<Solution>,
     timeline_items: Nodes<Event>,
+    comments: Nodes<Comment>,
 }
 
 #[derive(Deserialize)]
@@ -204,44 +213,13 @@ fn maintains(association: &str) -> bool {
     matches!(association, "OWNER" | "MEMBER" | "COLLABORATOR")
 }
 
-/// Checks that a maintainer offered the issue to agents, and that it still says what the maintainer read.
-fn offered(issue: &Issue, label: &str) -> Result<()> {
-    ensure!(
-        issue.labels.nodes.iter().any(|known| known.name == label),
-        "the issue has no label `{label}`, with which a maintainer offers it to agents"
-    );
-    let events = &issue.timeline_items.nodes;
-    let named = |event: &&Event| {
-        event
-            .label
-            .as_ref()
-            .is_some_and(|known| known.name == label)
-    };
-    let offer = events.iter().rev().find(named);
-    let offer = offer.context("GitHub does not say who added the label")?;
-    ensure!(
-        offer
-            .actor
-            .as_ref()
-            .is_some_and(|actor| actor.kind == "User"),
-        "a program added the label, but a person has to read the issue"
-    );
-    // A template can add labels for anyone who opens an issue.
-    let login = |actor: &Option<Actor>| actor.as_ref().map(|actor| actor.login.clone());
-    ensure!(
-        login(&offer.actor) != login(&issue.author) || maintains(&issue.author_association),
-        "only a maintainer can offer an issue"
-    );
-    let renamed = events.iter().filter(|event| event.label.is_none());
-    let changed = renamed
-        .map(|event| &event.created_at)
-        .chain(&issue.last_edited_at)
-        .any(|time| *time >= offer.created_at);
-    ensure!(
-        !changed,
-        "the issue changed after a maintainer offered it, so the label must be removed and added again"
-    );
-    Ok(())
+/// Cuts a text that is too long for an agent.
+fn short(mut text: String, longest: usize) -> String {
+    if let Some((end, _)) = text.char_indices().nth(longest) {
+        text.truncate(end);
+        text.push_str("\n\nThe rest is too long for this run.");
+    }
+    text
 }
 
 impl Item {
@@ -298,9 +276,12 @@ impl Contributor {
         Ok(())
     }
 
-    /// Says why no run may start on another issue, if the reviewers have enough to read from this contributor.
+    /// Says why no run may start on another issue: nobody could open a pull request for it, or the reviewers have enough to read from this contributor.
     fn full(&self, policy: &Policy) -> Option<String> {
-        let most = policy.limits.pulls?;
+        if self.closed && self.way != Way::Submit && !self.rehearse {
+            return Some("the project lets only its collaborators open pull requests, so if you are one, start the run in the project itself".into());
+        }
+        let most = policy.limits.pulls;
         (self.waiting >= most && !self.rehearse).then(|| {
             format!(
                 "you have {} open pull requests from agents here, and new issues wait while there are {most} or more, so go on with one of those or wait for a review",
@@ -310,15 +291,32 @@ impl Contributor {
     }
 
     /// Checks an issue. Someone else may have a pull request for it, which only keeps those from it who neither named nor claimed it.
-    fn issue(&self, issue: &Issue, label: &str, claimed: bool) -> Result<Work> {
+    fn issue(&self, issue: &Issue, policy: &Policy, claimed: bool) -> Result<Work> {
         ensure!(issue.state == "OPEN", "the issue is not open");
         let wrote = issue.author.as_ref().is_some_and(|actor| self.is(actor));
-        // Where nobody offers issues to agents, people can still send theirs to work on what they wrote.
-        if !(self.guest && wrote) {
-            offered(issue, label)?;
+        let mut rivals = Vec::new();
+        if !self.guest {
+            ensure!(
+                policy.board != Some(issue.number),
+                "this issue is the contribution board"
+            );
+            if policy.require_label {
+                offer::offered(issue, &policy.label)?;
+            } else {
+                let labels = &issue.labels.nodes;
+                ensure!(
+                    !policy
+                        .jobs
+                        .values()
+                        .any(|job| labels.iter().any(|label| label.name == job.label)),
+                    "this issue is for a compute job"
+                );
+            }
+            let problems = text::problems(&issue.title, &issue.body, false);
+            ensure!(problems.is_empty(), "in the issue, {}", problems.join("; "));
+        } else if !wrote {
+            offer::wanted(issue, &policy.label)?;
         }
-        let problems = text::problems(&issue.title, &issue.body, false);
-        ensure!(problems.is_empty(), "in the issue, {}", problems.join("; "));
         if !self.rehearse {
             let assignees = &issue.assignees.nodes;
             let assigned = assignees.iter().any(|actor| self.is(actor));
@@ -328,7 +326,7 @@ impl Contributor {
             );
             ensure!(
                 !self.guest || wrote || assigned || !self.wanted.is_empty(),
-                "the project has no rules for agents, so only its number can pick this issue"
+                "nobody named this issue"
             );
             let open = issue.solutions.nodes.iter();
             for pull in open.filter(|pull| pull.state == "OPEN") {
@@ -347,43 +345,42 @@ impl Contributor {
                     "pull request {} is open for it",
                     pull.number
                 );
+                rivals.push(pull.number);
             }
             self.first(&format!("issue-{}", issue.number), |_| false)?;
         }
+        // Nobody writes the issues of such a project for agents, or adds to them what came up later.
+        let readable = |text: &str| text::redact(&text::clean(text));
+        let (title, text) = if self.guest {
+            let said = issue.said(self.actor_id);
+            let text = short(readable(&issue.body), LONGEST_ISSUE);
+            (readable(&issue.title), text + &readable(&said))
+        } else {
+            (issue.title.clone(), issue.body.clone())
+        };
         Ok(Work {
             kind: Kind::Issue,
             number: issue.number,
-            title: issue.title.clone(),
-            text: issue.body.clone(),
+            title,
+            text,
             head: None,
             simple: false,
+            way: self.way,
+            rivals,
         })
     }
 
-    /// Checks that the change of a run can go to a pull request.
-    fn goes_on(&self, pull: &Pull) -> Result<()> {
-        ensure!(pull.state == "OPEN", "the pull request is not open");
-        let place = pull.head_repository.as_ref().map(|place| place.database_id);
-        ensure!(
-            place == Some(self.own_id),
-            "its branch is not in the repository that gets the change, so enter that repository as the project"
-        );
-        let (author, crossing) = (pull.author.as_ref(), pull.is_cross_repository);
-        ensure!(
-            self.rehearse || self.owns(author, &pull.head_ref_name, crossing),
-            "only its author can let an agent go on with a pull request"
-        );
-        // Anyone can open a pull request from any branch of the project, such as its main one, and Submit must never push there.
-        ensure!(
-            !self.submit || self.submitted(author, &pull.head_ref_name, crossing),
-            "the project did not open this pull request for you, so its workflow cannot add to it"
-        );
-        Ok(())
-    }
-
     fn pull(&self, pull: &Pull) -> Result<Work> {
-        self.goes_on(pull)?;
-        let remarks = pull.remarks();
+        let way = self.way_for(pull);
+        self.goes_on(pull, way)?;
+        let opened = pull.author.as_ref();
+        let author = if self.owns(opened, &pull.head_ref_name, pull.is_cross_repository) {
+            Some(self.actor_id)
+        } else {
+            // A rehearsal goes on with the work of anyone.
+            opened.and_then(|author| author.database_id)
+        };
+        let remarks = pull.remarks(Author(author));
         if !self.rehearse {
             ensure!(
                 remarks
@@ -399,22 +396,20 @@ impl Contributor {
         let body: String = text::clean(&pull.body).chars().take(4000).collect();
         let remarks: Vec<_> = remarks.into_iter().map(|remark| remark.text).collect();
         // The commit tells this task from the same feedback on later files.
-        let mut text = format!(
+        let text = format!(
             "{body}\n\n# Feedback at commit {}\n\n{}",
             pull.head_ref_oid,
             remarks.join("\n")
         );
-        if let Some((end, _)) = text.char_indices().nth(LONGEST) {
-            text.truncate(end);
-            text.push_str("\n\nThe rest is too long for this run.");
-        }
         Ok(Work {
             kind: Kind::Pull,
             number: pull.number,
             title: text::clean(&pull.title),
-            text,
+            text: short(text, LONGEST),
             head: Some((pull.head_ref_oid.clone(), pull.head_ref_name.clone())),
             simple: false,
+            way,
+            rivals: Vec::new(),
         })
     }
 
@@ -446,7 +441,7 @@ impl Contributor {
                     Some(reason) => Err(anyhow!("{reason}")),
                     None => self
                         .claimed(issue, policy)
-                        .and_then(|claimed| self.issue(issue, &policy.label, claimed)),
+                        .and_then(|claimed| self.issue(issue, policy, claimed)),
                 },
                 Some(Item::PullRequest(pull)) => self.pull(pull),
                 None => Err(anyhow!("GitHub shows no such issue or pull request")),
@@ -480,8 +475,13 @@ impl Contributor {
                 full.filter(|_| self.wanted.is_empty())
                     .map(|reason| format!("\n- issues: {reason}")),
             );
+        let advice = if self.guest && self.wanted.is_empty() {
+            ", and in a project without rules for agents, you have to name the issues of others"
+        } else {
+            ""
+        };
         bail!(
-            "no work is ready for a run{}",
+            "no work is ready for a run{advice}{}",
             reasons.collect::<Vec<_>>().concat()
         )
     }

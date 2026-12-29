@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: scripts/submit/open DIRECTORY
-# Makes a commit of DIRECTORY/change.patch in GITHUB_REPOSITORY, on a new branch with a pull request for an issue, or on the branch of the pull request that the run went on with. It prints number=NUMBER of the pull request. DIRECTORY/submission.json and body.md have what check found. This is the only script that writes to the code of the project, so it runs no program but those of the machine, and it never puts the files of the change on the disk.
+# Makes a commit of DIRECTORY/change.patch in GITHUB_REPOSITORY, on a new branch with a pull request for an issue, or on the branch of the pull request that the run went on with. It prints number=NUMBER of the pull request, and answered=true once the contributor knows how it went. DIRECTORY/submission.json and body.md have what check found. This is the only script that writes to the code of the project, so it runs no program but those of the machine, and it never puts the files of the change on the disk.
 set -euo pipefail
 
 [[ $# == 1 ]] || {
@@ -15,11 +15,14 @@ kind=$(submission kind) number=$(submission number) base=$(submission base) bran
 answer() {
   printf '@%s, %s\n' "$login" "$1" >"$directory/comment.md"
   gh api --method POST "repos/$project/issues/$number/comments" -F "body=@$directory/comment.md" --silent
+  echo answered=true
 }
 
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_DIR=$directory/project.git
 remote() { git -c credential.helper= -c credential.helper='!gh auth git-credential' "$@"; }
-git init --quiet --bare "$GIT_DIR"
+# A project on GitHub can use either hash, and so can Git by default.
+formats=([40]=sha1 [64]=sha256)
+git init --quiet --bare --object-format="${formats[${#base}]}" "$GIT_DIR"
 remote fetch --quiet --depth 1 --no-tags "$GITHUB_SERVER_URL/$project.git" "$base"
 git read-tree "$base"
 git apply --cached "$directory/change.patch"
@@ -56,7 +59,7 @@ problem=$(gh api --paginate "repos/$project/pulls?state=open&per_page=100" |
         or (.user.login == "github-actions[bot]" and .head.repo.id == .base.repo.id and (.head.ref | startswith("donagent/\($actor)/issue-"))))] as $own
     | [$own[] | select($asked.single and (.head.ref | contains("/issue-\($asked.number)-"))) | .number] as $same
     | if ($same | length) > 0 then "your pull request #\($same[0]) is open for this issue, so go on with that one"
-      elif $asked.pulls and ($own | length) >= $asked.pulls then "you have \($own | length) other open pull requests from agents here, and the limit is \($asked.pulls)"
+      elif ($own | length) >= $asked.pulls then "you have \($own | length) other open pull requests from agents here, and the limit is \($asked.pulls)"
       else empty end')
 if [[ $problem ]]; then
   gh api --method PATCH "repos/$project/pulls/$new" -f state=closed --silent
@@ -64,5 +67,26 @@ if [[ $problem ]]; then
   answer "this run cannot have a pull request now: $problem."
   exit 1
 fi
-answer "your run is now pull request #$new. A maintainer has to approve its checks. To answer a review, start a run with \`$new\` under \`work\`, and submit it there."
+next='This issue can take more answers.'
+if [[ $(submission single) == true ]]; then
+  next="To answer a review, enter \`$new\` under \`work\` in Actions and submit the result on the pull request."
+  if [[ $(event .repository.visibility) == public ]]; then
+    next="Review the new pull request in a fresh session. If the project allows model reviews, use your own quota with the current [\`join\`](https://github.com/ciuzhienki/donagent/blob/main/docs/duty.md).
+
+\`\`\`bash
+bash join --review https://github.com/$project/pull/$new
+\`\`\`
+
+To answer a review, give [\`join\`](https://github.com/ciuzhienki/donagent/blob/main/docs/contributors.md#go-on-with-a-pull-request) the link of the pull request.
+
+\`\`\`bash
+bash join --revise https://github.com/$project/pull/$new
+\`\`\`
+
+Or use \`$new\` under \`work\` in Actions. After review, submit the new result on the pull request."
+  fi
+fi
+answer "your run is now pull request #$new. A maintainer has to approve its checks.
+
+$next"
 echo "number=$new"

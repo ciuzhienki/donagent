@@ -7,23 +7,35 @@ set -euo pipefail
   sed -n 's/^# usage: /usage: /p' "$0" >&2
   exit 2
 }
-directory=$1 project=$GITHUB_REPOSITORY
+directory=$1 project=${PROJECT:-$GITHUB_REPOSITORY}
 stop() {
   echo "donagent: $*" >&2
   exit 1
 }
 [[ $TASK =~ ^(review|split)$ ]] || stop 'choose review or split'
 [[ $NUMBER =~ ^[1-9][0-9]{0,9}$ ]] || stop 'name the issue or the pull request by its number'
+if [[ $project != "$GITHUB_REPOSITORY" ]]; then
+  [[ $TASK == review && $REHEARSE == false && $project =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || stop 'Only reviews of public projects are available here.'
+  [[ $(jq -r '.repository | select(.visibility == "public" and .fork == false) | .owner.id' "$GITHUB_EVENT_PATH") == "$GITHUB_ACTOR_ID" ]] ||
+    stop 'Start a review from your own public repository for runs.'
+  [[ $(gh api "repos/$project" --jq 'select(.visibility == "public" and .archived == false) | .full_name') == "$project" ]] ||
+    stop 'Choose a public project by its current name.'
+  [[ $(GITHUB_REPOSITORY="$project" "$(dirname "$0")/../blocked" "$GITHUB_ACTOR" "$GITHUB_ACTOR_ID") == false ]] ||
+    stop 'This project is not taking reviews from this account.'
+fi
 gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml" >"$directory/donagent.toml"
 read -r id branch < <(gh api "repos/$project" --jq '"\(.id) \(.default_branch)"')
 
 if [[ $TASK == review ]]; then
   gh api "repos/$project/pulls/$NUMBER" >"$directory/item.json"
   [[ $(jq -r '"\(.state) \(.base.ref)"' "$directory/item.json") == "open $branch" ]] || stop "$NUMBER is no open pull request for the branch $branch"
-  # The files are those of the project, since the setup runs with network access.
+  # Give the reviewer the base and the patch separately.
   base=$(gh api "repos/$project/compare/$(jq -r .base.sha "$directory/item.json")...$(jq -r .head.sha "$directory/item.json")" --jq .merge_base_commit.sha)
   [[ $(gh api "repos/$project/compare/$base...$branch" --jq .merge_base_commit.sha) == "$base" ]] || stop "the pull request does not start from the branch $branch"
   gh api --header 'Accept: application/vnd.github.diff' "repos/$project/pulls/$NUMBER" >"$directory/change.patch"
+  head=$(jq -er .head.sha "$directory/item.json")
+  [[ $(gh api "repos/$project/pulls/$NUMBER" --jq 'select(.state == "open") | .head.sha') == "$head" ]] ||
+    stop 'The pull request changed. Start a new review.'
   (($(wc --bytes <"$directory/change.patch") <= 1000000)) || stop 'the change is too large for a first review'
 else
   gh api "repos/$project/issues/$NUMBER" >"$directory/item.json"
@@ -35,3 +47,13 @@ options=()
 [[ $REHEARSE != true ]] || options+=(--rehearse)
 "$directory/bin/donagent" advise --policy "$directory/donagent.toml" --task "$TASK" --repository "$project" --repository-id "$id" \
   --item "$directory/item.json" --base "$base" --agent "$AGENT" --model "$MODEL" --effort "$EFFORT" --output "$directory/plan.json" "${options[@]}"
+
+if [[ $project != "$GITHUB_REPOSITORY" ]]; then
+  jq -e '.limits.tokens <= 200000 and .policy.limits.minutes <= 30' "$directory/plan.json" >/dev/null ||
+    stop 'A personal review allows at most 200000 tokens and 30 minutes.'
+  jq '.comment = false' "$directory/plan.json" >"$directory/personal.json"
+  mv "$directory/personal.json" "$directory/plan.json"
+fi
+if [[ $TASK == review && ${GITHUB_STEP_SUMMARY:-} ]]; then
+  printf 'Review of %s#%s at %s in a fresh session.\n\n' "$project" "$NUMBER" "$head" >>"$GITHUB_STEP_SUMMARY"
+fi

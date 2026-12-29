@@ -9,6 +9,7 @@ query ($owner: String!, $name: String!, $number: Int!) {
       headRefOid
       author { __typename login ... on User { databaseId } ... on Bot { databaseId } }
       headRefName
+      baseRefName
       isCrossRepository
       headRepository { databaseId nameWithOwner }
       labels(first: 100) { nodes { name } }

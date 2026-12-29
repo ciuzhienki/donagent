@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 
-use crate::{paths::denied, policy::Policy};
+use crate::{paths::denied, policy::Policy, text};
+
+pub mod tee;
 
 /// A job that a maintainer offers, as the policy describes it.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -17,6 +19,8 @@ pub struct Job {
     /// Computes the answer on a machine of GitHub without network access. Without it, only other machines can.
     #[serde(default)]
     pub run: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tee: Option<tee::Policy>,
     /// Machines of the policy whose answers count too.
     #[serde(default)]
     pub machines: Vec<String>,
@@ -44,6 +48,7 @@ pub struct Registered {
 
 /// The machine whose key signed an answer.
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Signer {
     pub name: String,
     pub key: String,
@@ -55,6 +60,8 @@ pub struct Signer {
 pub enum Machine {
     /// The run itself computed it, so GitHub vouches for the way and the time too.
     Github,
+    /// A measured worker computed it, and GitHub checked its hardware evidence.
+    Tdx,
     /// Someone brought it. Only the check says anything about it.
     Elsewhere,
 }
@@ -63,6 +70,7 @@ impl Machine {
     pub fn name(self) -> &'static str {
         match self {
             Self::Github => "a machine of GitHub",
+            Self::Tdx => "a measured TDX worker",
             Self::Elsewhere => "a machine of the contributor",
         }
     }
@@ -74,6 +82,8 @@ pub struct Planned {
     pub job: String,
     pub machine: Machine,
     pub run: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<tee::Platform>,
     pub paths: Vec<String>,
     /// The keys of the machines that this person may bring an answer from, by name.
     pub signers: BTreeMap<String, String>,
@@ -86,12 +96,76 @@ pub struct Planned {
 }
 
 /// What a run used for a job.
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Spent {
-    pub seconds: Option<u64>,
+    /// Only GitHub can vouch for the time.
+    seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tee: Option<Box<tee::Verified>>,
     /// The machine whose signature the run checked.
-    #[serde(default)]
-    pub signer: Option<Signer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signer: Option<Signer>,
+}
+
+/// What the run found out about the machine in the plan.
+pub enum Source<'a> {
+    Github(Option<u64>),
+    Tdx(&'a tee::Verified),
+    Known(&'a Signer),
+    Other,
+}
+
+impl Source<'_> {
+    /// Apply the same rules before signing an answer and when judging it under a later policy.
+    pub fn allowed<'a>(&self, policy: &'a Policy, actor: u64, name: &str) -> Result<&'a Job> {
+        let job = policy
+            .jobs
+            .get(name)
+            .with_context(|| format!("this repository has no job {name}"))?;
+        match self {
+            Self::Github(_) => ensure!(
+                job.on_github(),
+                "the job {name} takes no answers from machines of GitHub"
+            ),
+            Self::Tdx(_) => ensure!(job.tee.is_some(), "the job {name} takes no TDX answers"),
+            Self::Known(signer) => ensure!(
+                job.signers(policy, actor)
+                    .any(|(machine, key)| machine == signer.name && key == signer.key),
+                "the job {name} takes no answers from the machine {}",
+                signer.name
+            ),
+            Self::Other => ensure!(
+                job.elsewhere,
+                "the job {name} takes no answers from unknown machines"
+            ),
+        }
+        Ok(job)
+    }
+}
+
+impl Spent {
+    pub fn source(&self, machine: Machine) -> Result<Source<'_>> {
+        ensure!(
+            machine == Machine::Github || self.seconds.is_none(),
+            "the record counts time on a machine outside GitHub"
+        );
+        match (machine, self.tee.as_deref(), &self.signer) {
+            (Machine::Tdx, Some(proof), None) => Ok(Source::Tdx(proof)),
+            (Machine::Tdx, Some(_), Some(_)) => {
+                anyhow::bail!("a TDX answer cannot name a known machine")
+            }
+            (Machine::Tdx, None, _) | (_, Some(_), _) => {
+                anyhow::bail!("the machine and TDX evidence disagree")
+            }
+            (Machine::Github, None, None) => Ok(Source::Github(self.seconds)),
+            (Machine::Elsewhere, None, Some(signer)) => Ok(Source::Known(signer)),
+            (Machine::Elsewhere, None, None) => Ok(Source::Other),
+            (Machine::Github, None, Some(_)) => {
+                anyhow::bail!("the record names both GitHub and another machine")
+            }
+        }
+    }
 }
 
 /// Whether one of the paths is this file or holds it.
@@ -126,6 +200,23 @@ impl Registered {
 }
 
 impl Job {
+    /// Whether a machine of GitHub can answer this job.
+    pub fn on_github(&self) -> bool {
+        !self.run.trim().is_empty()
+    }
+
+    /// The same names and keys decide which signatures to try and which still count on a pull request.
+    pub fn signers<'a>(
+        &'a self,
+        policy: &'a Policy,
+        actor: u64,
+    ) -> impl Iterator<Item = (&'a str, &'a str)> {
+        self.machines.iter().filter_map(move |name| {
+            let machine = policy.machines.get(name)?;
+            (machine.id == actor).then_some((name.as_str(), machine.key.as_str()))
+        })
+    }
+
     pub fn validate(&self, name: &str, policy: &Policy) -> Result<()> {
         named(name)?;
         let label = self.label.trim();
@@ -135,21 +226,36 @@ impl Job {
             "the job {name} needs a label of its own"
         );
         ensure!(
-            !self.check.trim().is_empty(),
+            !self.check.trim().is_empty() && !self.check.contains('\0'),
             "the job {name} needs a `check`"
         );
         ensure!(
-            self.elsewhere || !self.machines.is_empty() || !self.run.trim().is_empty(),
-            "the job {name} needs a `run`, `machines`, or `elsewhere = true` for answers from any machine"
+            !self.run.contains('\0'),
+            "the job {name} has a NUL in `run`"
         );
-        let unknown = |machine: &&String| !policy.machines.contains_key(*machine);
         ensure!(
-            !self.machines.iter().any(|machine| unknown(&machine)),
+            self.elsewhere || !self.machines.is_empty() || self.on_github() || self.tee.is_some(),
+            "the job {name} needs `run`, `tee`, `machines`, or `elsewhere = true`"
+        );
+        ensure!(
+            self.machines
+                .iter()
+                .all(|name| policy.machines.contains_key(name)),
             "the job {name} names a machine that `machines` of the policy does not have"
         );
+        if let Some(tee) = &self.tee {
+            tee.validate(self)?;
+        }
         let normal = |path: &str| {
-            let mut parts = path.trim_end_matches('/').split('/');
-            !path.starts_with('-') && parts.all(|part| !matches!(part, "" | "." | ".."))
+            let mut parts = path.strip_suffix('/').unwrap_or(path).split('/');
+            !path.starts_with('-')
+                && !path.contains(char::is_control)
+                && text::visible(path)
+                && parts.all(|part| {
+                    !part.is_empty()
+                        && !part.ends_with(['.', ' '])
+                        && !part.eq_ignore_ascii_case(".git")
+                })
         };
         ensure!(
             !self.paths.is_empty() && self.paths.iter().all(|path| normal(path)),
@@ -165,42 +271,75 @@ impl Job {
 }
 
 /// Turns the policy into the rules for one job: its label offers the work, its check replaces the tests, and no model matters.
-pub fn plan(policy: &mut Policy, name: &str, answer: Option<&str>, actor: u64) -> Result<Planned> {
+pub fn plan(
+    policy: &mut Policy,
+    name: &str,
+    answer: Option<&str>,
+    actor: u64,
+    platform: Option<tee::Platform>,
+) -> Result<Planned> {
     let job = policy
         .jobs
         .get(name)
-        .cloned()
         .with_context(|| format!("this repository has no job {name}"))?;
-    let known = job.machines.iter().filter_map(|machine| {
-        let known = policy.machines.get(machine)?;
-        (known.id == actor).then(|| (machine.clone(), known.key.clone()))
-    });
-    let signers: BTreeMap<_, _> = known.collect();
-    if let Some(branch) = answer {
+    let signers: BTreeMap<_, _> = job
+        .signers(policy, actor)
+        .map(|(name, key)| (name.to_owned(), key.to_owned()))
+        .collect();
+    let external = job.elsewhere || !signers.is_empty();
+    let (machine, run) = if let Some(platform) = platform {
         ensure!(
-            job.elsewhere || !signers.is_empty(),
+            answer.is_none(),
+            "choose either a TDX platform or an answer branch"
+        );
+        let tee = job
+            .tee
+            .as_ref()
+            .filter(|t| t.pins(platform).is_some())
+            .context("this job does not allow that TDX platform")?;
+        (Machine::Tdx, &tee.command)
+    } else if let Some(tee) = &job.tee {
+        let platforms = tee.providers();
+        anyhow::bail!(
+            "the job {name} requires an explicit TDX platform. Read the guide at https://github.com/ciuzhienki/donagent/blob/main/docs/tdx.md before choosing {platforms} under provider in Actions. A worker can cost money"
+        )
+    } else if !job.on_github() && !external {
+        anyhow::bail!("only owners of the machines listed for the job {name} can answer it")
+    } else if let Some(branch) = answer {
+        ensure!(
+            external,
             "the job {name} takes no answers from machines of yours, so leave the answer empty"
         );
         let plain = |c: char| c.is_ascii_alphanumeric() || "-._/".contains(c);
         ensure!(
-            branch.starts_with(|c: char| c.is_ascii_alphanumeric()) && branch.chars().all(plain),
-            "this is no name of a branch with an answer"
+            branch.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && branch.chars().all(plain)
+                && !branch.contains("..")
+                && !branch.ends_with('.')
+                && branch.split('/').all(|part| !part.is_empty()
+                    && !part.starts_with('.')
+                    && !part.ends_with(".lock")),
+            "enter the branch of your fork with the answer, as in results/one"
         );
+        (Machine::Elsewhere, &job.run)
     } else {
         ensure!(
-            !job.run.trim().is_empty(),
+            job.on_github(),
             "the job {name} only takes answers from other machines, so name the branch with yours"
         );
-    }
-    policy.label = job.label;
-    policy.environment.test = job.check;
+        (Machine::Github, &job.run)
+    };
+    policy.require_label = true;
+    policy.label.clone_from(&job.label);
+    policy.environment.test.clone_from(&job.check);
     policy.models.clear();
     policy.simple = None;
     Ok(Planned {
         job: name.to_owned(),
-        machine: answer.map_or(Machine::Github, |_| Machine::Elsewhere),
-        run: job.run,
-        paths: job.paths,
+        machine,
+        run: run.clone(),
+        platform,
+        paths: job.paths.clone(),
         signers,
         elsewhere: job.elsewhere,
         answer: answer.map(str::to_owned),
@@ -209,134 +348,4 @@ pub fn plan(policy: &mut Policy, name: &str, answer: Option<&str>, actor: u64) -
 }
 
 #[cfg(test)]
-pub mod tests {
-    use super::*;
-    use crate::policy::tests::policy;
-
-    /// A policy with the job `search` and the machine `lab` of person 3.
-    pub fn offering() -> Policy {
-        let mut policy = policy();
-        let lab = Registered {
-            owner: "someone".into(),
-            id: 3,
-            key: format!("ssh-ed25519 {}", "A".repeat(68)),
-            about: "aarch64".into(),
-        };
-        policy.machines.insert("lab".into(), lab);
-        let job = Job {
-            label: "compute".into(),
-            paths: vec!["answers/".into(), "best.txt".into()],
-            run: "sh search.sh".into(),
-            elsewhere: true,
-            machines: vec!["lab".into()],
-            check: "sh check.sh".into(),
-        };
-        policy.jobs.insert("search".into(), job);
-        policy
-    }
-
-    #[test]
-    fn a_path_holds_itself_and_what_is_below() {
-        let paths = ["answers/".to_owned(), "best.txt".to_owned()];
-        for (file, expected) in [
-            ("answers/1.txt", true),
-            ("answers/a/b", true),
-            ("best.txt", true),
-            ("best.txt.sh", false),
-            ("answers-2/1.txt", false),
-            ("src/answers/1.txt", false),
-            ("Best.txt", false),
-        ] {
-            assert_eq!(holds(&paths, file), expected, "{file}");
-        }
-    }
-
-    #[test]
-    fn mistakes_in_a_job_are_found() {
-        offering().jobs["search"]
-            .validate("search", &offering())
-            .unwrap();
-        type Case = (fn(&mut Job), &'static str);
-        let cases: [Case; 10] = [
-            (
-                |job| {
-                    job.run.clear();
-                    job.machines.clear();
-                    job.elsewhere = false;
-                },
-                "run",
-            ),
-            (|job| job.machines.push("other".into()), "names a machine"),
-            (|job| job.label = " ".into(), "label"),
-            (|job| job.label = "donagent".into(), "label"),
-            (|job| job.check = " ".into(), "check"),
-            (|job| job.paths.clear(), "paths"),
-            (|job| job.paths = vec!["../x".into()], "paths"),
-            (|job| job.paths = vec!["/etc".into()], "paths"),
-            (|job| job.paths = vec!["--x".into()], "paths"),
-            (|job| job.paths = vec!["scripts/x".into()], "deny"),
-        ];
-        for (change, part) in cases {
-            let policy = offering();
-            let mut job = policy.jobs["search"].clone();
-            change(&mut job);
-            let error = job.validate("search", &policy).unwrap_err().to_string();
-            assert!(error.contains(part), "{error}");
-        }
-        let policy = offering();
-        for name in ["", "-x", "A", "a b"] {
-            assert!(policy.jobs["search"].validate(name, &policy).is_err());
-        }
-    }
-
-    #[test]
-    fn a_machine_needs_a_plain_key() {
-        let lab = offering().machines["lab"].clone();
-        lab.validate("lab").unwrap();
-        assert!(lab.validate("Lab 1").is_err());
-        let long = "A".repeat(68);
-        for key in [
-            String::new(),
-            format!("ssh-rsa {long}"),
-            format!("ssh-ed25519 {long} someone@home"),
-            format!("ssh-ed25519 {}\nx", "A".repeat(66)),
-        ] {
-            let lab = Registered { key, ..lab.clone() };
-            assert!(lab.validate("lab").is_err(), "{}", lab.key);
-        }
-    }
-
-    #[test]
-    fn a_job_replaces_the_rules_for_agents() {
-        let mut policy = offering();
-        let made = plan(&mut policy, "search", None, 4).unwrap();
-        assert_eq!((made.machine, made.answer), (Machine::Github, None));
-        assert_eq!(policy.label, "compute");
-        assert_eq!(policy.environment.test, "sh check.sh");
-
-        let made = plan(&mut offering(), "search", Some("found/1"), 4).unwrap();
-        assert_eq!(made.machine, Machine::Elsewhere);
-        assert_eq!(made.answer.as_deref(), Some("found/1"));
-
-        for branch in ["", "--upload-pack=x", "a b", "a:b"] {
-            assert!(plan(&mut offering(), "search", Some(branch), 4).is_err());
-        }
-        assert!(plan(&mut offering(), "other", None, 4).is_err());
-        let mut policy = offering();
-        policy.jobs.get_mut("search").unwrap().elsewhere = false;
-        let error = plan(&mut policy, "search", Some("found"), 4).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("no answers from machines of yours")
-        );
-        // The owner of a machine that the job names may still bring its answers.
-        let made = plan(&mut policy.clone(), "search", Some("found"), 3).unwrap();
-        assert!(made.signers.contains_key("lab") && !made.elsewhere);
-        assert!(plan(&mut policy, "search", None, 4).is_ok());
-        let mut policy = offering();
-        policy.jobs.get_mut("search").unwrap().run.clear();
-        assert!(plan(&mut policy, "search", None, 4).is_err());
-        assert!(plan(&mut policy, "search", Some("found"), 4).is_ok());
-    }
-}
+pub mod tests;
