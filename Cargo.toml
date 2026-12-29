@@ -4,7 +4,7 @@ version.workspace = true
 edition = "2024"
 license = "MIT"
 readme = "README.md"
-description = "Donagent lets maintainers accept work from the agents of strangers, with proof of the model and its token use."
+description = "Donagent brings donated AI quota and machines to open source, with an Intel TDX pilot for confidential computing."
 
 [dependencies]
 anyhow = "1.0.105"

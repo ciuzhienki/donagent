@@ -365,8 +365,24 @@ pub fn run(options: &Options) -> Result<()> {
         json!({"state": state, "context": "donagent/evidence", "description": description});
     // An ordinary pull request that passes tells nobody anything, so it can go without a status.
     let news = agents || !good;
-    let status =
-        json!({"sha": pull.head_ref_oid, "claimed": claimed, "news": news, "status": status});
+    // Opening the pull request and proving its contents are separate facts.
+    let submitted = pull.submitted().is_some();
+    let attested = good
+        && known > 0
+        && known == total
+        && evidence == Evidence::Attested
+        && summary.passed
+        && known == pull.commits.total_count;
+    let eligible = good
+        && match policy.duty.merge {
+            crate::policy::Merge::Never => false,
+            crate::policy::Merge::Donagent => submitted && attested,
+            crate::policy::Merge::Always => attested || (!submitted && !agents),
+        };
+    let status = json!({
+        "sha": pull.head_ref_oid, "claimed": claimed, "news": news, "status": status,
+        "submitted": submitted, "attested": attested, "eligible": eligible
+    });
     // What a run did stays true under any later policy, so the board can still read it.
     let first = if known > 0 && origin.is_empty() {
         summary.to_string()
@@ -389,6 +405,12 @@ pub fn run(options: &Options) -> Result<()> {
             &against
         ),
     );
+    let route = if submitted {
+        "Donagent Submit"
+    } else {
+        "Direct pull request"
+    };
+    writeln!(text, "\n\n**Opened via** {route}.")?;
     if known > 0 {
         for ((run, attempt), (_, record)) in &runs {
             if let Means::Agent { usage, .. } = &record.means {

@@ -14,7 +14,28 @@ label=$(jq -r .label "$directory/policy.json") issue=$(jq -r '.board // empty' "
 # A run for another pull request may write an older board after this one, so each looks again after it wrote.
 for _ in {1..5}; do
   gh api graphql --paginate --slurp -F "query=@$(dirname "$0")/../queries/board.graphql" -f "owner=${project%/*}" -f "name=${project#*/}" -f "label=$label" >"$directory/pulls.json"
-  "$directory/bin/donagent" board --policy "$directory/donagent.toml" "$directory/pulls.json" >"$directory/board.md"
+  options=()
+  visibility=${DONAGENT_BOARD_VISIBILITY:-named}
+  if [[ $visibility == auto ]]; then
+    visibility=named
+    [[ -z $issue ]] || visibility=optional
+  fi
+  if [[ $visibility != named ]]; then
+    hidden=$directory/hidden.json
+    if [[ $visibility == anonymous ]]; then
+      echo '{"all":true,"hidden":[]}' >"$hidden"
+    elif [[ $visibility == optional && $issue ]]; then
+      gh api --paginate --slurp "repos/$project/issues/$issue/comments?per_page=100" |
+        jq -e '[.[][] | select(.user.type == "User" and (.body == "/donagent hide" or .body == "/donagent show"))]
+          | sort_by(.id) | group_by(.user.id)
+          | {all:false, hidden:map(last | select(.body == "/donagent hide") | .user.id)}' >"$hidden"
+    else
+      echo 'Choose named, anonymous, or optional with a board issue.' >&2
+      exit 1
+    fi
+    options=(--hidden "$hidden")
+  fi
+  "$directory/bin/donagent" board --policy "$directory/donagent.toml" "${options[@]}" "$directory/pulls.json" >"$directory/board.md"
   [[ $issue && $(gh api "repos/$project/issues/$issue" --jq .body) != "$(<"$directory/board.md")" ]] || break
   gh api --method PATCH "repos/$project/issues/$issue" -F "body=@$directory/board.md" --silent
 done

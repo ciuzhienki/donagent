@@ -135,3 +135,4 @@ if grep --quiet --line-regexp --fixed-strings '<!-- donagent runs [] -->' "$dire
 fi
 "$here/comment" "$number" "$directory/comment.md" "${new[@]}"
 cat "$directory/comment.md"
+"$here/duty/request" "$directory" "$number"

@@ -12,7 +12,9 @@ query ($owner: String!, $name: String!, $label: String!, $endCursor: String) {
         title
         url
         state
-        author { __typename login }
+        headRefName
+        isCrossRepository
+        author { __typename login ... on User { databaseId } }
         headRepository { nameWithOwner }
         comments(first: 50) {
           nodes { body author { __typename login } editor { __typename login } }

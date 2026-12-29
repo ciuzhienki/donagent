@@ -1,0 +1,94 @@
+# A personal review can publish an attestation. The job with the model key cannot sign it.
+name: Certify
+on:
+  workflow_call:
+    inputs:
+      project:
+        type: string
+        required: true
+      task:
+        type: string
+        required: true
+      number:
+        type: string
+        required: true
+      agent:
+        type: string
+        required: true
+      model:
+        type: string
+        required: true
+      effort:
+        type: string
+        required: true
+      provider:
+        type: string
+        required: true
+    secrets:
+      gemini:
+        required: false
+      anthropic:
+        required: false
+      claude-subscription:
+        required: false
+      openai:
+        required: false
+      openrouter:
+        required: false
+
+permissions: {}
+cache-mode: none
+
+jobs:
+  review:
+    if: inputs.task == 'review' && inputs.effort == 'high' && inputs.project && github.event_name == 'workflow_dispatch' && !github.event.repository.private
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: ./.github/workflows/advise.yml
+    with:
+      project: ${{ inputs.project }}
+      task: review
+      number: ${{ inputs.number }}
+      agent: ${{ inputs.agent }}
+      provider: ${{ inputs.provider }}
+      model: ${{ inputs.model }}
+      effort: high
+      certify: true
+    secrets:
+      gemini: ${{ secrets.gemini }}
+      anthropic: ${{ secrets.anthropic }}
+      claude-subscription: ${{ secrets.claude-subscription }}
+      openai: ${{ secrets.openai }}
+      openrouter: ${{ secrets.openrouter }}
+
+  sign:
+    needs: review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Bind the review to both revisions and the patch
+        env:
+          RECEIPT: ${{ needs.review.outputs.receipt }}
+        run: |
+          test -n "$RECEIPT"
+          printf '%s\n' "$RECEIPT" >record.json
+          jq -ceS '{repository, number, base, head, patch}' record.json >review.txt
+      - name: Sign the review
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: review.txt
+          predicate-type: https://github.com/ciuzhienki/donagent/review/v1
+          predicate-path: record.json
+      - name: Show how to share the result
+        run: |
+          if jq -e '.clean == true' record.json >/dev/null; then
+            printf 'Read the review. To share it and request a merge where allowed, comment on the pull request.\n\n    /donagent reviewed https://github.com/%s/actions/runs/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Review needs attention. No automatic merge.' >>"$GITHUB_STEP_SUMMARY"
+          fi

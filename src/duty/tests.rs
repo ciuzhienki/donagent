@@ -79,6 +79,13 @@ fn advice_waits_for_the_policy() {
         prompt.contains(&"b".repeat(40)) && !prompt.contains('{'),
         "{prompt}"
     );
+    policy.duty.review_models = vec!["claude-opus-5-6+".into()];
+    assert!(
+        plan(&policy, Task::Review, false)
+            .unwrap_err()
+            .contains("review_models")
+    );
+    policy.duty.review_models = vec!["gemini-4-neon+".into()];
     policy.duty.comment = true;
     assert_eq!(plan(&policy, Task::Review, false).unwrap()["comment"], true);
     assert_eq!(plan(&policy, Task::Split, true).unwrap()["comment"], false);

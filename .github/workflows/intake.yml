@@ -8,7 +8,7 @@ on:
   # arbitre ignore=dangerous-triggers
   pull_request_target:
     types: [opened, reopened, edited, synchronize, closed, labeled]
-  # Only for the reviews of Codex and for claims on issues: the jobs check who wrote the comment, and no code of a pull request runs.
+  # For Codex reviews, claims and board preferences, the jobs check who wrote the comment, and no code of a pull request runs.
   # arbitre ignore=dangerous-triggers
   issue_comment:
     types: [created, edited]
@@ -87,6 +87,30 @@ jobs:
         if: failure()
         run: tool/scripts/submit/failed
         env:
+          GH_TOKEN: ${{ github.token }}
+
+  privacy:
+    if: >-
+      (inputs.called || !github.event.repository.fork) && github.event_name == 'issue_comment' &&
+      github.event.action == 'created' && !github.event.issue.pull_request &&
+      (!vars.DONAGENT_BOARD_VISIBILITY || vars.DONAGENT_BOARD_VISIBILITY == 'optional') &&
+      (github.event.comment.body == '/donagent hide' || github.event.comment.body == '/donagent show')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - *source
+      - *programs
+      - name: Refresh the board
+        run: |
+          gh api --header 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/donagent.toml" >run/donagent.toml
+          [[ $(run/bin/donagent policy run/donagent.toml | jq .board) != "$NUMBER" ]] || tool/scripts/board run >/dev/null
+        env:
+          NUMBER: ${{ github.event.issue.number }}
+          DONAGENT_BOARD_VISIBILITY: optional
           GH_TOKEN: ${{ github.token }}
 
   # A merge queue asks for each required status again, on a commit of its own. Only projects that call this can have one.
@@ -179,4 +203,5 @@ jobs:
         if: always() && !github.event.issue && steps.block.outputs.blocked != 'true'
         run: tool/scripts/board run >>"$GITHUB_STEP_SUMMARY"
         env:
+          DONAGENT_BOARD_VISIBILITY: ${{ vars.DONAGENT_BOARD_VISIBILITY || 'auto' }}
           GH_TOKEN: ${{ github.token }}

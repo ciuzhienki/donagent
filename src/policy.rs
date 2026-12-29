@@ -143,12 +143,26 @@ impl Default for Limits {
     }
 }
 
+/// Which pull requests may merge after a signed review and the checks.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Merge {
+    #[default]
+    Never,
+    Donagent,
+    Always,
+}
+
 /// Each of these is off until a maintainer turns it on.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Duty {
     /// Whether a model may read a pull request and write a first review.
     pub review: bool,
+    pub request_review: bool,
+    pub merge: Merge,
+    /// The subset of allowed models for a review that can lead to a merge.
+    pub review_models: Vec<String>,
     /// If present, only these models may review. They must be outside the list for implementation.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub review_only: Vec<String>,
@@ -164,6 +178,9 @@ impl Default for Duty {
     fn default() -> Self {
         Self {
             review: false,
+            request_review: false,
+            merge: Merge::Never,
+            review_models: Vec::new(),
             review_only: Vec::new(),
             split: false,
             comment: false,
@@ -258,6 +275,26 @@ impl Policy {
         ensure!(
             self.duty.review_only.is_empty() || !self.models.is_empty(),
             "list implementation models before setting duty.review_only"
+        );
+        let models = &self.duty.review_models;
+        models::validate(models.iter().map(String::as_str).collect())?;
+        ensure!(
+            models
+                .iter()
+                .all(|name| !name.trim().is_empty() && !name.contains('*')),
+            "use explicit names or minimum versions for duty.review_models"
+        );
+        ensure!(
+            self.duty.merge == Merge::Never
+                || (self.duty.review
+                    && self.duty.request_review
+                    && !models.is_empty()
+                    && self.efforts.contains(&crate::gate::Effort::High)),
+            "automatic merging needs review, request_review, review_models and high effort"
+        );
+        ensure!(
+            !self.duty.request_review || self.duty.review,
+            "review requests need duty.review"
         );
         let digest = self.environment.image.split_once("@sha256:");
         ensure!(

@@ -46,7 +46,7 @@ The board counts all of them as answers, but adds up the time only for machines 
 
 ## Offer a Job
 
-Add a job like this one to `.github/donagent.toml`.
+Add a job like this one to `.github/donagent.toml`. With `run` and no answer branch, the default is a GitHub runner in the calling repository. Omit `machines` if you accept no registered devices. A job without `run` cannot fall back to GitHub.
 
 ```toml
 [jobs.fuzz]

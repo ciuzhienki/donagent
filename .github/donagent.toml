@@ -17,7 +17,11 @@ ordinary = true
 # The least evidence that the pull request of an agent needs: reported lets each one pass and only shows what is known, recorded asks for a run of the workflow in this repository, and attested for a signature of GitHub on an approved commit of the workflow.
 evidence = "attested"
 # The approved commits of the workflow, besides the one of Intake, which runs from the default branch here.
-workflows = ["a09b6dc4dada7e3e9c18e0fb73eb7795fc2628ec"]
+# Keep the previous version for records on existing pull requests.
+workflows = [
+  "c2ea6de63f803790ea06221936abd1e09ff44991",
+  "a09b6dc4dada7e3e9c18e0fb73eb7795fc2628ec",
+]
 
 # The APIs that may serve them, all if empty. This lists each one that Donagent knows, so remove what you do not want.
 providers = [
@@ -97,6 +101,10 @@ tests = ["tests.rs", "tests/"]
 # What the duty agent may do besides listing facts. A contributor requests each review, and it only shows in the summary of the run.
 [duty]
 review = true
+request_review = true
+review_models = ["claude-opus-5-6+", "gpt-6.3-astra+"]
+# Only Submit pull requests with complete evidence, an independent review, and green checks.
+merge = "donagent"
 
 [limits]
 files = 10

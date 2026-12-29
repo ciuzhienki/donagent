@@ -31,6 +31,10 @@ on:
         description: low, medium, or high
         type: string
         default: high
+      certify:
+        description: Check a personal review for a separate signing job
+        type: boolean
+        default: false
       rehearse:
         description: Use a stand-in for the provider, without a key
         type: boolean
@@ -47,6 +51,9 @@ on:
       openrouter:
         required: false
     outputs:
+      receipt:
+        description: Checked facts about a completed review
+        value: ${{ jobs.think.outputs.receipt }}
       comment:
         description: The advice, if the policy lets it become a comment
         value: ${{ jobs.think.outputs.comment }}
@@ -101,6 +108,7 @@ jobs:
       pull-requests: read
     outputs:
       comment: ${{ steps.advice.outputs.comment }}
+      receipt: ${{ steps.receipt.outputs.receipt }}
     steps:
       - *source
       - name: Check that this version is still safe
@@ -122,6 +130,7 @@ jobs:
           jq --raw-output '"base=\(.base)", "provider=\(.provider)", "comment=\(.comment)"' run/plan.json >>"$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
+          CERTIFY: ${{ inputs.certify }}
           PROJECT: ${{ inputs.project }}
           TASK: ${{ inputs.task }}
           NUMBER: ${{ inputs.number }}
@@ -165,3 +174,7 @@ jobs:
           if [[ $COMMENT == true ]]; then printf 'comment<<%s\n%s\n%s\n' "$mark" "$(<run/advice.md)" "$mark" >>"$GITHUB_OUTPUT"; fi
         env:
           COMMENT: ${{ steps.plan.outputs.comment }}
+      - name: Check the verdict for signing
+        id: receipt
+        if: inputs.certify && inputs.task == 'review' && !inputs.rehearse
+        run: tool/scripts/duty/receipt run >>"$GITHUB_OUTPUT"

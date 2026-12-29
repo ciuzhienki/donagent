@@ -1,0 +1,78 @@
+# A contributor shares a signed result. Only the last job can merge, and it only reads the trusted merge script.
+name: Merge reviewed work
+on:
+  # The event supplies a review link, never code. The verifier runs from the default branch.
+  # arbitre ignore=dangerous-triggers
+  issue_comment:
+    types: [created]
+
+permissions: {}
+cache-mode: none
+
+concurrency:
+  group: donagent-merge-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      !github.event.repository.fork && github.event.issue.pull_request &&
+      github.event.comment.user.type == 'User' &&
+      startsWith(github.event.comment.body, '/donagent reviewed https://github.com/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read
+      actions: read
+      attestations: read
+      pull-requests: read
+      statuses: read
+    outputs:
+      head: ${{ steps.review.outputs.head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: tool
+          persist-credentials: false
+      - name: Get the programs
+        run: tool/scripts/contribute/build run/bin
+      - name: Check the current policy and every commit again
+        run: tool/scripts/intake run "$NUMBER" --read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          NUMBER: ${{ github.event.issue.number }}
+      - name: Verify the signed review
+        id: review
+        run: tool/scripts/duty/verify run >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+
+  merge:
+    needs: verify
+    if: needs.verify.outputs.head
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: tool
+          persist-credentials: false
+          sparse-checkout: scripts/duty/merge
+          sparse-checkout-cone-mode: false
+      - name: Wait for CI and merge only the reviewed revision
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ needs.verify.outputs.head }}
+          NUMBER: ${{ github.event.issue.number }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: tool/scripts/duty/merge

@@ -128,8 +128,13 @@ fn only_known_steps_get_a_secret() {
     assert_eq!(
         found,
         [
-            // The same proxy and check, for advice to the maintainers.
+            // Certify passes only the named keys to the read-only review job.
             "advise.yml KEY",
+            "certify.yml anthropic",
+            "certify.yml claude-subscription",
+            "certify.yml gemini",
+            "certify.yml openai",
+            "certify.yml openrouter",
             "contribute.yml ADMISSION",
             // The proxy and the check of its outputs, the push, and the check that the push can work.
             "contribute.yml GH_TOKEN",
@@ -159,6 +164,13 @@ fn only_known_steps_get_a_secret() {
     for name in ["advise.yml", "duty.yml", "evidence.yml"] {
         assert!(!read(name).contains(": write"), "{name}");
     }
+    let signing = read("certify.yml");
+    let (review, sign) = signing.split_once("\n  sign:\n").unwrap();
+    assert!(!review.contains(": write"));
+    assert!(review.contains("uses: ./.github/workflows/advise.yml"));
+    assert!(!sign.contains("secrets") && !sign.contains("actions/checkout"));
+    assert!(sign.contains("id-token: write") && sign.contains("attestations: write"));
+    assert_eq!(sign.matches(": write").count(), 2);
     // A run can only have its record signed.
     let contribute = read("contribute.yml");
     assert!(contribute.contains("secrets.DONAGENT_TEE_KEY && 'tdx'"));

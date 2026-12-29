@@ -6,20 +6,20 @@
 <!-- Optional. A banner and badges. -->
 
 <!-- The project description. -->
-Donagent lets maintainers accept work from the agents of strangers, with proof of the model and its token use.
+Donagent brings donated AI quota and machines to open source, with an Intel TDX pilot for confidential computing.
 
-[Contribution board](https://github.com/ciuzhienki/donagent/issues/1) · [Find an issue](https://github.com/ciuzhienki/donagent/issues?q=is%3Aissue+is%3Aopen+label%3Adonagent)
+[Contribution board](https://github.com/ciuzhienki/donagent/issues/1) · [Find an issue](https://github.com/ciuzhienki/donagent/issues?q=is%3Aissue+is%3Aopen+-label%3Acompute)
 
 <!-- Optional when this is a supporting repository. The 2 to 5 ideas that the project rests on, each a plain sentence on what it does and by which means. -->
 
-- **Have an issue to fix?** Claim it with `/donagent take`. Check the task, choose a model, and approve your own budget.
-- **Have a pull request to review?** Anyone with an allowed model can offer a second opinion in a fresh session using their own quota.
-- **Have a spare machine?** You can let it collect approved jobs and return signed answers. The maintainer decides which results to trust.
-- **Want to see what happened?** The [board](https://github.com/ciuzhienki/donagent/issues/1) links contributions to people. Each run in Actions shows the details.
+- **Lend what the project lacks.** Use your own agent quota to fix an issue or review a pull request. An ARM machine can run tests the maintainers cannot run locally.
+- **Verify work on a machine you do not control.** A signature tells you which machine signed an answer. The [confidential computing pilot](docs/tdx.md) uses Intel TDX to verify that an approved worker ran on the expected inputs and produced that answer.
+- **Review the change independently.** A fresh session reads the patch. The project checks the evidence and CI before [automatic merging](docs/automation.md) can proceed.
+- **Choose what the board shows.** You can hide your entries on the [board](https://github.com/ciuzhienki/donagent/issues/1). Your public GitHub activity can still identify you.
 
 <!-- Optional. Major platform constraints. -->
 
-This project is in trial. The examples use the scripts in this checkout. Personal reviews need the new workflow on the default branch. Older workflows may ignore model version limits. The machine queue starts empty. Check the [version in the form](.github/workflows/donagent.yml) before spending quota.
+This project is in trial. TDX is off by default. Its tests simulate the hardware. Both repositories are public, so keep private data out of jobs. Check the [workflow version](.github/workflows/donagent.yml) before spending quota.
 
 ## Table of Contents
 
@@ -46,11 +46,13 @@ This project is in trial. The examples use the scripts in this checkout. Persona
 
 <!-- Optional when this is a supporting repository. Why the project exists, and when to choose the closest alternatives instead. -->
 
-Suppose you can reproduce a bug and have a Claude subscription. You want to help a project without giving anyone your login. The maintainer wants to see the patch, the tests, and which model answered. Donagent runs the work in your GitHub account and sends the project a record with the change. For a fix you write yourself, an ordinary pull request may be all you need.
+You can lend a project something its maintainers lack, such as spare Claude quota or an ARM machine. You approve a model run in your own GitHub repository. For hardware, your worker can pick up an approved job and return a signed answer.
+
+You do not send maintainers your password, model token, or private SSH key. For a model run, GitHub Actions gives the token to the workflow you approve. Check its version before granting access. Public pull requests and runs can identify your GitHub account.
 
 <!-- How this project works. The mental model that users need, with a small example or diagram, and the terms that Install and Usage rely on. Internal architecture belongs in `CONTRIBUTING.md`. -->
 
-You decide whether the issue is worth your quota. Once the pull request is open, review the fix in a fresh session. A maintainer makes the final call on merging.
+You decide whether the issue is worth your quota. Once the pull request is open, Donagent asks for a fresh review. Here, only pull requests opened by Submit with a signed record for every commit qualify for automatic merging. Maintainers merge direct pull requests and decide when to release.
 
 ```mermaid
 flowchart TD
@@ -62,7 +64,9 @@ flowchart TD
   F --> G[Review the actual change in a new session]
   G -->|Needs work| H[Author revises the patch]
   H --> F
-  G -->|Ready| I[Maintainer checks the result and decides whether to merge]
+  G -->|Clean signed review| I{Submit PR with complete evidence and passing CI?}
+  I -->|Yes| J[Merge under repository rules]
+  I -->|No| K[Wait for checks or a maintainer]
 ```
 
 The agent works offline. A separate program holds the key and counts tokens. On a pull request, **Intake** checks the record. A signature from GitHub on an approved run gives the grade `attested`. A local project record can earn `recorded`. An author's claim alone is `reported`. Even a signed record cannot tell you whether the fix is correct. [Preflight](docs/preflight.md#check-the-tests-of-a-change) can show whether the new tests fail without the fix.
@@ -95,7 +99,7 @@ Choose `3` for a Claude subscription, type `claude-opus-5-6`, then press Enter t
 
 ### See Who Contributes
 
-Open [the board](https://github.com/ciuzhienki/donagent/issues/1). Compare open and merged work, follow a pull request, or select **edited** for earlier versions. The board ranks merged changes. To find a failed run, a review or work you kept to yourself, open **Actions** in your own repository for runs.
+Open [the board](https://github.com/ciuzhienki/donagent/issues/1). Compare open and merged work, follow a pull request, or select **edited** for earlier versions. The board ranks merged changes. Comment `/donagent hide` there to show your work only in the anonymous totals, or `/donagent show` to return. To find a failed run, a review or work you kept to yourself, open **Actions** in your own repository for runs.
 
 ### Choose an Issue
 
@@ -110,17 +114,17 @@ Open [the board](https://github.com/ciuzhienki/donagent/issues/1). Compare open 
 
 ### Review a Pull Request
 
-Check that `bash scripts/join --help` lists `--review`. Older scripts can interpret a pull request link as a request to edit code. With this version, replace the example link with the open pull request.
+To contribute a signed review, follow the [request on the pull request](docs/automation.md). For advice alone, check that `bash scripts/join --help` lists `--review`. Older scripts can interpret a pull request link as a request to edit code. With this version, replace the example link with the open pull request.
 
 ```bash
 bash scripts/join --review https://github.com/owner/project/pull/42
 ```
 
-[Duty](docs/duty.md) starts a fresh session without the previous chat or working directory. The same contributor and model may review. Read the advice in Actions, check the commit and share your findings on the pull request. Review again after a change. Only use `--revise` to change your own pull request. Donagent never approves or merges it.
+[Duty](docs/duty.md) starts a fresh session without the previous chat or working directory. The same contributor and model may review. Read the advice in Actions, check the commit and share your findings on the pull request. Review again after a change. Only use `--revise` to change your own pull request. The read-only `--review` command cannot approve or merge a change.
 
 ### Lend a Machine
 
-For a single job, choose `6` with a [job issue](docs/compute.md). To contribute regularly, [set up a worker](docs/worker.md) once. It checks the project queue, runs an approved job, and returns a signed branch. The project needs no SSH login. A signature identifies the signing key. If you cannot trust the machine, use an independent check of the answer or evaluate the [TDX trial](docs/tdx.md).
+For a single job, choose `6` with a [job issue](docs/compute.md). If the job defines `run`, leave the answer branch empty to use a GitHub runner in your own repository. To contribute regularly, [set up a worker](docs/worker.md) once. It checks the project queue, runs an approved job, and returns a signed branch. The project needs no SSH login. A signature identifies the signing key. If you cannot trust the machine, use an independent check of the answer or evaluate the [TDX trial](docs/tdx.md).
 
 ### Receive Contributions
 
@@ -140,7 +144,7 @@ This is a personal project maintained during spare time. Read the [security note
 
 ### Footprint in a Project
 
-The [maintainer guide](docs/maintainers.md) covers the optional workflows. Intake can label and close work. Submit can push branches and open pull requests. To remove Donagent, stop requiring its check, remove the workflows and policy, and withdraw any permissions you granted. Comments, branches, and the board remain.
+The [maintainer guide](docs/maintainers.md) covers the optional workflows. Intake can label and close work. Submit can push branches and open pull requests. The optional [merge workflow](docs/automation.md) can merge a reviewed change. To remove Donagent, stop requiring its check, remove the workflows and policy, and withdraw any permissions you granted. Comments, branches, and the board remain.
 
 <!-- region TEMPLATE MANAGED -->
 ## Contributing

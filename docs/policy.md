@@ -38,7 +38,7 @@ Set `require_label = false` above the first table to let contributors start on o
 
 For example, `models = ["claude-opus-5-6+"]` accepts Opus 5.6, 5.10 and 6. It excludes 5.5, Sonnet, other variants and names such as `latest`. A rule like `gpt-6.3-astra+` keeps the same ending. Use one or two numeric parts of up to three digits each. The contributor still chooses an actual model. A higher version carries no guarantee of better results. An empty list allows all models. Remove `[simple]` if you want no exceptions for easy work.
 
-Update both the workflow that plans work and the one that checks evidence before relying on minimum versions. An older workflow may need an exact name alongside a minimum. See [Duty](duty.md) for a separate list of models for reviews.
+Update both the workflow that plans work and the one that checks evidence before relying on minimum versions. An older workflow may need an exact name alongside a minimum. See [Duty](duty.md) for review models and [automation](automation.md) for merge settings.
 
 Set `efforts = ["medium", "high"]` above the first table to allow those two levels. Selecting one level never enables any other level. The form defaults to `high`. The same rule covers simple work, revisions, and reviews. Jobs without models have no effort level.
 

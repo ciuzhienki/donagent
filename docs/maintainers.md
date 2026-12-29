@@ -54,6 +54,8 @@ With `claim` in the policy, a run on an issue needs a claim, so two people do no
 
 The claim is the answer of Intake below that comment. It needs no label and ends on its own. To end one early, comment `/donagent drop` as a maintainer. An open pull request does not end with the claim, so close it if its author no longer answers.
 
+See [Review and merge](automation.md) for requests, signed reviews, and the three merge settings.
+
 ## Review a Pull Request
 
 Work with a record gets a comment that lists the model, the tokens, and the tests of each commit. The status `donagent/evidence` says the same in one line, and you can require it in the rules of a branch. It fails in these cases:

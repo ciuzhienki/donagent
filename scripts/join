@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# usage: join [--dry-run] [--review|--revise] [--effort low|medium|high] LINK [REPOSITORY]
+# usage: join [--dry-run] [--review|--certify|--revise] [--effort low|medium|high] LINK [REPOSITORY]
 # usage: join PROVIDER [REPOSITORY]
 # Start with the link of an issue or pull request. With a provider alone, only set up the repository. GitHub CLI asks for any missing key. This script never needs the key.
 set -euo pipefail
@@ -9,6 +9,7 @@ usage() {
   echo '  Give an issue link or owner/name#12 to work on an issue.
   With --dry-run, preview your choices offline. Without it, confirm before setup and a run.
   A pull request link starts a fresh read-only review by default (--review).
+  Use --certify for a public signed review that can allow an automatic merge.
   Effort defaults to high. Other levels need project approval.
   Use --revise only to make changes on your own pull request.
   To set up the repository alone, give a provider instead of a link.
@@ -49,11 +50,12 @@ if [[ $# == 1 && ($1 == --help || $1 == -h) ]]; then
   usage
   exit 0
 fi
-preview=false review=false revise=false effort=''
+preview=false review=false revise=false certify=false effort=''
 while [[ ${1:-} == --* ]]; do
   case $1 in
   --dry-run) preview=true ;;
   --review) review=true ;;
+  --certify) review=true certify=true ;;
   --revise) revise=true ;;
   --effort)
     shift
@@ -148,6 +150,10 @@ if [[ $project ]]; then
       fields=(-f task=review -f "number=$number")
       summary="Review with $agent and $model via $choice. Up to 200000 tokens and 30 minutes. A subscription keeps 50% in reserve."
       route='A new session reads the change. Read the advice in the summary. No push, approval or comment.'
+      if [[ $certify == true ]]; then
+        [[ ${effort:-high} == high ]] || stop 'A signed review requires high effort.'
+        route='A separate job signs the result publicly. Sharing a clean result on the pull request may trigger a merge.'
+      fi
     else
       budget 'Token limit for this run' 1000000
       tokens=$reply
@@ -181,7 +187,11 @@ To use the public repository $name in your account, repeat your choices with thi
     work="$project#$number"
     [[ ! $kind ]] || work="https://github.com/$project/$kind/$number"
     printf '  bash %q' "$0"
-    [[ $review == false ]] || printf ' --review'
+    if [[ $certify == true ]]; then
+      printf ' --certify'
+    elif [[ $review == true ]]; then
+      printf ' --review'
+    fi
     [[ $revise == false ]] || printf ' --revise'
     [[ ! $effort ]] || printf ' --effort %s' "$effort"
     printf ' %q' "$work"
@@ -215,6 +225,7 @@ read -r login id <<<"$me"
 repository=$login/$name workflow=.github/workflows/donagent.yml
 if [[ $review == true ]]; then
   workflow=.github/workflows/review.yml
+  [[ $certify == false ]] || workflow=.github/workflows/signed-review.yml
 fi
 if [[ $project ]]; then
   # The public run would reveal the project and the work. Check the destination before creating anything.
@@ -291,6 +302,13 @@ if [[ $review == true ]]; then
     sed "s|uses: [.]/.github/workflows/advise.yml|uses: $upstream/.github/workflows/advise.yml@$pin|")
   [[ $template == *"uses: $upstream/.github/workflows/advise.yml@$pin"* && $template == *'      project:'* ]] ||
     stop 'This version has no form for a review from another repository.'
+  if [[ $certify == true ]]; then
+    template=$(printf '%s\n' "$template" | sed -e "s|/advise.yml@$pin|/certify.yml@$pin|" -e '/^      pull-requests: read$/a\
+      id-token: write\
+      attestations: write
+')
+    [[ $template == *"/certify.yml@$pin"* && $template == *'attestations: write'* ]] || stop 'No signing workflow available.'
+  fi
   text=$(printf '%s\n' "$template" | base64 | tr -d '\r\n')
   echo "Review the form and the code at https://github.com/$upstream/tree/$pin before approving the run."
 else

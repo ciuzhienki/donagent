@@ -249,6 +249,14 @@ pub fn advise(options: &Advise) -> Result<()> {
         policy.environment.submodules = false;
     }
     let model = gate::model(&options.model, &rules)?;
+    if options.task == Task::Review && !duty.review_models.is_empty() {
+        let mut review = rules.clone();
+        review.models.clone_from(&duty.review_models);
+        ensure!(
+            review.allows_model(model, false),
+            "choose a model from duty.review_models"
+        );
+    }
     let item: Item = read(&options.item)?;
     let body = text::clean(item.body.as_deref().unwrap_or_default());
     let body: String = body.chars().take(LONGEST).collect();

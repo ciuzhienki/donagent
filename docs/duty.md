@@ -21,7 +21,7 @@ You approve the use of your own quota in your own public repository. Personal re
 
 A review gets a new home directory and a new session with the base files and patch. It skips project setup. It receives no chat or working directory from the implementation run. Files and the pull request description are still visible. This isolation does not control what a model provider retains.
 
-By default the same person may use the same model. To require different models, set the top level `models` to an explicit list for implementation and add, for example, `review_only = ["claude-opus-5-6+"]` under `[duty]`. The review model must fall outside both implementation lists, including `[simple]`. This compares the current rules, without looking up which model wrote each old commit.
+The [signed review](automation.md) has a separate signing job. The project can restrict all review models with `review_models`. By default the same person may use the same model. To require different models, set the top level `models` to an explicit list for implementation and add, for example, `review_only = ["claude-opus-5-6+"]` under `[duty]`. The review model must fall outside both implementation lists, including `[simple]`. This compares the current rules, without looking up which model wrote each old commit.
 
 ## Set It Up
 

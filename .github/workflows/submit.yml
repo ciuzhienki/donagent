@@ -141,6 +141,7 @@ jobs:
           tool/scripts/intake run "$NUMBER" >>"$GITHUB_STEP_SUMMARY"
           tool/scripts/board run >>"$GITHUB_STEP_SUMMARY"
         env:
+          DONAGENT_BOARD_VISIBILITY: ${{ vars.DONAGENT_BOARD_VISIBILITY || 'auto' }}
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ needs.open.outputs.number }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}

@@ -4,7 +4,7 @@ _commit: v0.3.0
 _src_path: https://github.com/ciuzhienki/template.git
 contributing: true
 deploy: false
-description: "Donagent lets maintainers accept work from the agents of strangers, with proof of the model and its token use."
+description: "Donagent brings donated AI quota and machines to open source, with an Intel TDX pilot for confidential computing."
 dioxus: none
 github: true
 languages:

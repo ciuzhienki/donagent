@@ -32,7 +32,18 @@ if [[ $TASK == review ]]; then
   # Give the reviewer the base and the patch separately.
   base=$(gh api "repos/$project/compare/$(jq -r .base.sha "$directory/item.json")...$(jq -r .head.sha "$directory/item.json")" --jq .merge_base_commit.sha)
   [[ $(gh api "repos/$project/compare/$base...$branch" --jq .merge_base_commit.sha) == "$base" ]] || stop "the pull request does not start from the branch $branch"
-  gh api --header 'Accept: application/vnd.github.diff' "repos/$project/pulls/$NUMBER" >"$directory/change.patch"
+  if [[ ${CERTIFY:-false} == true ]]; then
+    [[ $project != "$GITHUB_REPOSITORY" && $REHEARSE == false && $EFFORT == high ]] || stop 'A signed review needs a personal run at high effort.'
+    [[ $(jq -r .base.sha "$directory/item.json") == "$base" ]] || stop 'Update the pull request to the current base and try again.'
+    head=$(jq -er .head.sha "$directory/item.json")
+    [[ $base =~ ^[0-9a-f]{40}$ && $head =~ ^[0-9a-f]{40}$ ]] || stop 'Expected full commit IDs.'
+    gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml?ref=$base" |
+      cmp -s - "$directory/donagent.toml" || stop 'The project policy changed. Start again.'
+    gh api --header 'Accept: application/vnd.github.diff' "repos/$project/compare/$base...$head" >"$directory/change.patch"
+    [[ -s $directory/change.patch ]] || stop 'No change to review.'
+  else
+    gh api --header 'Accept: application/vnd.github.diff' "repos/$project/pulls/$NUMBER" >"$directory/change.patch"
+  fi
   head=$(jq -er .head.sha "$directory/item.json")
   [[ $(gh api "repos/$project/pulls/$NUMBER" --jq 'select(.state == "open") | .head.sha') == "$head" ]] ||
     stop 'The pull request changed. Start a new review.'
@@ -53,6 +64,11 @@ if [[ $project != "$GITHUB_REPOSITORY" ]]; then
     stop 'A personal review allows at most 200000 tokens and 30 minutes.'
   jq '.comment = false' "$directory/plan.json" >"$directory/personal.json"
   mv "$directory/personal.json" "$directory/plan.json"
+fi
+if [[ ${CERTIFY:-false} == true ]]; then
+  jq -e '.policy.duty.review_models | length > 0' "$directory/plan.json" >/dev/null || stop 'The project has no models for signed reviews.'
+  jq '.prompt |= sub("The title and the description follow[.]"; "Check the entire patch. If you have checked every change and found no issues, respond with exactly NO_FINDINGS on its own. For any concern, missing context, or incomplete review, explain it instead. The title and the description follow.")' "$directory/plan.json" >"$directory/signed.json"
+  mv "$directory/signed.json" "$directory/plan.json"
 fi
 if [[ $TASK == review && ${GITHUB_STEP_SUMMARY:-} ]]; then
   printf 'Review of %s#%s at %s in a fresh session.\n\n' "$project" "$NUMBER" "$head" >>"$GITHUB_STEP_SUMMARY"

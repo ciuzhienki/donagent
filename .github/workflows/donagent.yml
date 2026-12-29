@@ -56,7 +56,7 @@ jobs:
       id-token: write
       attestations: write
     # With a path instead, GitHub would name the fork as the signer, whose signature does not count. The policy lists the same commit.
-    uses: ciuzhienki/donagent/.github/workflows/contribute.yml@a09b6dc4dada7e3e9c18e0fb73eb7795fc2628ec
+    uses: ciuzhienki/donagent/.github/workflows/contribute.yml@c2ea6de63f803790ea06221936abd1e09ff44991
     with:
       project: ${{ inputs.project }}
       work: ${{ inputs.work }}

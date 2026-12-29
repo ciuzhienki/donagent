@@ -28,6 +28,9 @@ const LATEST: usize = 30;
 pub struct Options {
     #[arg(long)]
     policy: PathBuf,
+    /// Account numbers to omit, or "all" for an aggregate board
+    #[arg(long)]
+    hidden: Option<PathBuf>,
     /// The answers of GitHub to queries/board.graphql
     pages: PathBuf,
 }
@@ -77,6 +80,9 @@ struct Pull {
     state: String,
     author: Option<Actor>,
     head_repository: Option<Place>,
+    #[serde(default)]
+    head_ref_name: String,
+    is_cross_repository: Option<bool>,
     comments: Nodes<Comment>,
 }
 
@@ -89,6 +95,8 @@ struct Place {
 #[derive(Deserialize)]
 struct Actor {
     login: String,
+    #[serde(rename = "databaseId")]
+    id: Option<u64>,
     #[serde(rename = "__typename", default)]
     kind: String,
 }
@@ -204,7 +212,13 @@ fn jobs(repository: &Repository, policy: &Policy) -> Result<String> {
                 }
             }
         }
-        places.extend(job.machines.iter().map(|machine| quote(machine)));
+        for machine in &job.machines {
+            if policy.machines.contains_key(machine) {
+                places.push(quote(machine));
+            } else if !places.iter().any(|place| place == "a registered machine") {
+                places.push("a registered machine".to_owned());
+            }
+        }
         if job.elsewhere {
             places.push("any other machine".into());
         }
@@ -286,13 +300,45 @@ pub fn run(options: &Options) -> Result<()> {
     let policy = Policy::read(&options.policy)?;
     let pages: Vec<Page> = read(&options.pages)?;
     let first = pages.first().context("GitHub did not answer")?;
-    let start = invitation(&first.data.repository, &policy)?;
-    let offer = offer(&policy)?;
-    print!("{start}{}{offer}", board(&pages)?);
+    let privacy: Option<Privacy> = options.hidden.as_ref().map(|path| read(path)).transpose()?;
+    let mut public = policy;
+    if let Some(privacy) = &privacy {
+        public
+            .machines
+            .retain(|_, machine| !privacy.hides(Some(machine.id)));
+    }
+    let start = invitation(&first.data.repository, &public)?;
+    let offer = offer(&public)?;
+    let notice = match &privacy {
+        Some(privacy) if privacy.all => {
+            "This board shows totals only. GitHub activity remains public.\n\n"
+        }
+        Some(_) => {
+            "To hide your contributions here, comment `/donagent hide` on this board. Use `/donagent show` to return. Comments, earlier versions, and GitHub activity remain public.\n\n"
+        }
+        None => "",
+    };
+    print!("{start}{notice}{}{offer}", board(&pages, privacy.as_ref())?);
     Ok(())
 }
 
-fn board(pages: &[Page]) -> Result<String> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Privacy {
+    all: bool,
+    hidden: HashSet<u64>,
+}
+
+impl Privacy {
+    fn hides(&self, id: Option<u64>) -> bool {
+        self.all || id.is_none_or(|id| self.hidden.contains(&id))
+    }
+}
+
+fn board(pages: &[Page], privacy: Option<&Privacy>) -> Result<String> {
+    let mut anonymous = Person::default();
+    let mut hidden = 0;
+    let mut shown = 0;
     let mut people = BTreeMap::<String, Person>::new();
     let mut counted = HashSet::new();
     let mut latest = String::new();
@@ -303,11 +349,24 @@ fn board(pages: &[Page]) -> Result<String> {
         repository.pull_requests.nodes.iter().filter(main)
     });
     let known = pulls.filter_map(|pull| Some((pull, evidence(pull)?, pull.author.as_ref()?)));
-    for (index, (pull, (summary, sources), author)) in known.enumerate() {
+    for (pull, (summary, sources), author) in known {
         let Some(login) = person(author, &sources) else {
             continue;
         };
-        let person = people.entry(login.clone()).or_default();
+        let id = if submit::program(&author.kind, &author.login) {
+            pull.is_cross_repository
+                .filter(|cross| !cross)
+                .and_then(|_| submit::person(&pull.head_ref_name))
+        } else {
+            author.id
+        };
+        let hide = privacy.is_some_and(|settings| settings.hides(id));
+        let person = if hide {
+            hidden += 1;
+            &mut anonymous
+        } else {
+            people.entry(login.clone()).or_default()
+        };
         person.merged += u64::from(pull.state == "MERGED");
         let proven = summary.evidence == Evidence::Attested && summary.share.is_none();
         person.proven += u64::from(pull.state == "MERGED" && proven);
@@ -336,7 +395,8 @@ fn board(pages: &[Page]) -> Result<String> {
                 person.models.push(model.clone());
             }
         }
-        if index < LATEST {
+        if !hide && shown < LATEST {
+            shown += 1;
             let share = summary
                 .share
                 .map(|(known, total)| format!(", {known} of {total} commits"));
@@ -355,8 +415,19 @@ fn board(pages: &[Page]) -> Result<String> {
             )?;
         }
     }
+    let mut text = String::from("## Contributors\n\n");
+    if hidden > 0 {
+        writeln!(
+            text,
+            "Anonymous contributions across {hidden} pull requests ({} merged, {} open).\n",
+            anonymous.merged, anonymous.open
+        )?;
+    }
     if people.is_empty() {
-        return Ok("## Contributors\n\nNo recorded work yet.\n".into());
+        if hidden == 0 {
+            text += "No recorded work yet.\n";
+        }
+        return Ok(text);
     }
     let mut people: Vec<_> = people.into_iter().collect();
     // Only merged work counts, so that spending tokens or starting runs leads nowhere.
@@ -366,8 +437,8 @@ fn board(pages: &[Page]) -> Result<String> {
         .iter()
         .map(|(_, person)| 1 + people.partition_point(|(_, other)| worth(other) > worth(person)))
         .collect();
-    let mut text = String::from(
-        "## Contributors\n\n| Rank | Contributor | Merged | Open | Signed runs | Models and jobs | Tokens | Answers to jobs |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n",
+    text.push_str(
+        "| Rank | Contributor | Merged | Open | Signed runs | Models and jobs | Tokens | Answers to jobs |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n",
     );
     for (rank, (login, person)) in ranks.into_iter().zip(people) {
         let mut runs = format!("{} of {}", person.signed, person.runs);

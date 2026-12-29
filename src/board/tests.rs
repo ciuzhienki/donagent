@@ -165,7 +165,7 @@ fn people_with_equal_work_share_a_rank() {
         pull(5, "cat", "CLOSED", work(5)),
         pull(6, "dan", "OPEN", work(6)),
     ])];
-    let text = board(&pages).unwrap();
+    let text = board(&pages, None).unwrap();
     for row in ["| 1 | [ann]", "| 1 | [bob]", "| 3 | [cat]", "| 4 | [dan]"] {
         assert!(text.contains(row), "{text}");
     }
@@ -221,7 +221,7 @@ fn merged_work_ranks_above_spent_tokens() {
             pull(7, "failed", "OPEN", failed),
         ]),
     ];
-    let text = board(&pages).unwrap();
+    let text = board(&pages, None).unwrap();
     let rows: Vec<_> = text
         .lines()
         .filter(|line| line.starts_with("| ") && line.contains("](https://"))
@@ -237,7 +237,39 @@ fn merged_work_ranks_above_spent_tokens() {
             "| [#3](https://github.com/e/s/pull/3) `Fix \\| it  now ` | helper | closed | `m-2` | 50 | recorded, 1 of 2 commits |",
         ]
     );
-    assert!(board(&[]).unwrap().contains("No recorded work yet"));
+    assert!(board(&[], None).unwrap().contains("No recorded work yet"));
+}
+
+#[test]
+fn hidden_accounts_have_no_rows_or_links_even_after_submit_or_a_rename() {
+    let mut runs = comment(
+        "attested: m-1, 5 tokens, tests passed",
+        &[([1, 1], Evidence::Attested, 5)],
+    );
+    let mut direct = pull(1, "changed-name", "OPEN", runs.clone());
+    direct["author"]["databaseId"] = json!(15);
+    let text = runs["body"].as_str().unwrap();
+    runs["body"] = json!(text.replace("\"run\":1", "\"by\":\"old-name\",\"run\":1"));
+    let mut via = pull(2, "bot", "MERGED", runs);
+    via["author"] = json!({"__typename":"Bot","login":"github-actions"});
+    via["headRefName"] = json!("donagent/15/issue-1-2");
+    via["isCrossRepository"] = json!(false);
+    let mut other = direct.clone();
+    other["author"] = json!({"login":"other", "databaseId":16});
+    other["number"] = json!(3);
+    other["url"] = json!("https://github.com/e/s/pull/3");
+    other["headRepository"] = Value::Null;
+    let pages = [page(&[direct, via, other])];
+    let mut privacy = Privacy {
+        all: false,
+        hidden: HashSet::from([15]),
+    };
+    let text = board(&pages, Some(&privacy)).unwrap();
+    assert!(text.contains("2 pull requests (1 merged, 1 open)") && text.contains("[other]"));
+    assert!(!text.contains("-name") && !text.contains("pull/1") && !text.contains("pull/2"));
+    privacy.all = true;
+    let text = board(&pages, Some(&privacy)).unwrap();
+    assert!(text.contains("3 pull requests") && !text.contains("https://"));
 }
 
 #[test]
@@ -253,12 +285,16 @@ fn work_that_a_workflow_submitted_counts_for_the_person() {
     let mut work = pull(1, "x", "MERGED", runs.clone());
     work["author"] = robot.clone();
     // Without a name in the runs, nobody gets the credit.
-    assert!(!board(&[page(&[work])]).unwrap().contains("github-actions"));
+    assert!(
+        !board(&[page(&[work])], None)
+            .unwrap()
+            .contains("github-actions")
+    );
     let text = runs["body"].as_str().unwrap();
     runs["body"] = json!(text.replace("\"run\":1", "\"by\":\"ann\",\"run\":1"));
     let mut work = pull(1, "x", "MERGED", runs);
     work["author"] = robot;
-    let text = board(&[page(&[work])]).unwrap();
+    let text = board(&[page(&[work])], None).unwrap();
     assert!(
         text.contains("| 1 | [ann](https://github.com/ann) | 1 |"),
         "{text}"

@@ -72,6 +72,9 @@ fn a_pull_request_without_records_is_like_any_other() {
     let (state, description, _) = case.grade();
     assert_eq!(state, "success");
     assert!(description.contains("like any other"));
+    let status: Value = read(&case.home.path().join("status.json")).unwrap();
+    assert_eq!(status["submitted"], false);
+    assert_eq!(status["attested"], false);
     case.policy.evidence = Evidence::Recorded;
     assert_eq!(case.grade().0, "success");
     let mut large = pull();
@@ -110,6 +113,41 @@ fn a_project_can_refuse_ordinary_pull_requests() {
 }
 
 #[test]
+fn merge_modes_check_the_route_and_the_evidence_independently() {
+    use crate::policy::Merge;
+    for (mode, via, signed, eligible) in [
+        (Merge::Never, true, true, false),
+        (Merge::Donagent, false, true, false),
+        (Merge::Donagent, true, false, false),
+        (Merge::Donagent, true, true, true),
+        (Merge::Always, false, false, true),
+        (Merge::Always, true, false, false),
+        (Merge::Always, false, true, true),
+    ] {
+        let mut case = Case::new();
+        case.policy.duty.review = true;
+        case.policy.duty.request_review = true;
+        case.policy.duty.review_models = vec!["claude-opus-5-6+".into()];
+        case.policy.duty.merge = mode;
+        if via {
+            let mut answer = pull();
+            let pr = &mut answer["data"]["repository"]["pullRequest"];
+            pr["author"] = json!({"__typename":"Bot","login":"github-actions","databaseId":9});
+            pr["isCrossRepository"] = json!(false);
+            pr["headRefName"] = json!("donagent/3/issue-7-9");
+            case.write("pull.json", &answer);
+        }
+        if signed {
+            case.policy.workflows = vec![WORKFLOW_COMMIT.into()];
+            case.write(&format!("{COMMIT}.attested.json"), &attested(&record()));
+        }
+        case.grade();
+        let status: Value = read(&case.home.path().join("status.json")).unwrap();
+        assert_eq!(status["eligible"], eligible, "{mode:?} {via} {signed}");
+    }
+}
+
+#[test]
 fn a_workflow_can_open_the_pull_request_for_a_person() {
     let robot = json!({"__typename": "Bot", "login": "github-actions", "databaseId": 9});
     let submitted = |branch: &str, crossing: bool| {
@@ -122,7 +160,14 @@ fn a_workflow_can_open_the_pull_request_for_a_person() {
         pull["headRefName"] = json!(branch);
         pull["isCrossRepository"] = json!(crossing);
         case.write("pull.json", &answer);
-        case.grade()
+        let result = case.grade();
+        let status: Value = read(&case.home.path().join("status.json")).unwrap();
+        assert_eq!(
+            status["submitted"],
+            !crossing && branch.starts_with("donagent/")
+        );
+        assert_eq!(status["attested"], result.0 == "success");
+        result
     };
     let (state, description, comment) = submitted("donagent/3/issue-7-9", false);
     assert_eq!(state, "success", "{description}");

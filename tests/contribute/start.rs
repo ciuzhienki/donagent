@@ -306,6 +306,9 @@ fn reviewing_a_pull_request_starts_only_a_review() {
         "{text}"
     );
     assert!(!join(home, &["--review", ISSUE], input, "").0);
+    assert!(!join(home, &["--certify", "--effort", "low", PULL], input, "").0);
+    let (ok, text, calls) = join(home, &["--dry-run", "--certify", PULL], input, "");
+    assert!(ok && calls.is_empty() && text.contains("--certify --effort high"));
     assert!(!join(home, &["--revise", ISSUE], input, "").0);
     assert!(!join(home, &["--revise", "--review", PULL], input, "").0);
     assert!(!join(home, &["--effort", "other", PULL], input, "").0);
@@ -332,5 +335,33 @@ fn reviewing_a_pull_request_starts_only_a_review() {
     assert_eq!(
         calls,
         "workflow run review.yml --repo you/runs --ref default -f project=other/project -f task=review -f number=7 -f effort=high -f agent=claude -f provider=claude-subscription -f model=claude-opus-5-6\n"
+    );
+    std::fs::rename(home.join("form"), home.join("ordinary")).unwrap();
+    let mocks = mocks.replace("/review.yml", "/signed-review.yml");
+    let (ok, text, calls) = join(
+        home,
+        &["--certify", PULL, "runs"],
+        &format!("{input}yes\n"),
+        &format!("{mocks}{READY}"),
+    );
+    assert!(
+        ok && calls.contains("workflow run signed-review.yml"),
+        "{text} {calls}"
+    );
+    let form = std::process::Command::new("base64")
+        .arg(if cfg!(target_os = "macos") {
+            "-D"
+        } else {
+            "-d"
+        })
+        .stdin(std::fs::File::open(home.join("form")).unwrap())
+        .output()
+        .unwrap();
+    let form = String::from_utf8(form.stdout).unwrap();
+    assert!(
+        form.contains("workflows/certify.yml@")
+            && form.contains("attestations: write")
+            && !form.contains("contents: write"),
+        "{form}"
     );
 }
