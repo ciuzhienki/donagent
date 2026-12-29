@@ -20,7 +20,9 @@ if [[ $project != "$GITHUB_REPOSITORY" ]]; then
     stop 'Start a review from your own public repository for runs.'
   [[ $(gh api "repos/$project" --jq 'select(.visibility == "public" and .archived == false) | .full_name') == "$project" ]] ||
     stop 'Choose a public project by its current name.'
-  [[ $(GITHUB_REPOSITORY="$project" "$(dirname "$0")/../blocked" "$GITHUB_ACTOR" "$GITHUB_ACTOR_ID") == false ]] ||
+  blocked=$(GITHUB_REPOSITORY="$project" "$(dirname "$0")/../blocked" "$GITHUB_ACTOR" "$GITHUB_ACTOR_ID" --personal) ||
+    stop 'Could not check the public moderation rules of this project.'
+  [[ $blocked == false ]] ||
     stop 'This project is not taking reviews from this account.'
 fi
 gh api --header 'Accept: application/vnd.github.raw+json' "repos/$project/contents/.github/donagent.toml" >"$directory/donagent.toml"

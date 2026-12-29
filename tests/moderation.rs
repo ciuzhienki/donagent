@@ -142,3 +142,22 @@ fn a_machine_returns_only_the_approved_answer() {
             .success()
     );
 }
+
+#[test]
+fn personal_reviews_check_public_rules_without_collaborator_access() {
+    if !ready() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    std::fs::write(home.join("rules"), r#"{"blocked":[7]}"#).unwrap();
+    let check = |owner: &str, mode: &str| {
+        let cases =
+            format!("*collaborators/*) exit 1 ;;\n*'--jq .owner.id') echo {owner} ;;\n{CASES}");
+        script(home, "blocked", &["you", "7", mode], &cases, &[])
+    };
+    assert_eq!(check("7", "--personal").stdout, b"false\n");
+    assert_eq!(check("8", "--personal").stdout, b"true\n");
+    assert!(!check("unknown", "--personal").status.success());
+    assert!(!check("7", "--status").status.success());
+}

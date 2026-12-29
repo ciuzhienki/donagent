@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# usage: scripts/blocked LOGIN ID [--status]
+# usage: scripts/blocked LOGIN ID [--status|--personal]
 # A permanent block closes work. A pause only stops new actions. Always decide against the account of the person, including when Submit opened a pull request.
 set -euo pipefail
-[[ ($# == 2 || ($# == 3 && $3 == --status)) && $1 =~ ^[a-zA-Z0-9_-]+$ && $2 =~ ^[1-9][0-9]*$ ]] || exit 2
+[[ ($# == 2 || ($# == 3 && ($3 == --status || $3 == --personal))) && $1 =~ ^[a-zA-Z0-9_-]+$ && $2 =~ ^[1-9][0-9]*$ ]] || exit 2
 login=$1 actor=$2 detail=${3:-} repo=repos/$GITHUB_REPOSITORY
 result() {
-  if [[ $detail ]]; then
+  if [[ $detail == --status ]]; then
     echo "$1"
   elif [[ $1 == blocked || $1 == paused ]]; then
     echo true
@@ -15,14 +15,22 @@ result() {
   exit 0
 }
 
-# Check current permissions even for an account with hidden membership. An API failure must never authorize a lock.
-access=$(gh api "$repo/collaborators/$login/permission" | jq -er --argjson id "$actor" '
-  select(.user.id == $id or (.permission == "none" and .user == null)) | .permission')
-case $access in
-admin | maintain | write) result exempt ;;
-none | read | triage) ;;
-*) exit 1 ;;
-esac
+if [[ $detail == --personal ]]; then
+  # A personal workflow can read public moderation, but cannot list the project's collaborators.
+  # Only the project performs the authoritative role check before accepting a review.
+  owner=$(gh api "$repo" --jq '.owner.id')
+  [[ $owner =~ ^[1-9][0-9]*$ ]] || exit 1
+  [[ $owner != "$actor" ]] || result exempt
+else
+  # Check current permissions even for an account with hidden membership. An API failure must never authorize a lock.
+  access=$(gh api "$repo/collaborators/$login/permission" | jq -er --argjson id "$actor" '
+    select(.user.id == $id or (.permission == "none" and .user == null)) | .permission')
+  case $access in
+  admin | maintain | write) result exempt ;;
+  none | read | triage) ;;
+  *) exit 1 ;;
+  esac
+fi
 
 # Only a file on the default branch can grant an exemption. Use account numbers so a change of name cannot transfer one.
 if ! rules=$(gh api --header 'Accept: application/vnd.github.raw+json' "$repo/contents/.github/donagent-moderation.json" 2>&1); then

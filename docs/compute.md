@@ -17,7 +17,7 @@ For recurring work, [set up a worker](worker.md) once. A machine you authorize w
 | `run` | A machine of GitHub executes the command | Leave the branch empty |
 | `machines` | A listed machine signs your last commit | The branch of your fork with the answer |
 | `elsewhere = true` | Any machine you choose | The branch of your fork with the answer |
-| `tee` | A [measured worker](tdx.md) approved for this job | The current form cannot start it. The pilot requires a separate workflow and a fresh worker |
+| `tee` | A [measured worker](tdx.md) approved for this job | Choose `7` for Phala or `8` for experimental GCP. Enter the job name. Leave the branch empty |
 
 `bash join compute` sets up the repository alone. To start by hand, choose `compute` as the agent in Actions, enter the job name as `model`, and put the branch, if any, under `answer`.
 

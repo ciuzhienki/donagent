@@ -19,6 +19,7 @@ evidence = "attested"
 # The approved commits of the workflow, besides the one of Intake, which runs from the default branch here.
 # Keep the previous versions for records on existing pull requests.
 workflows = [
+  "631e92d07bab0fa7f543a072c3dfa640545a359e",
   "6057280840a87c1392d2406025edd3fde2f9671a",
   "c2ea6de63f803790ea06221936abd1e09ff44991",
   "a09b6dc4dada7e3e9c18e0fb73eb7795fc2628ec",

@@ -19,7 +19,7 @@ Donagent lets you lend AI quota and machines to open source. Its confidential co
 
 <!-- Optional. Major platform constraints. -->
 
-Donagent is in trial. A [real Phala Cloud job](docs/verification.md#phala-cloud-trial) reached a signed pull request through a separate workflow. The [standard form](.github/workflows/donagent.yml) cannot start a dstack job. Use public data only. The job inputs, answer, and evidence are public.
+Donagent is in trial. The [standard form](.github/workflows/donagent.yml) can send a job to a prepared dstack worker. See [what we tested](docs/verification.md#phala-cloud-trial) before renting one. Use public data only. The job inputs, answer, and evidence are public.
 
 ## Table of Contents
 
@@ -131,7 +131,7 @@ bash scripts/join --review https://github.com/owner/project/pull/42
 
 - **Run one job on GitHub.** Choose `6` with a [job issue](docs/compute.md). If the job defines `run`, leave the answer branch empty to use a GitHub runner in your own repository.
 - **Lend a VPS.** [Set up a worker](docs/worker.md) once. It picks up approved jobs and returns signed answers. The project needs no SSH login. A signature identifies the key. It cannot prove which program ran.
-- **Evaluate confidential computing.** Check the [dstack setup](docs/tdx.md) before renting a machine. The project must approve the worker measurements for that job. The current form cannot start it. An ordinary VPS cannot provide the required Intel TDX evidence. This pilot covers public compute jobs only. It does not protect model credentials.
+- **Evaluate confidential computing.** Check the [dstack setup](docs/tdx.md) before renting a machine. The project must approve the worker measurements for that job. Choose `7` in `join` for Phala or `8` for experimental GCP. You deploy and remove the worker separately. An ordinary VPS cannot provide the required Intel TDX evidence. This pilot covers public compute jobs only. It does not protect model credentials.
 
 ### Receive Contributions
 

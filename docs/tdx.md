@@ -1,6 +1,6 @@
 # Verify a Compute Job with dstack
 
-This pilot is off by default. The [current form](../.github/workflows/donagent.yml) cannot start a dstack job. Before you rent a machine, check that your release offers `phala` or `gcp` under `provider` and that the project has approved a job for that platform. A maintainer must approve the worker and a contributor must choose the platform for each run. There is no fallback to GitHub or a branch.
+This pilot is off by default. The [current form](../.github/workflows/donagent.yml) can send one job to a prepared worker. It never rents or removes a machine. Before you rent a machine, check that your release offers `phala` or `gcp` under `provider` and that the project has approved a job for that platform. A maintainer must approve the worker and a contributor must choose the platform for each run. There is no fallback to GitHub or a branch.
 
 Both platforms use [dstack](https://dstack.org/). The [worker](../tee/worker.py) asks the dstack guest agent for evidence through its socket. The [client](../tee/client.py) checks it with the dstack verifier. Donagent has no separate driver for Intel TDX. TDX identifies the hardware protection both approved configurations require.
 
@@ -57,7 +57,7 @@ Use the [dstack verifier](https://github.com/Dstack-TEE/dstack/blob/v0.6.9/dstac
 
 Use a fresh random secret of 64 lowercase hex digits for `DONAGENT_TEE_KEY`. Keep it in the protected `donagent` environment of your runs repository and supply the same value to the deployment. It admits a request. It cannot certify the machine. Set a budget and plan to check for leftover resources.
 
-Before you start a paid worker, [restrict the environment](by-hand.md#set-up-the-repository) to the default branch and add a required reviewer. The [plan](../scripts/contribute/settings) checks this even for public jobs that use no model. Set the secret before starting the run. Include this mapping in the job that calls Contribute. Keep the key out of repository secrets.
+Before you start a paid worker, [restrict the environment](by-hand.md#set-up-the-repository) to the default branch and add a required reviewer. The [plan](../scripts/contribute/settings) checks this even for public jobs that use no model. Set the secret before starting the run. The current form already includes this mapping. Check it if you use a custom workflow. Keep the key out of repository secrets.
 
 ```yaml
 secrets:
@@ -67,6 +67,8 @@ secrets:
 - **Phala Cloud** needs `PHALA_CLOUD_API_KEY` with permission to create and delete CVMs. Use a dedicated workspace. The [Phala CLI](https://docs.phala.com/phala-cloud/phala-cloud-cli/deploy) requests the production dstack 0.6.9 image and a small TDX instance. Copy the [gateway](https://docs.phala.com/phala-cloud/networking/specifications) host for port 8080, for example `<app-id>-8080.dstack-pha1-prod5.phala.network`. Keep any digits after `pha`. Omit the scheme and path. Check that the gateway allows that port.
 - **GCP** needs `GCP_PROJECT`, `GCP_ZONE`, TDX quota for `c3-standard-4`, and a default network with ingress to TCP 8080 for the `donagent-tdx` tag. Use the external IPv4 address. Only public inputs may travel over this HTTP connection. An observer can interrupt or replay delivery. An old result cannot satisfy a fresh challenge.
 - **GCP administrators** must prepare the [dstack GCP](https://github.com/Dstack-TEE/dstack/blob/v0.6.9/docs/attestation-gcp.md) boot image `dstack-0-6-9`, the blank GPT template `dstack-data-disk`, and `gs://<project>-dstack/dstack-0.6.9/` with `digest.txt`, `sha256sum.txt` and `measurement.gcp.cbor` from the same build. Set `GCP_OS_SHA256` to the vetted OS digest, `KMS_URL` to the approved HTTPS service and `KMS_SIGNER` to its compressed signing key in hex with the `0x` prefix. The deployment identity needs access to those objects, temporary uploads, images, and instances. The worker gets no Google service account.
+
+First run `bash join --dry-run owner/project#12` with the actual issue. Choose `7` for Phala or `8` for experimental GCP and give the job name. Repeat without `--dry-run` to request a plan. You can also open **Actions → Donagent**, choose `compute`, select the provider, put the job name in `model` and leave `answer` empty. Wait for the plan to pass and check its base and command. Leave the approval pending while the machine starts.
 
 Choose one way to deploy.
 

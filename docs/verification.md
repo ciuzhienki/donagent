@@ -20,7 +20,7 @@ On 29 December 2026 (UTC), [issue 3](https://github.com/ciuzhienki/donagent-tria
 3. A separate GitHub runner ran [the Python check](https://github.com/ciuzhienki/donagent-trial/blob/44bcd814ff1eaee1fe6ba390796e347c9137f933/check_squares.py). It exited 1 without the answer and 0 with exactly `627198189445` and a newline. The check uses `n(n+1)(2n+1)/6`. The hardware evidence alone cannot establish that the loop computes the right quantity.
 4. GitHub signed the record. [Submit](https://github.com/ciuzhienki/donagent-trial/actions/runs/52543809763) checked it and opened the pull request. We independently verified the signature and quote, compared all input files with the base commit, and matched the signed tree to the pull request head.
 
-The [saved evidence and commands](https://github.com/ciuzhienki/donagent-trial/tree/4721971c7eddc0072a9b233c1653faf923fe937a/evidence/52542754187) let you repeat the checks after the Actions artifacts expire. We removed the temporary workflows, admission key, environment, and virtual machines. The signed run used a test Compose file that bundled the worker source and a Bash task. The [standard form](../.github/workflows/donagent.yml) cannot start it.
+The [saved evidence and commands](https://github.com/ciuzhienki/donagent-trial/tree/4721971c7eddc0072a9b233c1653faf923fe937a/evidence/52542754187) let you repeat the checks after the Actions artifacts expire. We removed the temporary workflows, admission key, environment, and virtual machines. The signed run used a test Compose file that bundled the worker source and a Bash task. The trial used a custom form. The current [standard form](../.github/workflows/donagent.yml) includes the dstack options.
 
 ### How We Chose the Measurements
 

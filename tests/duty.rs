@@ -155,7 +155,8 @@ fn a_personal_review_checks_the_actor_budget_and_revision() {
         );
         let cases = format!(
             r#"
-*collaborators/you/permission*) echo '{{"permission":"read","user":{{"id":3}}}}' ;;
+*collaborators/you/permission*) exit 1 ;;
+'api repos/other/project --jq .owner.id') echo 9 ;;
 *donagent-moderation.json*) echo '{{}}' ;;
 *labels=donagent-*|'pr list'*) echo '[]' ;;
 *donagent.toml*) cat policy.toml ;;

@@ -123,7 +123,7 @@ phala | gcp) secret=DONAGENT_TEE_KEY agent=compute model=JOB provider=$choice ;;
 *) invalid ;;
 esac
 
-# Only GitHub jobs and answers on branches are available here. A measured machine needs an explicit choice in the form.
+# A measured worker requires an explicit provider. Never fall back to a GitHub job.
 if [[ $project ]]; then
   route='If the project has submit = true, follow the comment in the summary. Otherwise follow the branch or send instructions.'
   if [[ $agent == compute ]]; then

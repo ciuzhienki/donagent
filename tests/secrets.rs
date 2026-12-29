@@ -199,6 +199,11 @@ fn only_known_steps_get_a_secret() {
             "duty.yml gemini",
             "duty.yml openai",
             "duty.yml openrouter",
+            "signed-review.yml anthropic",
+            "signed-review.yml claude-subscription",
+            "signed-review.yml gemini",
+            "signed-review.yml openai",
+            "signed-review.yml openrouter",
         ],
         "a new step gets a secret; check that it runs no code of the agent and prints nothing of it"
     );
@@ -209,6 +214,19 @@ fn only_known_steps_get_a_secret() {
     for name in ["advise.yml", "duty.yml", "evidence.yml"] {
         assert!(!read(name).contains(": write"), "{name}");
     }
+    let personal = read("signed-review.yml");
+    let pin = form
+        .split("contribute.yml@")
+        .nth(1)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap();
+    assert_eq!(pin.len(), 40);
+    assert!(personal.contains(&format!(
+        "uses: ciuzhienki/donagent/.github/workflows/certify.yml@{pin}"
+    )));
+    assert!(!personal.contains("contents: write") && !personal.contains("steps:"));
     let signing = read("certify.yml");
     let (review, sign) = signing.split_once("\n  sign:\n").unwrap();
     assert!(!review.contains(": write"));
