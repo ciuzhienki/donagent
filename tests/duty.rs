@@ -99,6 +99,7 @@ fn advice_needs_open_work_and_a_policy_that_allows_it() {
         (&made["base"], &made["task"], &made["provider"]),
         (&json!(BASE), &json!("review"), &json!("anthropic"))
     );
+    assert_eq!(made["keep"], 50);
     let change = std::fs::read_to_string(home.join("run/change.patch")).unwrap();
     assert_eq!(change, "+a\n");
 

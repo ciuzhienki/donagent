@@ -14,6 +14,8 @@ A project can ask for a review without access to anyone's model account. Intake 
 
 3. Choose a model on both the project's review list and its list of allowed models. This project accepts `claude-opus-5-6+` and `gpt-6.3-astra+`. Enter an actual model name without the plus sign. Check the workflow before approving the use of your quota. The model gets the base files and the patch in a fresh session. It has no conversation from the implementation run.
 
+   A Claude subscription review stops after a response reports half or less of any limit remaining. To choose a different reserve for this run, add `--keep 25` before the link or set `keep` in Actions. The number is the percentage to leave unused, from 0 to 99. The first request can consume quota even if the run stops. A stopped review cannot authorize a merge.
+
 4. Read the review in Actions. If there are concerns, report them on the pull request. Only an exact verdict of `NO_FINDINGS` with confirmed model use and high effort can qualify. Signing stops if a request fails, the proxy refuses one, or the provider omits the token count. A separate job signs the result in your public repository. It cannot merge.
 
 5. If you agree with a clean result, copy the entire `/donagent reviewed https://github.com/…/actions/runs/…` line from the summary into a new comment on that pull request. **This requests a merge** under the project's rules. Only the owner of the review run can offer it. For advice without signing, use `--review`.
@@ -41,6 +43,10 @@ merge = "donagent"
 The route follows the GitHub Actions author, the branch in the project, and the contributor ID in the Submit branch. A label, copied branch name in a fork, or link to a run is insufficient. A direct pull request with signed work remains direct.
 
 Here the [merge workflow](../.github/workflows/merge.yml) requires the reviewer workflow at the current default branch commit. Other projects can call the reusable Merge workflow on new pull request comments. Pin it to a reviewed commit of `ciuzhienki/donagent` and list that commit in `workflows` in the project policy. Use a `ci.yml` workflow on `pull_request` to test each revision. For those projects, `join --certify` resolves `chore/pinned-workflow` to a commit. Before spending quota, check that this commit matches the project's Merge pin. The [signed review form](../.github/workflows/signed-review.yml) in this repository also targets external projects.
+
+See the trial project's [Merge caller](https://github.com/ciuzhienki/donagent-trial/blob/9ac69592d4091e5c0f3528ffc6c82c78158273c5/.github/workflows/merge.yml) and [CI](https://github.com/ciuzhienki/donagent-trial/blob/9ac69592d4091e5c0f3528ffc6c82c78158273c5/.github/workflows/ci.yml). Check **Actions** after Submit opens a pull request. GitHub can require a maintainer to approve CI for a bot-created pull request. Inspect the exact change before allowing it to run. This approval is separate from releasing a model key.
+
+The personal run can read public moderation rules and identify the project owner. It cannot see every collaborator's role. The project checks current roles, blocks, and pauses again when a reviewer shares a signed result.
 
 Merge verifies the signature against the exact personal run and checks the work again with Intake. The final job checks the default branch, current head, whether GitHub allows a merge, and the CI workflow for this pull request. It requests a squash merge with the reviewed head SHA. A draft, failed check, missing evidence, or pending GitHub approval prevents the merge. If the checks take over ten minutes, share the command again when ready. If either revision moved, start a new review.
 

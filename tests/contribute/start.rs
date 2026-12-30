@@ -356,12 +356,12 @@ fn reviewing_a_pull_request_starts_only_a_review() {
         .replace("commits/main", "commits/chore/pinned-workflow");
     let (ok, text, calls) = join(
         home,
-        &["--certify", PULL, "runs"],
+        &["--certify", "--keep", "5", PULL, "runs"],
         &format!("{input}yes\n"),
         &format!("{mocks}{READY}"),
     );
     assert!(
-        ok && calls.contains("workflow run signed-review.yml"),
+        ok && calls.contains("workflow run signed-review.yml") && calls.contains("-f keep=5"),
         "{text} {calls}"
     );
     let form = std::process::Command::new("base64")
@@ -380,4 +380,24 @@ fn reviewing_a_pull_request_starts_only_a_review() {
             && !form.contains("contents: write"),
         "{form}"
     );
+}
+
+#[test]
+fn a_reserve_only_applies_to_a_subscription_review() {
+    let root = tempfile::tempdir().unwrap();
+    let preview = |limit: &str, input: &str| {
+        join(
+            root.path(),
+            &["--dry-run", "--certify", "--keep", limit, PULL],
+            input,
+            "",
+        )
+    };
+    let claude = "3\nclaude-opus-5-6\n";
+    let (ok, text, calls) = preview("5", claude);
+    assert!(ok && text.contains("--keep 5") && text.contains("Keep 5%") && calls.is_empty());
+    for limit in ["100", "-1", "5.5", ""] {
+        assert!(!preview(limit, claude).0);
+    }
+    assert!(!preview("5", "5\nopenai/gpt-6.3-astra\n").0);
 }

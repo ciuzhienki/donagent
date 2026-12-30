@@ -3,6 +3,10 @@ name: Certify
 on:
   workflow_call:
     inputs:
+      keep:
+        description: Percent of each Claude subscription limit to leave in reserve (0 to 99)
+        type: number
+        default: 50
       project:
         type: string
         required: true
@@ -55,6 +59,7 @@ jobs:
       provider: ${{ inputs.provider }}
       model: ${{ inputs.model }}
       effort: high
+      keep: ${{ inputs.keep }}
       certify: true
     secrets:
       gemini: ${{ secrets.gemini }}

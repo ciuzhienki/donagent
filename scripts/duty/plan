@@ -55,7 +55,7 @@ else
   [[ $(jq -r '"\(.state) \(has("pull_request"))"' "$directory/item.json") == 'open false' ]] || stop "$NUMBER is no open issue"
   base=$(gh api "repos/$project/commits/$branch" --jq .sha)
 fi
-options=()
+options=(--keep "${KEEP:-50}")
 [[ -z $PROVIDER ]] || options+=(--provider "$PROVIDER")
 [[ $REHEARSE != true ]] || options+=(--rehearse)
 "$directory/bin/donagent" advise --policy "$directory/donagent.toml" --task "$TASK" --repository "$project" --repository-id "$id" \

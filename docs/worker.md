@@ -4,6 +4,8 @@ A maintainer offers one job at a time on the default branch. You decide once whi
 
 This worker is a trial for a trusted machine with a single text output. It cannot run TDX jobs or prove that a report is true. The queue in this repository starts empty. The local tests use a stand-in for Docker and GitHub and real signatures on local Git branches. Test the image on a dedicated host before offering it.
 
+On a dedicated GitHub Codespace we ran the [queue for issue 7](https://github.com/ciuzhienki/donagent-trial/issues/7) with a real Docker daemon and GitHub login. The job read `shorten.py` from a Git archive and returned [a signed answer](https://github.com/ciuzhienki/donagent-trial/commit/3e7ba75450967531e565ceacbc34e650bdf481ef) of 294 bytes. We verified the signature and checked the byte count against the file size. A second poll left the branch unchanged. We removed the queue entry, registration, and Codespace. This test ended at the signed branch. It used the owner's repository as the destination. A separate fork, a persistent SSH host, and unattended scheduling still need their own tests.
+
 ## Prepare the Machine
 
 Use a separate Linux account with Python 3.11 or later, Git, OpenSSH, Bash, `jq`, GitHub CLI, and Docker. Access to the Docker daemon can give control of the host. Keep other work and credentials off this machine. Use an audited local checkout of Donagent that the job cannot update.

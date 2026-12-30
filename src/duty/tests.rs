@@ -57,6 +57,7 @@ fn advice_waits_for_the_policy() {
             provider: None,
             model: "gemini-4-neon".into(),
             effort: Effort::High,
+            keep: 50,
             rehearse,
             output: path("plan.json"),
         })

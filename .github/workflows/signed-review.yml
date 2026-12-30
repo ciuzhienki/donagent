@@ -1,10 +1,14 @@
 # Sign a personal review of another project. Only the signing job can write an attestation.
 name: Signed review
-run-name: ${{ inputs.task }}${{ inputs.number && format(' at {0}', inputs.number) || '' }}${{ inputs.project && format(' of {0} with {1} ({2})', inputs.project, inputs.model, inputs.effort) || '' }}
+run-name: ${{ inputs.task }}${{ inputs.number && format(' at {0}', inputs.number) || '' }}${{ inputs.project && format(' of {0} with {1} ({2})', inputs.project, inputs.model, inputs.effort) || '' }}${{ inputs.provider == 'claude-subscription' && format(' (reserve {0}%)', inputs.keep) || '' }}
 
 on:
   workflow_dispatch:
     inputs:
+      keep:
+        description: Percent of each Claude subscription limit to leave in reserve (0 to 99)
+        type: number
+        default: 50
       project:
         description: Public owner/name using the same pinned Merge workflow
         required: true
@@ -44,10 +48,11 @@ jobs:
       pull-requests: read
       id-token: write
       attestations: write
-    uses: ciuzhienki/donagent/.github/workflows/certify.yml@631e92d07bab0fa7f543a072c3dfa640545a359e
+    uses: ciuzhienki/donagent/.github/workflows/certify.yml@8504be6ab772636e9fa1556032b62aa1454d2ac8
     with:
       project: ${{ inputs.project }}
       effort: ${{ inputs.effort }}
+      keep: ${{ fromJSON(inputs.keep) }}
       task: ${{ inputs.task }}
       number: ${{ inputs.number }}
       agent: ${{ inputs.agent }}

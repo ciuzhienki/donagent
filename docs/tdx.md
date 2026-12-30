@@ -6,7 +6,7 @@ Both platforms use [dstack](https://dstack.org/). The [worker](../tee/worker.py)
 
 Use public data only. Both repositories must be public. The client sends the job before it verifies the worker, and the Google Cloud path uses HTTP. Evidence can establish which approved worker produced an answer. It cannot keep that exchange private or tell you whether the answer is correct.
 
-The [Phala trial](verification.md#phala-cloud-trial) reached a signed pull request with a test worker. Before release, repeat the signed job with the release images on both platforms. Check that each accepts only its own evidence, rejects an old challenge, and leaves no resources after success, failure, or cancellation. This repository supplies no production measurements.
+The [Phala trial](verification.md#phala-cloud-trial) tested both a custom worker and the packaged worker. GCP still needs a live test. Before release, repeat the signed job with the exact images you intend to ship. Check that each accepts only its own evidence, rejects an old challenge, and leaves no resources after success, failure, or cancellation. This repository supplies no production measurements.
 
 ## What the Project Approves
 
@@ -75,7 +75,7 @@ Choose one way to deploy.
 1. **GitHub Actions** requires no local install. Copy [the optional workflow](../tee/lease.yml) to `.github/workflows/lease.yml` and [the launcher](../tee/machine) to `tee/machine` with execute permission in your runs repository. Restrict the separate `machines` environment to the default branch and require approval. Store the two image references and platform settings as variables there. Store the admission key as a secret. Only Phala needs the Phala API key. Only the GCP job can request an identity token. For GCP configure [OIDC](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-google-cloud-platform) for this repository, workflow and environment with `GCP_IDENTITY_PROVIDER` and `GCP_DEPLOY_ACCOUNT`. Start **Lease one TDX worker** by hand. It defaults to `off`. Pick the provider explicitly. After deployment you have 15 minutes before the workflow requests removal.
 2. **Local Docker** uses the same launcher. Export the settings above, including `DONAGENT_STATE` pointing to a new empty directory you own outside the checkout, with mode `700`. Use one directory per lease. For GCP set `GOOGLE_APPLICATION_CREDENTIALS` to a short-lived credential file, or `CLOUDSDK_CONFIG` to a separate directory outside the checkout and the lease directory with an authenticated configuration. Run `tee/machine deploy --provider phala` or use `gcp`. Keep the state directory for removal.
 
-Set `DONAGENT_TEE_HOST` in the `donagent` environment to the host alone. Start Contribute with `compute`, the job name, and the matching provider. Leave the answer branch empty.
+Set the environment variable `DONAGENT_TEE_HOST` in `donagent` to the host alone. Return to the pending run.
 
 Open the run in the repository that started it. Check the plan, then choose **Review deployments** and approve `donagent`. This releases the admission key to that job. The [worker](../tee/worker.py) waits up to 15 minutes for one authenticated request. Allow time for the runner to start. A failed command also consumes the request. A retry needs a new worker and a fresh admission key.
 

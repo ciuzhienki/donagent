@@ -4,6 +4,10 @@ name: Advise
 on:
   workflow_call:
     inputs:
+      keep:
+        description: Percent of each Claude subscription limit to leave in reserve (0 to 99)
+        type: number
+        default: 50
       project:
         description: The public project to review. Only for a review from another repository.
         type: string
@@ -138,6 +142,7 @@ jobs:
           PROVIDER: ${{ inputs.provider }}
           MODEL: ${{ inputs.model }}
           EFFORT: ${{ inputs.effort }}
+          KEEP: ${{ inputs.keep }}
           REHEARSE: ${{ inputs.rehearse }}
       - name: Get the project
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -1,10 +1,14 @@
 # The duty agent, which only starts by hand. With the task look, it lists facts without a key. The policy decides about the rest. The guide in docs/duty.md says how to open more.
 name: Duty
-run-name: ${{ inputs.task }}${{ inputs.number && format(' at {0}', inputs.number) || '' }}${{ inputs.project && format(' of {0} with {1} ({2})', inputs.project, inputs.model, inputs.effort) || '' }}
+run-name: ${{ inputs.task }}${{ inputs.number && format(' at {0}', inputs.number) || '' }}${{ inputs.project && format(' of {0} with {1} ({2})', inputs.project, inputs.model, inputs.effort) || '' }}${{ inputs.provider == 'claude-subscription' && format(' (reserve {0}%)', inputs.keep) || '' }}
 
 on:
   workflow_dispatch:
     inputs:
+      keep:
+        description: Percent of each Claude subscription limit to leave in reserve (0 to 99)
+        type: number
+        default: 50
       project:
         description: A public owner/name for a review from your own repository. Leave empty for this repository.
         type: string
@@ -45,6 +49,7 @@ jobs:
     with:
       project: ${{ inputs.project }}
       effort: ${{ inputs.effort }}
+      keep: ${{ fromJSON(inputs.keep) }}
       task: ${{ inputs.task }}
       number: ${{ inputs.number }}
       agent: ${{ inputs.agent }}

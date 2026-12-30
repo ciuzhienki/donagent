@@ -51,7 +51,7 @@ fn a_personal_verdict_matches_one_review_run_and_one_revision() {
         &["."],
         &format!(
             r#"
-*collaborators/ann/permission*) echo '{{"permission":"write","user":{{"id":5}}}}' ;;
+'api repos/example/sample --jq .owner.id') echo 5 ;;
 *donagent.toml*) cat policy.toml ;;
 'api repos/example/sample --jq '*) if [[ $4 == *visibility* ]]; then echo example/sample; else echo 2 main; fi ;;
 *.diff*compare/{HEAD}...{TIP}) echo +change ;;
@@ -74,9 +74,12 @@ fn a_personal_verdict_matches_one_review_run_and_one_revision() {
             ("EFFORT", "high"),
             ("REHEARSE", "false"),
             ("CERTIFY", "true"),
+            ("KEEP", "5"),
         ],
     );
     assert!(plan.status.success(), "{plan:?}");
+    let advice: Value = serde_json::from_slice(&fs::read(home.join("plan.json")).unwrap()).unwrap();
+    assert_eq!(advice["keep"], 5);
     assert!(
         fs::read_to_string(home.join("plan.json"))
             .unwrap()

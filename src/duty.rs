@@ -189,6 +189,9 @@ pub struct Advise {
     model: String,
     #[arg(long, default_value = "high")]
     effort: Effort,
+    /// Percent of each Claude subscription limit to leave in reserve.
+    #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u8).range(..100))]
+    keep: u8,
     /// Plan it whether the policy allows it or not, since a test server stands in for the provider
     #[arg(long)]
     rehearse: bool,
@@ -289,7 +292,7 @@ pub fn advise(options: &Advise) -> Result<()> {
                 requests: 100,
             },
             // A subscription here is that of a maintainer, who needs it for other work too.
-            keep: 50,
+            keep: options.keep,
             prompt: format!("{head}\n# {}\n\n{body}\n", text::clean(&item.title)),
         },
         policy,

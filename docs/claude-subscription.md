@@ -8,7 +8,7 @@ With a Pro plan or a higher one, you can use your subscription instead of an API
 
 ## Limit the Use
 
-A plan has no limit for a single run. The proxy therefore reads in each reply how much of the plan is left, and stops when any limit falls to `keep` percent, which is 5 by default. Raise `keep` if you need Claude for yourself afterwards. The proxy never uses extra usage that costs more. It sends one request at a time, since only a reply tells what is left, so a run sends at least one request.
+A plan has no limit for a single run. The proxy therefore reads in each reply how much of the plan is left, and stops when any limit falls to `keep` percent, which defaults to 5 for contributions and 50 for Duty and signed reviews. Raise `keep` if you need Claude for yourself afterwards. The proxy never uses extra usage that costs more. It sends one request at a time, since only a reply tells what is left, so a run sends at least one request.
 
 ## What the Terms Allow
 
